@@ -371,3 +371,13 @@ describe('sessionEnd: a workout finished long after its last set', () => {
     expect(sessionEnd(active, T0 + FORGOTTEN_GAP_MS + 1)).toBe(T0)
   })
 })
+
+
+it('strips rep-entry UI bookkeeping from history without changing logged reps', () => {
+  const active = { id: 'a', d: '2026-11-01', start: 1000, entries: [{ id: '0025', target: { reps: 10, repsMin: 6 }, sets: [
+    { w: 60, r: 13, done: true, repEntered: { set: true } },
+  ] }] }
+  const [entry] = buildCompletedWorkout(active, { end: 2000 }).entries
+  expect(entry.sets).toEqual([{ w: 60, r: 13, done: true }])
+  expect(entry.target).toEqual({ reps: 10, repsMin: 6 })
+})

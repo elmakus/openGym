@@ -3,7 +3,10 @@
 // "more" button per exercise; each flag brings one of the old always-visible groups back.
 // Lives in its own module so views can read it without the store — the store's DEF only
 // references it.
+import { isWarmupRow, isRestPauseSet } from './workout-model.js'
+
 export const WC_DEFAULT = Object.freeze({
+  hideSuggestedReps: false, // start work-set rep fields empty in the workout view
   steppers: true,         // +/- buttons on every weight/reps/effort field
   setShortcuts: false,    // "+ Drop" / "+ Burst" chips on every set and the warm-up/remove/add row
   pairButtons: false,     // "Make superset with previous/next" in the exercise header
@@ -18,4 +21,17 @@ export const WC_DEFAULT = Object.freeze({
 
 export function workoutControls(S) {
   return { ...WC_DEFAULT, ...((S && S.wc) || {}) }
+}
+
+// The prescription stays on the row until the phone actually logs a value. A rest-pause
+// or cluster row's reps are a total across its bursts, not an independent suggested count.
+export function hidesSuggestedReps(S, row, side) {
+  const value = side ? row?.sides?.[side] : row
+  return !!(S?.wc?.hideSuggestedReps && !S.active?.editingWorkoutId && !S.active?.backfill
+    && value && !value.done && !isWarmupRow(row) && !isRestPauseSet(value)
+    && !row.repEntered?.[side || 'set'])
+}
+
+export function withEnteredReps(row, side) {
+  return { ...row, repEntered: { ...row.repEntered, [side || 'set']: true } }
 }

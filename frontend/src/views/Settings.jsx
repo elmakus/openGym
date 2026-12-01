@@ -810,6 +810,9 @@ export default function Settings({ page = null, find = null, via = null, entryKe
         {/* The lean workout screen keeps the sets and one "more" button per exercise; each switch
             brings one of the old always-visible button groups back for people who liked them. */}
         <Section title={t('Buttons on the workout screen')} footer={t('Everything hidden here stays one tap away: the ⋯ button of an exercise and the number of a set.')}>
+          <Row icon="clipboard" iconTint="var(--green)" title={t('Hide suggested reps')}>
+            <Switch checked={wc.hideSuggestedReps} onChange={v => setWc('hideSuggestedReps', v)} />
+          </Row>
           <Row icon="plusCircle" iconTint="var(--green)" title={t('Weight and reps buttons')} subtitle={t('Off: tap the number and type it')}>
             <Switch checked={wc.steppers} onChange={v => setWc('steppers', v)} />
           </Row>

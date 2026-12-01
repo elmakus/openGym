@@ -158,3 +158,13 @@ describe('Settings: last time means (#770)', () => {
     expect(mocks.S.lastFrom).toBe('routine')
   })
 })
+
+
+it('stores the optional Hide suggested reps switch', () => {
+  mount()
+  const sw = host.querySelector('button[role="switch"][aria-label="Hide suggested reps"]')
+  expect(sw).toBeTruthy()
+  expect(sw.getAttribute('aria-checked')).toBe('false')
+  act(() => sw.click())
+  expect(mocks.S.wc.hideSuggestedReps).toBe(true)
+})

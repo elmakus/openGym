@@ -20,7 +20,7 @@ import { NATIVE_KEYBOARD_EVENT } from '../lib/native-keyboard.js'
 import { t, useLang } from '../lib/i18n.js'
 import { nameIn } from '../lib/a11y-name.js'
 import { cleanNum } from '../lib/format.js'
-import { canonicalNumber, localiseNumber } from '../lib/number-input.js'
+import { canonicalNumber, localiseNumber, numberInputValue } from '../lib/number-input.js'
 
 /* ============================ text ============================ */
 
@@ -89,7 +89,7 @@ export function NumberField({ value, onChange, decimal = true, nullable = false,
     // A whole-number field keeps what was typed after a separator on screen until blur and
     // counts only the part before it: cutting the separator off at each keystroke read 8.5 as 85.
     const whole = !decimal && i !== -1 ? s.slice(0, i) : s
-    const n = whole === '' || whole === '.' ? (nullable ? null : 0) : Math.max(0, parseFloat(whole))
+    const n = numberInputValue(whole, nullable)
     const next = localiseNumber(s)
     if (next !== raw && next.length === raw.length && typeof e.target.selectionStart === 'number') caret.current = { el: e.target, at: e.target.selectionStart }
     committed.current = n

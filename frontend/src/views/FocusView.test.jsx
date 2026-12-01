@@ -16,13 +16,13 @@ const SQUAT = '0043'
 
 let root, container, sheetRoot, sheetContainer
 
-function mount(entry, over = {}) {
+function mount(entry, over = {}, view = 'focus') {
   const S = clone(DEF)
   S.unit = 'lb'
   Object.assign(S, over)
   S.active = {
     id: 'focus-test', d: '2026-09-28', start: Date.now(), routineId: null,
-    name: 'Focus', bw: null, cur: 0, workoutView: 'focus', entries: [entry],
+    name: 'Focus', bw: null, cur: 0, workoutView: view, entries: [entry],
   }
   useStore.setState({ S, user: null })
   container = document.createElement('div')
@@ -207,5 +207,57 @@ describe('Focus view cardio speed', () => {
     expect(cell().querySelector('input').value).toBe('8')
     act(() => container.querySelector('button[aria-label="Increase speed"]').click())
     expect(stored()).toBe(8.5)
+  })
+})
+
+
+describe('Hide suggested reps — workout layouts', () => {
+  const entry = () => ({
+    id: SQUAT, target: { mode: 'reps', sets: 2, reps: 10, repsMin: 6 },
+    sets: [{ w: 95, r: 8, done: false }, { w: 95, r: 8, done: false }],
+  })
+  const reps = () => [...container.querySelectorAll('input')].find(input => /(?:^|: )reps(?:,|$)/i.test(input.getAttribute('aria-label') || ''))
+  const row = () => useStore.getState().S.active.entries[0].sets[0]
+  const type = (input, value) => act(() => {
+    Object.getOwnPropertyDescriptor(input.constructor.prototype, 'value').set.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const pref = { wc: { hideSuggestedReps: true } }
+
+  it('is off by default', () => {
+    mount(entry(), {}, 'cards')
+    expect(reps().value).toBe('8')
+    type(reps(), '13')
+    expect(row()).toEqual({ w: 95, r: 13, done: false })
+  })
+
+  it.each(['cards', 'list', 'compact', 'focus'])('starts empty in %s and keeps actual input', view => {
+    mount(entry(), pref, view)
+    expect(reps().value).toBe('')
+    expect(row().r).toBe(8) // preserve the prescription until phone input
+    type(reps(), '13')
+    expect(row().r).toBe(13)
+    expect(reps().value).toBe('13')
+    act(() => container.querySelector('[data-tour="tick"]').click())
+    expect(row().done).toBe(true)
+    expect(row().r).toBe(13)
+    expect(useStore.getState().S.active.entries[0].target.reps).toBe(10)
+  })
+
+  it('preserves the warm-up count and independent L/R inputs', () => {
+    const e = entry()
+    e.target.side = true
+    const side = () => ({ w: 20, r: 5, done: false })
+    const sides = () => ({ w: 20, r: 10, done: false, sides: { L: side(), R: side() } })
+    e.sets = [{ ...sides(), phase: 'warmup' }, sides()]
+    mount(e, pref, 'cards')
+    const inputs = [...container.querySelectorAll('input')].filter(input => /Reps/i.test(input.getAttribute('aria-label') || ''))
+    expect(inputs.map(input => input.value)).toEqual(['5', '5', '', ''])
+    type(inputs[2], '12')
+    const work = useStore.getState().S.active.entries[0].sets[1]
+    expect(work.sides.L.r).toBe(12)
+    expect(work.sides.R.r).toBe(5)
+    expect(inputs[2].value).toBe('12')
+    expect(inputs[3].value).toBe('')
   })
 })
