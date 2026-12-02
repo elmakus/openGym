@@ -445,6 +445,28 @@ describe('the search query', () => {
     } finally { vi.useRealTimers() }
   })
 
+  it.each([
+    ['December with a motion sensor', new Date(2026, 11, 2, 12), true, true],
+    ['December without a motion sensor', new Date(2026, 11, 2, 12), false, false],
+    ['November with a motion sensor', new Date(2026, 10, 30, 12), true, false],
+  ])('matches snow globe row visibility in %s', (_, date, motion, visible) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const original = Object.getOwnPropertyDescriptor(window, 'DeviceMotionEvent')
+    try {
+      vi.setSystemTime(date)
+      Object.defineProperty(window, 'DeviceMotionEvent', { configurable: true, value: motion ? function () {} : undefined })
+      mount()
+      type('shake for a snow globe')
+      expect(!!rowTitled('Shake for a snow globe')).toBe(visible)
+      mount('themes')
+      expect(titles().includes('Shake for a snow globe')).toBe(visible)
+    } finally {
+      if (original) Object.defineProperty(window, 'DeviceMotionEvent', original)
+      else delete window.DeviceMotionEvent
+      vi.useRealTimers()
+    }
+  })
+
   it('comes back with Back to the same entry, and is gone when Settings is opened afresh', () => {
     window.history.replaceState({ key: 'root1', idx: 1 }, '')
     mount()
