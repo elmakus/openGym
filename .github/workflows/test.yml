@@ -559,7 +559,7 @@ jobs:
           work=$(mktemp -d)
           trap 'rm -rf -- "$work"' EXIT
           printf "%s" "$PERSONAL_KEYSTORE" | base64 --decode > "$work/signing.p12"
-          printf "%s\n" "$PERSONAL_KEY_PASSWORD" > "$work/password"
+          printf "%s\n%s\n" "$PERSONAL_KEY_PASSWORD" "$PERSONAL_KEY_PASSWORD" > "$work/password"
           unset PERSONAL_KEYSTORE PERSONAL_KEY_PASSWORD
           bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           unsigned=frontend/android/app/build/outputs/apk/sideload/release/app-sideload-release-unsigned.apk
