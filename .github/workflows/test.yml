@@ -543,6 +543,14 @@ jobs:
           path: frontend/android/app/build/outputs/apk/offline/debug/*.apk
           retention-days: 7
           if-no-files-found: error
+      # Personal fork: keep the existing network-enabled test APK for on-device QA.
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: github.repository == 'elmakus/openGym' && github.ref == 'refs/heads/main'
+        with:
+          name: opengym-sideload-debug-apk
+          path: frontend/android/app/build/outputs/apk/sideload/debug/*.apk
+          retention-days: 7
+          if-no-files-found: error
       - name: Stats
         if: always()
         working-directory: frontend/android
