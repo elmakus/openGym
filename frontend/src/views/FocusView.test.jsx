@@ -228,7 +228,25 @@ describe('Hide suggested reps — workout layouts', () => {
     mount(entry(), {}, 'cards')
     expect(reps().value).toBe('8')
     type(reps(), '13')
-    expect(row()).toEqual({ w: 95, r: 13, done: false })
+    expect(row()).toMatchObject({ w: 95, r: 13, done: false })
+    expect(reps().value).toBe('13')
+  })
+
+  it.each(['cards', 'list', 'compact', 'focus'])('keeps reps entered before enabling hiding in %s', view => {
+    mount(entry(), {}, view)
+    type(reps(), '13')
+    act(() => useStore.getState().update(s => { s.wc = { ...s.wc, hideSuggestedReps: true } }))
+    expect(reps().value).toBe('13')
+    expect(row()).toMatchObject({ r: 13, repEntered: { set: true } })
+    act(() => container.querySelector('[data-tour="tick"]').click())
+    expect(row()).toMatchObject({ r: 13, done: true })
+  })
+
+  it('recognises a replacement with the same visible suggestion as explicit reps', () => {
+    mount(entry(), { wc: { hideSuggestedRepsWatches: true } })
+    expect(reps().value).toBe('8')
+    act(() => reps().dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: '8' })))
+    expect(row()).toMatchObject({ r: 8, repEntered: { set: true } })
   })
 
   it.each(['cards', 'list', 'compact', 'focus'])('starts empty in %s and keeps actual input', view => {
@@ -242,6 +260,32 @@ describe('Hide suggested reps — workout layouts', () => {
     expect(row().done).toBe(true)
     expect(row().r).toBe(13)
     expect(useStore.getState().S.active.entries[0].target.reps).toBe(10)
+  })
+
+  it.each(['cards', 'list', 'compact', 'focus'].flatMap(view => ['Increase', 'Decrease'].map(dir => [view, dir])))('reveals the stored prescription in %s on the first %s', (view, dir) => {
+    mount(entry(), pref, view)
+    const bump = direction => act(() => [...reps().closest('.stp').querySelectorAll('button')].find(b => b.getAttribute('aria-label').includes(direction)).click())
+    bump(dir)
+    expect(reps().value).toBe('8')
+    expect(row()).toMatchObject({ r: 8, repEntered: { set: true } })
+    bump(dir)
+    expect(row().r).toBe(dir === 'Increase' ? 9 : 7)
+  })
+
+  it('reveals each side independently and keeps zero a real entered count', () => {
+    const e = entry()
+    e.target.side = true
+    e.sets = [{ w: 20, r: 8, done: false, sides: { L: { w: 20, r: 0, done: false }, R: { w: 20, r: 8, done: false } } }]
+    mount(e, pref, 'cards')
+    const inputs = [...container.querySelectorAll('input')].filter(input => /Reps/i.test(input.getAttribute('aria-label') || ''))
+    const tap = (input, dir) => act(() => [...input.closest('.stp').querySelectorAll('button')].find(b => b.getAttribute('aria-label').includes(dir)).click())
+    tap(inputs[0], 'Decrease')
+    expect(inputs[0].value).toBe('0')
+    expect(inputs[1].value).toBe('')
+    tap(inputs[1], 'Increase')
+    expect(inputs[1].value).toBe('8')
+    tap(inputs[1], 'Increase')
+    expect(row()).toMatchObject({ r: 9, repEntered: { L: true, R: true } })
   })
 
   it('preserves the warm-up count and independent L/R inputs', () => {

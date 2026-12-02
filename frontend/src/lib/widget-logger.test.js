@@ -54,6 +54,29 @@ describe('the logger in the widget snapshot', () => {
     expect(cur.r.step).toBe(2)
   })
 
+  it('keeps the set key and weight ladder when the phone enters one side', () => {
+    const row = set({ sid: 'side-row', r: 12, sides: { L: { w: 55, r: 4 }, R: { w: 60, r: 8 } } })
+    const A = { id: 'w', entries: [entry('0025', [row])] }
+    const profile = S(A, { wc: { hideSuggestedRepsWidgets: true } })
+    const before = W.buildLogger(profile).sets[0]
+    row.repEntered = { L: true }
+    const after = W.buildLogger(profile).sets[0]
+    expect(before.r).toMatchObject({ sides: 'LR', open: 12 })
+    expect(after.r).toMatchObject({ sides: 'R', open: 8 })
+    expect(after.k).toBe(before.k)
+    expect(after.w).toEqual(before.w)
+  })
+
+  it('keeps the logger key when hiding is switched on or off', () => {
+    const A = { id: 'w', entries: [entry('0025', [set({ sid: 'lift' })])] }
+    const off = W.buildLogger(S(A)).sets[0]
+    const on = W.buildLogger(S(A, { wc: { hideSuggestedRepsWidgets: true } })).sets[0]
+    expect(on.k).toBe(off.k)
+    expect(on.sid).toBe('lift')
+    expect(on.blankR).toEqual(['set'])
+    expect(off).not.toHaveProperty('blankR')
+  })
+
   it('walks the dumbbells you own, bell to bell', () => {
     const S0 = { unit: 'kg', dumbbells: { kg: { weights: [8, 10, 12, 14, 16], _ts: 1 } } }
     const lad = W.weightLadder(S0, { id: CURL, mode: 'reps' }, 12)
@@ -74,6 +97,41 @@ describe('applying the widget\'s taps', () => {
   const tap = (over = {}) => ({ id: 'e1', type: 'setDone', wid: 'w1', exId: '0025', entryIdx: 0, setIdx: 0, w: 62.5, r: 6, at: 1234, ...over })
   const A = () => ({ id: 'w1', entries: [entry('0025', [set(), set()])] })
 
+  it('keeps a completed side intact and does not log a hidden count on the other side', () => {
+    const workout = A()
+    const row = set({ sid: 'side-row', r: 13, sides: { L: { w: 55, r: 5, done: true }, R: { w: 60, r: 8, done: false } } })
+    workout.entries[0].sets[0] = row
+    const profile = S(workout, { wc: { hideSuggestedRepsWidgets: true } })
+    expect(W.buildLogger(profile).sets[0]).toMatchObject({ blankR: ['R'], r: { v: 13, sides: 'R' } })
+    // A phone edit inserted a set before the one shown on the widget.
+    workout.entries[0].sets.unshift(set())
+    expect(W.applyWidgetSet(profile, tap({ sid: 'side-row', blankR: ['R'], rSides: 'R', w: undefined, r: undefined }))).toBe(true)
+    expect(profile.active.entries[0].sets[0].done).toBe(false)
+    expect(profile.active.entries[0].sets[1]).toMatchObject({ done: true, r: 5, sides: {
+      L: { w: 55, r: 5, done: true }, R: { w: 60, r: 0, done: true },
+    } })
+  })
+
+  it('logs a revealed pair without redistributing its existing asymmetric counts', () => {
+    const workout = A()
+    workout.entries[0].sets[0] = set({ sid: 'side-row', r: 12, sides: { L: { w: 55, r: 4 }, R: { w: 60, r: 8 } } })
+    const profile = S(workout, { wc: { hideSuggestedRepsWidgets: true } })
+    expect(W.applyWidgetSet(profile, tap({ sid: 'side-row', w: undefined, r: undefined, rSides: 'LR' }))).toBe(true)
+    expect(profile.active.entries[0].sets[0]).toMatchObject({ done: true, r: 12, sides: { L: { r: 4 }, R: { r: 8 } } })
+  })
+
+  it('applies an edited two-side total equally and preserves a newer actual count on an untouched blank tick', () => {
+    const workout = A()
+    const makeRow = () => set({ r: 16, sides: { L: { w: 55, r: 8 }, R: { w: 60, r: 8 } } })
+    const earlier = makeRow()
+    const newer = { ...makeRow(), repEntered: { L: true } }
+    workout.entries[0].sets = [earlier, newer]
+    const profile = S(workout)
+    expect(W.applyWidgetSet(profile, tap({ w: undefined, r: 15, rSides: 'LR' }))).toBe(true)
+    expect(profile.active.entries[0].sets[0]).toMatchObject({ r: 15, sides: { L: { r: 8 }, R: { r: 7 } } })
+    expect(W.applyWidgetSet(profile, tap({ setIdx: 1, w: undefined, r: undefined, blankR: ['L', 'R'], rSides: 'LR' }))).toBe(true)
+    expect(profile.active.entries[0].sets[1]).toMatchObject({ r: 8, sides: { L: { r: 8 }, R: { r: 0 } } })
+  })
   it('without the workout screen: the numbers and the tick go straight into the workout, once', () => {
     const st = store(S(A()))
     expect(W.applyWidgetEvents([tap()], () => st)).toEqual(['e1'])

@@ -176,6 +176,23 @@ final class SetTypesTests: XCTestCase {
         XCTAssertNil(s.skipped)
         XCTAssertNil(s.pending["x#0"]?.sec)
     }
+
+    func testHiddenSideKeepsThePrescriptionAndTicksZeroUnlessRepsWereEntered() throws {
+        let json = #"{"v":1,"active":{"id":"w","name":"A","unit":"kg","cur":0,"restSec":90,"entries":[{"id":"x","name":"X","mode":"reps","sets":[{"w":22,"r":13,"done":false,"warmup":false,"sides":{"L":{"w":20,"r":5,"done":true},"R":{"w":22,"r":8,"done":false,"hideR":true}}}]}]}}"#
+        let snap = try JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))
+        let state = SessionCore.applySnapshot(SessionState(), snap)
+        let row = try XCTUnwrap(state.workout?.entries[0].sets[0])
+        XCTAssertEqual(row.sides?["R"].r, 8)
+        XCTAssertTrue(row.hidesReps("R"))
+        XCTAssertFalse(row.hidesReps("L"))
+        let (next, event) = SessionCore.tick(state, entry: 0, set: 0, side: "R", w: 22, r: nil, at: 1, id: "blank")
+        XCTAssertEqual(event?["r"] as? Double, 0)
+        XCTAssertEqual(event?["blankR"] as? Bool, true)
+        XCTAssertEqual(next.workout?.entries[0].sets[0].r, 5)
+        let (_, typed) = SessionCore.tick(state, entry: 0, set: 0, side: "R", w: 22, r: 8, at: 1, id: "typed")
+        XCTAssertNil(typed?["blankR"])
+        XCTAssertEqual(typed?["r"] as? Double, 8)
+    }
 }
 
 /// The weigh-in, the app's language and the display choices the phone sends.

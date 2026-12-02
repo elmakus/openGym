@@ -5,6 +5,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildSnapshot, buildReady, applyEvents, bindWatchActions, bindWatchAppActions, drainWatchEvents, _setWatchPluginForTest, _resetWatchSync, SNAPSHOT_VERSION, watchExtras } from './watch-sync.js'
 import { readWatchPrefs } from './watch-settings.js'
+import { garminSnapshot } from './garmin-snapshot.js'
+import { buildLiveActivity } from './live-activity.js'
+import { buildLogger } from './widget-logger.js'
+import { hidesSuggestedReps, withEnteredReps } from './workout-controls.js'
 
 const state = (over = {}) => ({
   unit: 'kg', restSec: 90, workouts: [], routines: [],
@@ -22,6 +26,46 @@ beforeEach(() => { localStorage.clear(); _resetWatchSync() })
 afterEach(() => _resetWatchSync())
 
 describe('the snapshot', () => {
+  it.each([
+    [false, false, false], [true, false, false], [false, true, false], [false, false, true],
+    [true, true, false], [true, false, true], [false, true, true], [true, true, true],
+  ])('hides reps only on the selected families (workout %s, watch %s, widgets %s)', (screen, watches, widgets) => {
+    const S = state({ wc: { hideSuggestedReps: screen, hideSuggestedRepsWatches: watches, hideSuggestedRepsWidgets: widgets } })
+    S.active.cur = 0
+    const e = S.active.entries[0]
+    const suggested = e.sets[1]
+    const watchRow = () => buildSnapshot(S).active.entries[0].sets[1]
+    expect(hidesSuggestedReps(S, suggested)).toBe(screen)
+    expect(watchRow()).toMatchObject({ r: 8, ...(watches ? { hideR: true } : {}) })
+    expect(watchRow().hideR).toBe(watches ? true : undefined)
+    expect(buildLiveActivity(S).state.cur.blankR).toEqual(widgets ? ['set'] : undefined)
+    expect(buildLogger(S).sets[0]).toMatchObject({ r: { v: 8 } })
+    expect(buildLogger(S).sets[0].blankR).toEqual(widgets ? ['set'] : undefined)
+    expect(suggested).toEqual({ w: 60, r: 8, done: false })
+
+    // Explicitly typing the same number matters even when the workout screen preference is off.
+    e.sets[1] = withEnteredReps(suggested)
+    expect(hidesSuggestedReps(S, e.sets[1])).toBe(false)
+    expect(watchRow()).not.toHaveProperty('hideR')
+    expect(buildLiveActivity(S).state.cur).toMatchObject({ target: expect.stringContaining('8') })
+    expect(buildLogger(S).sets[0]).not.toHaveProperty('blankR')
+  })
+
+  it('keeps numbers and optional side metadata in the Garmin window; warmups and cluster totals stay visible', () => {
+    const S = state({ wc: { hideSuggestedRepsWatches: true } })
+    S.active.cur = 0
+    S.active.entries[0].sets[1] = {
+      w: 60, r: 13, done: false,
+      sides: { L: { w: 60, r: 5, done: true }, R: { w: 60, r: 8, done: false } },
+    }
+    S.active.entries[0].sets.push({ w: 60, r: 12, type: 'restpause', cluster: true, done: false })
+    const snap = garminSnapshot(buildSnapshot(S))
+    const [, partial, cluster] = snap.active.entries[0].sets
+    expect(partial.sides).toEqual({ L: { w: 60, r: 5, done: true }, R: { w: 60, r: 8, done: false, hideR: true } })
+    expect(cluster).toMatchObject({ r: 12 })
+    expect(cluster).not.toHaveProperty('hideR')
+    expect(snap.active.entries[1].sets[0]).not.toHaveProperty('hideR')
+  })
   it('carries what the watch needs to run the session, and nothing else', () => {
     const snap = buildSnapshot(state(), { timer: { endsAt: 1760000000000 } })
     expect(snap.v).toBe(SNAPSHOT_VERSION)
@@ -58,6 +102,16 @@ describe('the snapshot', () => {
 describe('the events from the watch', () => {
   const ev = (id, over = {}) => ({ id, type: 'setDone', wid: 'w-1', exId: '0025', entryIdx: 0, setIdx: 1, w: 62.5, r: 7, at: 1, ...over })
 
+  it('logs a blank side as zero unless that side already has an actual entry', () => {
+    const S = state()
+    const row = { sides: { L: { r: 8, done: false }, R: { r: 5, done: false } }, repEntered: { R: true } }
+    S.active.entries[0].sets[1] = row
+    const setDone = vi.fn()
+    bindWatchActions({ setDone })
+    applyEvents([ev('l', { side: 'L', r: 0, blankR: true }), ev('r', { side: 'R', r: 0, blankR: true })], () => ({ S }))
+    expect(setDone).toHaveBeenNthCalledWith(1, 0, 1, expect.objectContaining({ side: 'L', r: 0 }))
+    expect(setDone).toHaveBeenNthCalledWith(2, 0, 1, expect.objectContaining({ side: 'R', r: null }))
+  })
   it('go through the workout screen\'s own action, once each', () => {
     const S = state()
     const setDone = vi.fn()

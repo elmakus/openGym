@@ -43,6 +43,18 @@ export function clip (s, max = TEXT_MAX) {
 
 const exName = e => (EXIDX[e.id] ? exerciseNameText(EXIDX[e.id]) : String(e?.target?.name || e?.name || e?.id || ''))
 
+const loadText = (S, cfg, row) => isBw(cfg)
+  ? (row.w > 0 ? `+${fmtNum(row.w)} ${exUnitOf(S, cfg.id)}` : t('Body weight'))
+  : (numish(row.w) != null ? `${fmtNum(row.w)} ${exUnitOf(S, cfg.id)}` : '')
+
+export function liveTarget (S, cfg, row, blankR) {
+  const label = value => stripBidi(setLabel(cfg.id, value, cfg, speedUnitOf(S))) + exUnitTag(S, cfg.id)
+  if (!blankR?.length) return label(row)
+  if (row.sides) return ['L', 'R'].map(side => `${t(side)} ${blankR.includes(side) ? loadText(S, cfg, row.sides[side]) : label(row.sides[side])}`).join(' · ')
+  const band = bandsText(S, row, cfg)
+  return band && !(row.w > 0) ? band : [loadText(S, cfg, row), band].filter(Boolean).join(' + ')
+}
+
 // The set's bands by name ("Red + Yellow", lib/bands.js), or the plan's when the set has none.
 function bandsText (S, s, cfg) {
   const ids = setBandsOf(s).length ? setBandsOf(s) : setBandsOf({ bands: cfg?.bands })
@@ -137,6 +149,7 @@ export function setValues (S, A, entryIdx, setIdx, keys, opts = {}) {
   let mode = 'reps'
   try { mode = modeOf(cfg) } catch { mode = 'reps' }
   const row = (() => { try { return viewRow(S, e.id, s) } catch { return s } })()
+  const blank = opts.blankR?.length > 0
   const work = (e.sets || []).filter(x => !isWarmupRow(x))
   const warm = !!isWarmupRow(s)
   const put = (k, v) => { const c = clip(v, k === 'notes' ? NOTE_MAX : TEXT_MAX); if (c) out[k] = c }
@@ -146,7 +159,7 @@ export function setValues (S, A, entryIdx, setIdx, keys, opts = {}) {
       switch (k) {
         case 'ex': put(k, exName(e)); break
         case 'setOf': put(k, warm ? t('Warm-up') + ' ' + ((e.sets || []).filter(isWarmupRow).indexOf(s) + 1) : t('Set {0} of {1}', work.indexOf(s) + 1, work.length)); break
-        case 'target': put(k, stripBidi(setLabel(e.id, row, cfg, speedUnitOf(S))) + exUnitTag(S, e.id)); break
+        case 'target': put(k, liveTarget(S, cfg, row, opts.blankR)); break
         case 'weight': {
           if (mode !== 'reps') break
           const w = numish(row.w)
@@ -154,7 +167,7 @@ export function setValues (S, A, entryIdx, setIdx, keys, opts = {}) {
           else if (w != null) put(k, `${fmtNum(w)} ${exUnitOf(S, e.id)}`)
           break
         }
-        case 'reps': { const r = numish(row.r); if (mode === 'reps' && r != null) put(k, fmtNum(Math.round(r))); break }
+        case 'reps': { const r = numish(row.r); if (mode === 'reps' && !blank && r != null) put(k, fmtNum(Math.round(r))); break }
         case 'effort': if (mode !== 'cardio' && effortOf(S) !== 'none') put(k, effortText(S, s.rir ?? s.rpe ?? null)); break
         case 'warm': put(k, warm ? t('Warm-up') : t('Work set')); break
         case 'time': {
@@ -170,7 +183,7 @@ export function setValues (S, A, entryIdx, setIdx, keys, opts = {}) {
         case 'equip': { const eq = EXIDX[e.id]?.eq; if (eq) put(k, t(eq)); break }
         case 'partner': put(k, partnerOf(A, entryIdx)); break
         case 'notes': put(k, s.note || e.note || exNoteFor(S, e.id) || ''); break
-        case 'pr': put(k, opts.hint ?? recordLine(S, e, s)); break
+        case 'pr': if (!blank) put(k, opts.hint ?? recordLine(S, e, s)); break
         case 'next': put(k, nextNameOf(A, entryIdx)); break
         default: break
       }

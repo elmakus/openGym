@@ -336,11 +336,14 @@ object WearStore {
         val si = setIndex()
         val row = si?.let { e.sets[it] } ?: e.sets.lastOrNull() ?: return
         val side = row.sideUp
+        val hidden = row.hidesReps(side)
+        val stableKey = row.sid?.let { "${s.workout?.id}#$it#$side" }
         val key = Drafts.key(s.workout?.id, e.id, entryIndex, si, side)
         val one = side?.let { row.sides?.get(it) }
         // The same set keeps what the crown made of it; a plan changed on the phone under numbers
         // nobody touched here comes through (Drafts.next).
-        draft.value = Drafts.next(draft.value, key, one?.w ?: row.w ?: 0.0, one?.r ?: row.r ?: 0.0, row.sec?.takeIf { it > 0 } ?: 30.0, force)
+        draft.value = Drafts.next(draft.value, key, one?.w ?: row.w ?: 0.0, if (hidden && side != null) one?.r ?: 0.0 else one?.r ?: row.r ?: 0.0,
+            row.sec?.takeIf { it > 0 } ?: 30.0, force, blankR = hidden, stableKey = stableKey)
     }
 
     fun setDraft(d: Draft) { ackRestOver(); draft.value = d }
@@ -469,7 +472,7 @@ object WearStore {
         if (e.isTimed) {
             tsec = heldFor ?: d.sec
             if ((e.sets[si].w ?: 0.0) > 0) tw = d.w        // a weighted hold keeps its weight
-        } else if (!e.isCardio) { tw = d.w; tr = d.r }
+        } else if (!e.isCardio) { tw = d.w; tr = d.r.takeUnless { d.blankR } }
         val ei = entryIndex
         val (s1, event0) = SessionCore.tick(s0, ei, si, side, tw, tr, tsec, at.toDouble(), UUID.randomUUID().toString(), hrOf(from))
         event0 ?: return

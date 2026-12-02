@@ -20,8 +20,10 @@ import { fmtNum, exerciseNameText } from './format.js'
 import { modeOf, isBw, repStep, bestWeightForEntry } from './history.js'
 import { shownWeight, exUnitOf } from './ex-unit.js'
 import { isWarmupRow, isSideSet, syncSideAggregate } from './workout-model.js'
+import { blankRepKeys } from './workout-controls.js'
 import { upcomingSets } from './live-activity.js'
-import { weightLadder, LADDER, withNumbers } from './live-adjust.js'
+import { weightLadder, LADDER, withNumbers, repSidesFor } from './live-adjust.js'
+import { rowBySid } from './watch-sync.js'
 import { glanceOf, detailsFor, kindOf } from './live-glance.js'
 import { setValues, clip } from './live-tiles.js'
 export { weightLadder, LADDER }
@@ -62,11 +64,26 @@ export function loggerSet (S, A, { entryIdx, setIdx }) {
     out.secLabel = t('Seconds')
     return out
   }
+  out.r = { v: Math.max(0, Math.round(num(s.r) ?? num(cfg.reps) ?? 0)), step: repStep(cfg) }
+  out.rLabel = t('Reps')
+  if (mode === 'reps') {
+    const blankR = blankRepKeys(S, s, 'hideSuggestedRepsWidgets')
+    if (blankR.length) out.blankR = blankR
+    if (S.wc?.hideSuggestedRepsWidgets && !A.backfill && !warm) {
+      if (s.sid) out.sid = s.sid
+      if (isSideSet(s)) {
+        const sides = repSidesFor(s, blankR)
+        if (sides.length) {
+          out.r.sides = sides.join('')
+          out.r.open = Math.max(0, Math.round(sides.reduce((r, k) => r + (num(s.sides[k].r) ?? 0), 0)))
+          if (sides.length === 1) out.rLabel += ` · ${t(sides[0])}`
+        }
+      }
+    }
+  }
   const lad = weightLadder(S, cfg, s.w)
   out.w = { v: lad.v, t: lad.v.map(x => `${fmtNum(shownWeight(S, e.id, x))} ${unit}`), i: lad.i }
   out.wLabel = isBw(cfg) ? t('Added') : t('Weight')
-  out.r = { v: Math.max(0, Math.round(num(s.r) ?? num(cfg.reps) ?? 0)), step: repStep(cfg) }
-  out.rLabel = t('Reps')
   return out
 }
 
@@ -89,7 +106,7 @@ export function buildLogger (S) {
       try {
         const e = A.entries[x.entryIdx]
         const keys = detailsFor(G, kindOf(e, e.sets[x.setIdx])).map(k => (k === 'record' ? 'pr' : k))
-        const own = keys.length ? setValues(S, A, x.entryIdx, x.setIdx, keys) : {}
+        const own = keys.length ? setValues(S, A, x.entryIdx, x.setIdx, keys, { blankR: v.blankR }) : {}
         if (own.partner) own.partner = t('Superset with {0}', own.partner)
         const info = keys.map(k => own[k]).filter(Boolean).join(' · ')
         if (info) v.info = clip(info, 80)
@@ -125,6 +142,14 @@ function entryIndexOf (A, ev) {
   return A.entries.findIndex(e => String(e.id) === String(ev.exId))
 }
 
+const targetOf = (A, ev) => ev.sid ? rowBySid(A, ev.sid) : [entryIndexOf(A, ev), ev.setIdx]
+
+const numbersFor = (A, ev) => ({
+  w: num(ev.w), r: num(ev.r), sec: num(ev.sec),
+  ...(!A.backfill && Array.isArray(ev.blankR) ? { blankR: ev.blankR } : {}),
+  ...(!A.backfill && ['L', 'R', 'LR'].includes(ev.rSides) ? { rSides: ev.rSides } : {}),
+})
+
 /**
  * One widget tick applied to a store draft `s` without the workout screen: the numbers, the tick,
  * when it happened, and the exercise's best weight once all its sets are done (as the screen's own
@@ -133,15 +158,15 @@ function entryIndexOf (A, ev) {
 export function applyWidgetSet (s, ev) {
   const A = s?.active
   if (!A || !Array.isArray(A.entries) || A.editingWorkoutId || (ev.wid && String(A.id) !== String(ev.wid))) return false
-  const idx = entryIndexOf(A, ev)
+  const [idx, si] = targetOf(A, ev) || []
   const e = idx >= 0 ? A.entries[idx] : null
-  const row = e?.sets?.[ev.setIdx]
+  const row = e?.sets?.[si]
   if (!row || row.done) return false
-  let next = withNumbers(row, { w: num(ev.w), r: num(ev.r), sec: num(ev.sec) })
+  let next = withNumbers(row, numbersFor(A, ev))
   if (isSideSet(next)) next = syncSideAggregate({ ...next, sides: { L: { ...next.sides.L, done: true }, R: { ...next.sides.R, done: true } } })
   next = { ...next, done: true, at: num(ev.at) || Date.now() }
   delete next.planSec
-  const sets = e.sets.map((x, i) => (i === ev.setIdx ? next : x))
+  const sets = e.sets.map((x, i) => (i === si ? next : x))
   const entry = { ...e, sets }
   if (sets.every(x => x.done)) entry.topW = bestWeightForEntry(entry) || null
   s.active = { ...A, entries: A.entries.map((x, i) => (i === idx ? entry : x)) }
@@ -162,17 +187,17 @@ export function applyWidgetEvents (events, getState) {
     const st = getState()
     const A = st?.S?.active
     if (ev.type === 'setDone' && A && Array.isArray(A.entries) && !A.editingWorkoutId && (!ev.wid || ev.wid === String(A.id))) {
-      const idx = entryIndexOf(A, ev)
-      const set = idx >= 0 ? A.entries[idx].sets?.[ev.setIdx] : null
+      const [idx, si] = targetOf(A, ev) || []
+      const set = idx >= 0 ? A.entries[idx].sets?.[si] : null
       if (set && !set.done) {
         if (handlers) {
           // The numbers first, then the screen's own tick (rest timer, the end-of-workout sheet).
           st.update(s => {
             const a = s.active
-            const nums = { w: num(ev.w), r: num(ev.r), sec: num(ev.sec) }
-            s.active = { ...a, entries: a.entries.map((x, k) => (k === idx ? { ...x, sets: x.sets.map((y, i) => (i === ev.setIdx ? withNumbers(y, nums) : y)) } : x)) }
+            const nums = numbersFor(a, ev)
+            s.active = { ...a, entries: a.entries.map((x, k) => (k === idx ? { ...x, sets: x.sets.map((y, i) => (i === si ? withNumbers(y, nums) : y)) } : x)) }
           })
-          handlers.setDone(idx, ev.setIdx, { at: num(ev.at) })
+          handlers.setDone(idx, si, { at: num(ev.at) })
         } else {
           st.update(s => { applyWidgetSet(s, ev) })
         }

@@ -31,6 +31,107 @@ public class WidgetLoggerTest {
     }
 
     @Test
+    public void sideRepsStartBlankAtZeroAndKeepTheExistingLogAction() throws Exception {
+        JSONObject lg = logger();
+        JSONObject row = lg.getJSONArray("sets").getJSONObject(0);
+        row.put("blankR", new JSONArray("[\"R\"]"));
+        row.getJSONObject("r").put("sides", "R").put("open", 8);
+        assertEquals("", WidgetLogger.view(lg, null).rText);
+        JSONObject[] event = new JSONObject[1];
+        WidgetLogger.press(lg, null, "log", "blank", 0, event);
+        assertEquals("R", event[0].getJSONArray("blankR").getString(0));
+        JSONObject state = WidgetLogger.press(lg, null, "r+", "edit", 0, null);
+        assertEquals("8", WidgetLogger.view(lg, state).rText);
+        assertEquals("8", WidgetLogger.view(lg, WidgetLogger.press(lg, null, "r-", "minus", 0, null)).rText);
+        WidgetLogger.press(lg, state, "log", "actual", 0, event);
+        assertEquals("R", event[0].getString("rSides"));
+        assertFalse(event[0].has("r"));
+        assertFalse(event[0].has("blankR"));
+    }
+    @Test
+    public void sideSelectionRefreshPreservesWeightButNotAnotherSidesDraft() throws Exception {
+        JSONObject lg = logger();
+        JSONObject row = lg.getJSONArray("sets").getJSONObject(0);
+        row.put("blankR", new JSONArray("[\"L\",\"R\"]"));
+        row.getJSONObject("r").put("sides", "LR").put("open", 12);
+        JSONObject st = WidgetLogger.press(lg, null, "w+", "weight", 0, null);
+        st = WidgetLogger.press(lg, st, "r+", "reveal", 0, null);
+        st = WidgetLogger.press(lg, st, "r+", "edit", 0, null);
+        assertEquals("14", WidgetLogger.view(lg, st).rText);
+
+        // The phone enters L: same row, only R remains blank.
+        row.put("blankR", new JSONArray("[\"R\"]"));
+        row.getJSONObject("r").put("sides", "R").put("open", 8);
+        st = WidgetLogger.stateFor(lg, st);
+        assertEquals("62.5 kg", WidgetLogger.view(lg, st).wText);
+        assertEquals("", WidgetLogger.view(lg, st).rText);
+        st = WidgetLogger.press(lg, st, "r-", "reveal-right", 0, null);
+        st = WidgetLogger.press(lg, st, "r+", "edit-right", 0, null);
+        assertEquals("9", WidgetLogger.view(lg, WidgetLogger.stateFor(lg, st)).rText);
+        JSONObject[] event = new JSONObject[1];
+        WidgetLogger.press(lg, st, "log", "actual", 0, event);
+        assertEquals("R", event[0].getString("rSides"));
+        assertEquals(9, event[0].getInt("r"));
+        assertEquals(62.5, event[0].getDouble("w"), 1e-9);
+    }
+
+    @Test
+    public void revealingPairDoesNotReplaceItsAsymmetricReps() throws Exception {
+        JSONObject lg = logger();
+        JSONObject row = lg.getJSONArray("sets").getJSONObject(0);
+        row.put("blankR", new JSONArray("[\"L\",\"R\"]"));
+        row.getJSONObject("r").put("sides", "LR").put("open", 12);
+        for (String op : new String[]{"r+", "r-"}) {
+            JSONObject st = WidgetLogger.press(lg, null, op, "reveal", 0, null);
+            assertEquals("12", WidgetLogger.view(lg, st).rText);
+            JSONObject[] event = new JSONObject[1];
+            WidgetLogger.press(lg, st, "log", "revealed", 0, event);
+            assertEquals("LR", event[0].getString("rSides"));
+            assertFalse(event[0].has("r"));
+            assertFalse(event[0].has("blankR"));
+            st = WidgetLogger.press(lg, st, op, "edit", 0, null);
+            WidgetLogger.press(lg, st, "log", "edited", 0, event);
+            assertEquals("r+".equals(op) ? 14 : 10, event[0].getInt("r"));
+        }
+    }
+
+    @Test
+    public void togglingHideKeepsTheDraftForTheSameSet() throws Exception {
+        JSONObject lg = logger();
+        JSONObject row = lg.getJSONArray("sets").getJSONObject(0);
+        JSONObject st = WidgetLogger.press(lg, null, "w+", "weight", 0, null);
+        st = WidgetLogger.press(lg, st, "r+", "reps", 0, null);
+        row.put("sid", "lift").put("blankR", new JSONArray().put("L").put("R"));
+        row.getJSONObject("r").put("sides", "LR").put("open", 8);
+        st = WidgetLogger.stateFor(lg, st);
+        assertEquals("62.5 kg", WidgetLogger.view(lg, st).wText);
+        assertEquals("10", WidgetLogger.view(lg, st).rText);
+        row.remove("sid"); row.remove("blankR"); row.getJSONObject("r").remove("sides"); row.getJSONObject("r").remove("open");
+        st = WidgetLogger.stateFor(lg, st);
+        assertEquals("10", WidgetLogger.view(lg, st).rText);
+        row.put("sid", "replacement");
+        assertEquals("60 kg", WidgetLogger.view(lg, WidgetLogger.stateFor(lg, st)).wText);
+    }
+
+    @Test
+    public void aSingleSideDraftStaysOnThatSideWhenHidingIsTurnedOff() throws Exception {
+        JSONObject lg = logger();
+        JSONObject row = lg.getJSONArray("sets").getJSONObject(0);
+        row.put("sid", "lift").put("blankR", new JSONArray().put("R"));
+        row.getJSONObject("r").put("sides", "R").put("open", 8);
+        JSONObject st = WidgetLogger.press(lg, null, "r+", "reveal", 0, null);
+        row.remove("sid"); row.remove("blankR"); row.getJSONObject("r").remove("sides"); row.getJSONObject("r").remove("open"); row.getJSONObject("r").put("v", 15);
+        st = WidgetLogger.stateFor(lg, st);
+        assertEquals("8", WidgetLogger.view(lg, st).rText);
+        st = WidgetLogger.press(lg, st, "r+", "edit", 0, null);
+        JSONObject[] event = new JSONObject[1];
+        WidgetLogger.press(lg, st, "log", "log", 0, event);
+        assertEquals("R", event[0].getString("rSides"));
+        assertEquals("lift", event[0].getString("sid"));
+        assertEquals(9, event[0].getInt("r"));
+    }
+
+    @Test
     public void buttonsWalkTheListsAndStopAtTheEnds() throws Exception {
         JSONObject lg = logger();
         JSONObject st = WidgetLogger.press(lg, null, "w+", "x", 0, null);

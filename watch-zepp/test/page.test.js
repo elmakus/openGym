@@ -85,6 +85,73 @@ for (const device of [{ width: 480, height: 480 }, { width: 466, height: 466 }, 
   })
 }
 
+for (const degree of [-15, 15]) test('a hidden rep tile reveals its prescription on the first crown turn ' + degree, async () => {
+  fresh()
+  const p = await load('page/index.js')
+  const hidden = structuredClone(snapshot)
+  hidden.ready.today.entries[0].sets[0].hideR = true
+  const sent = []
+  Z().request = async ({ params }) => { sent.push(...params.events); return { accepted: params.events.map(e => e.id), json: JSON.stringify(hidden) } }
+  try {
+    p.onInit(); p.build(); await settle()
+    buttonOf('Push day').props.click_func()
+    assert.ok(!texts().includes('8'), 'the suggestion is not in the rep tile')
+    Z().crown(1, degree)
+    assert.ok(texts().includes('8'))
+    Z().crown(1, degree)
+    const actual = degree < 0 ? 9 : 7
+    assert.ok(texts().includes(String(actual)))
+    buttonOf('Done').props.click_func()
+    await settle()
+    assert.equal(sent.find(e => e.type === 'setDone').r, actual)
+  } finally { p.onDestroy() }
+})
+
+test('a locally adjusted hidden set keeps its reps when the phone moves the row', async () => {
+  fresh()
+  const p = await load('page/index.js')
+  const phone = structuredClone(snapshot)
+  const e = phone.ready.today.entries[0]
+  e.sets[0].sid = 'lift'
+  e.sets[0].hideR = true
+  phone.active = { id: 'w1', name: 'Push day', unit: 'kg', entries: [e] }
+  Z().request = async ({ params }) => ({ accepted: params.events.map(e => e.id), json: JSON.stringify(phone) })
+  try {
+    p.onInit(); p.build(); await settle()
+    p.go('set')
+    Z().crown(1, -15)
+    Z().crown(1, -15)
+    assert.equal(p.state.draft.r, 9)
+    e.sets.unshift({ w: 60, r: 8, sid: 'earlier', done: true })
+    await p.syncNow()
+    assert.equal(p.state.draft.si, 1)
+    assert.equal(p.state.draft.sid, 'lift')
+    assert.equal(p.state.draft.r, 9)
+    assert.equal(p.state.draft.blankR, false)
+  } finally { p.onDestroy() }
+})
+
+test('enabling hidden reps keeps an entry made before the preference changed', async () => {
+  fresh()
+  const p = await load('page/index.js')
+  const phone = structuredClone(snapshot)
+  const e = phone.ready.today.entries[0]
+  e.sets[0].sid = 'lift'
+  phone.active = { id: 'w1', name: 'Push day', unit: 'kg', entries: [e] }
+  Z().request = async ({ params }) => ({ accepted: params.events.map(e => e.id), json: JSON.stringify(phone) })
+  try {
+    p.onInit(); p.build(); await settle()
+    p.go('set')
+    Z().crown(1, -15)
+    assert.equal(p.state.draft.r, 9)
+    e.sets[0].hideR = true
+    await p.syncNow()
+    assert.equal(p.state.draft.r, 9)
+    assert.equal(p.state.draft.blankR, false)
+    assert.equal(p.state.draft.repsEdited, true)
+  } finally { p.onDestroy() }
+})
+
 test('the rest: a ring, the countdown, +15 and Skip; menu and discard take two taps', async () => {
   fresh()
   const p = await load('page/index.js')

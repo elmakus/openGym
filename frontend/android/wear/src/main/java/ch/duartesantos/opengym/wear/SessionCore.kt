@@ -218,14 +218,16 @@ object SessionCore {
         val e = workout.entries.getOrNull(ei) ?: return s0 to null
         val row = e.sets.getOrNull(si) ?: return s0 to null
         val oneSide = side?.takeIf { row.sides != null }
-        val newRow = if (oneSide != null) markSide(row, oneSide, w, r, at)
-        else row.copy(done = true, w = w ?: row.w, r = r ?: row.r, sec = sec ?: row.sec, at = at)
+        val blank = r == null && !e.isTimed && !e.isCardio && row.hidesReps(oneSide)
+        val reps = if (blank) 0.0 else r
+        val newRow = if (oneSide != null) markSide(row, oneSide, w, reps, at)
+        else row.copy(done = true, w = w ?: row.w, r = reps ?: row.r, sec = sec ?: row.sec, at = at)
         val entries = workout.entries.toMutableList()
         entries[ei] = e.copy(sets = e.sets.toMutableList().also { it[si] = newRow })
         val rated = effort?.takeIf { Effort.notches(it.kind) != null }
         val s = s0.copy(
             workout = workout.copy(entries = entries),
-            pending = s0.pending + (pendingKey(row, e.id, nthOf(workout.entries, ei), si, oneSide) to PendingTick(w, r, at, sec, id)),
+            pending = s0.pending + (pendingKey(row, e.id, nthOf(workout.entries, ei), si, oneSide) to PendingTick(w, reps, at, sec, id)),
             efforts = if (rated != null) (s0.efforts ?: emptyMap()) + (effortKey(entries, ei, si) to rated.value) else s0.efforts,
         )
         val event = buildJsonObject {
@@ -234,7 +236,8 @@ object SessionCore {
             row.sid?.takeIf { it.isNotEmpty() }?.let { put("sid", it) }
             if (restEnd != null) put("restEnd", restEnd)
             if (w != null) put("w", w)
-            if (r != null) put("r", r)
+            if (reps != null) put("r", reps)
+            if (blank) put("blankR", true)
             if (sec != null) put("sec", sec)
             if (oneSide != null) put("side", oneSide)
             if (hr != null) put("hr", buildJsonObject { put("avg", hr.first); put("max", hr.second) })

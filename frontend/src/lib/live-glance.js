@@ -244,6 +244,7 @@ export function bigOf (set) {
   if (!set) return ''
   const tv = set.tv || {}
   if (!set.kd && !set.bg && tv.weight && tv.reps) return `${tv.weight} × ${tv.reps}`
+  if (set.adj?.r?.sides) return [set.target, tv.reps].filter(Boolean).join(' · ')
   return set.bg || set.target || ''
 }
 
@@ -252,6 +253,8 @@ export function shortOf (set) {
   if (!set) return ''
   const tv = set.tv || {}
   if (!set.kd && !set.sh && tv.weight && tv.reps) return `${String(tv.weight).replace(/\s*[a-z]+$/i, '')}×${tv.reps}`
+  if (set.adj?.r?.sides) return tv.reps || ''
+  if (!set.kd && set.blankR?.length && tv.weight) return String(tv.weight).replace(/\s*[a-z]+$/i, '')
   return set.sh || ''
 }
 
@@ -346,16 +349,22 @@ export function glanceView (attributes, state, surface = 'lock', now = Date.now(
   // of the big line, so weight, reps and the effort button all fit: four − + buttons in the row
   // left no room for anything else and squeezed it (TestFlight 67). Only for a plain lift, whose
   // big line is just those numbers; Android has no room for steppers and keeps them as actions.
-  if (phase === 'work' && (surface === 'lock' || surface === 'island') && !cur.kd && !cur.bg && cur.tv?.weight && cur.tv?.reps) {
+  if (phase === 'work' && (surface === 'lock' || surface === 'island') && !cur.kd && !cur.bg && cur.tv?.weight && cur.tv.reps != null) {
     for (const [f, down, up] of [['w', 'wDown', 'wUp'], ['r', 'rDown', 'rUp']]) {
       const list = cur.adj?.[f]
       if (!out.buttons.includes(down) || !out.buttons.includes(up) || !list) continue
-      out.steps.push({ f, t: (list.t || [])[list.i] || (f === 'w' ? cur.tv.weight : cur.tv.reps) })
+      out.steps.push({ f, t: (list.t || [])[list.i] ?? (f === 'w' ? cur.tv.weight : cur.tv.reps) })
     }
     if (out.steps.length === 2) out.buttons = out.buttons.filter(k => !FIELD[k] || k === 'effort')
     else out.steps = []
   }
-  out.buttons = byPriority(out.buttons).slice(0, BUTTON_ROOM[surface] ?? Infinity)
+  out.buttons = byPriority(out.buttons)
+  if ((cur.blankR?.length || cur.adj?.r?.step > 0) && !out.steps.length) {
+    // Keep both rep buttons within the action limit throughout local rep adjustment.
+    const rank = k => k === 'log' ? 0 : FIELD[k] === 'r' ? 1 : 2
+    out.buttons.sort((a, b) => rank(a) - rank(b))
+  }
+  out.buttons = out.buttons.slice(0, BUTTON_ROOM[surface] ?? Infinity)
   // Room on the Lock Screen (160 points): with the still or the steppers on, the record line is
   // the first extra to go, never the numbers or the buttons (all switches on squeezed it).
   if (out.still || out.steps.length) out.note = ''

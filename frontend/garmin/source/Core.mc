@@ -218,7 +218,7 @@ module Core {
     // a watch with 92 KB about twice the memory, and a workout logged with the phone away can leave
     // dozens there). hr { avg, max } is kept as [avg, max]. Unpacked again only to be sent.
     // (protocol 2's fields last, so an outbox stored by an older app reads the same)
-    const EV_KEYS = ["id", "type", "at", "wid", "exId", "entryIdx", "setIdx", "w", "r", "sec", "side", "hr", "rir", "rpe", "routineIds", "sid", "restEnd", "endsAt", "off"];
+    const EV_KEYS = ["id", "type", "at", "wid", "exId", "entryIdx", "setIdx", "w", "r", "sec", "side", "hr", "rir", "rpe", "routineIds", "sid", "restEnd", "endsAt", "off", "blankR"];
 
     //! The first 9 values by their place; from the 10th on (`sec`, `side`, `hr` ... `off`), those an
     //! event has, each after its place as a negative number (-9 .. -18). A set without most of
@@ -774,6 +774,17 @@ module Core {
         return null;
     }
 
+    //! The reps belong to the side up, never the sum when one side's suggestion is hidden.
+    function repRow(row, side) {
+        var sd = side == null ? null : dictOf(row["sides"]);
+        var one = sd == null ? null : dictOf(sd[side]);
+        return one == null ? row : one;
+    }
+
+    function hidesReps(row) {
+        return !isTrue(row["done"]) && isTrue(row["hideR"]);
+    }
+
     function isSkipped(s, exId, si) {
         return inArr(s["sk"], key(exId, si, null));
     }
@@ -809,6 +820,8 @@ module Core {
         var row = dictOf(sets[si]);
         if (row == null) { return null; }
         var oneSide = (side != null && (row["sides"] instanceof Lang.Dictionary)) ? side : null;
+        var blank = r == null && !isTimed(e) && !isCardio(e) && hidesReps(repRow(row, oneSide));
+        if (blank) { r = 0.0; }
         // The set keeps the tick's time on the phone's clock, as the phone will (protocol 2: the
         // event says how far off this watch is, `off`), so the two compare as one clock.
         var o = off(s);
@@ -822,7 +835,7 @@ module Core {
             if (sec != null) { row["sec"] = sec; }
             row["at"] = pat;
         }
-        s["p"][pkey(e, pos, si, oneSide)] = [w, r, pat, sec];
+        s["p"][pkey(e, pos, si, oneSide)] = blank ? [w, r, pat, sec, true] : [w, r, pat, sec];
         var ev = {
             "id" => newId(), "type" => "setDone", "wid" => strOf(wk["id"]), "exId" => strOf(e["id"]),
             "entryIdx" => entryIdx(s, pos), "setIdx" => si, "at" => at
@@ -831,6 +844,7 @@ module Core {
         if (o != 0) { ev["off"] = o; }
         if (w != null) { ev["w"] = w; }
         if (r != null) { ev["r"] = r; }
+        if (blank) { ev["blankR"] = true; }
         if (sec != null) { ev["sec"] = sec; }
         if (oneSide != null) { ev["side"] = oneSide; }
         if (hr != null) { ev["hr"] = { "avg" => hr[0], "max" => hr[1] }; }
@@ -1083,6 +1097,7 @@ module Core {
                     var ev = { "id" => newId(), "type" => "setDone", "wid" => strOf(w["id"]), "exId" => strOf(e["id"]),
                         "entryIdx" => entryIdx(s, pos), "setIdx" => si, "at" => t[2] + o, "w" => t[0], "r" => t[1], "sec" => t[3], "side" => sides[j],
                         "sid" => row == null ? null : row["sid"], "off" => o == 0 ? null : o };
+                    if (t.size() > 4 && isTrue(t[4])) { ev["blankR"] = true; }
                     ob.add(pack(ev));
                     n += 1;
                 }
