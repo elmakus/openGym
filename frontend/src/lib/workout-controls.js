@@ -37,10 +37,9 @@ export function hidesSuggestedReps(S, row, side, preference = 'hideSuggestedReps
   return !!(S?.wc?.[preference] && !S.active?.editingWorkoutId && !S.active?.backfill && hasSuggestedReps(row, side))
 }
 
-// Any enabled surface needs to distinguish an actual entry from a suggestion.
+// Keep actual entries distinct even if a surface is enabled later in the session.
 export function tracksRepEntry(S) {
-  return !!(S?.wc?.hideSuggestedReps || S?.wc?.hideSuggestedRepsWatches || S?.wc?.hideSuggestedRepsWidgets)
-    && !S.active?.editingWorkoutId && !S.active?.backfill
+  return !!S?.active && !S.active.editingWorkoutId && !S.active.backfill
 }
 
 export function blankRepKeys(S, row, preference) {

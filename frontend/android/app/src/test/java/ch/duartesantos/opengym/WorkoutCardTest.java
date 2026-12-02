@@ -153,6 +153,7 @@ public class WorkoutCardTest {
         JSONObject c = WorkoutCard.cur(s);
         c.put("blankR", new JSONArray().put("set"));
         c.getJSONObject("tv").put("reps", "");
+        c.put("b", new JSONArray("[\"log\",\"wDown\",\"wUp\",\"rDown\",\"rUp\"]"));
         c.getJSONObject("adj").put("r", new JSONObject("{\"v\":[4,5,6,7,8,9,10,11,12],\"t\":[\"4\",\"5\",\"6\",\"7\",\"\",\"9\",\"10\",\"11\",\"12\"],\"i\":4,\"step\":1,\"locale\":\"en-GB\"}"));
         assertEquals(8, WorkoutCard.adjust(s, "w1", "0:1", "r", -1, NOW).event.getDouble("value"), 0.0001);
         for (int r = 8; r <= 20; r++) {
@@ -160,6 +161,7 @@ public class WorkoutCardTest {
             assertNotNull(m);
             assertEquals(r, m.event.getDouble("value"), 0.0001);
             assertEquals(Integer.toString(r), WorkoutCard.text(m.state, "reps"));
+            assertEquals(java.util.Arrays.asList("log", "rDown", "rUp"), WorkoutCard.buttons(m.state, NOW, 3));
             assertEquals(1, WorkoutCard.cur(m.state).getJSONObject("adj").getJSONObject("r").getJSONArray("v").length());
             assertEquals(0, WorkoutCard.logSet(m.state, "w1", "0:1", NOW).event.getJSONArray("blankR").length());
             s = m.state;

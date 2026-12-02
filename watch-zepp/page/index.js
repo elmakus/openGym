@@ -196,9 +196,15 @@ Page(
         const row = si == null ? null : s.workout.entries[ei]?.sets[si]
         const side = row && S.sideUp(row)
         const src = side ? row.sides[side] : row
+        const hidden = S.hidesReps(src)
         // A phone-side rep edit or preference change can update the set without advancing it.
-        if (!d || !row || d.ei !== ei || d.si !== si || d.side !== side || ((d.blankR || d.repsEdited || S.hidesReps(src)) && d.sid !== row.sid) ||
-          (!d.repsEdited && (d.blankR || S.hidesReps(src)) && (d.blankR !== S.hidesReps(src) || d.r !== (S.hidesReps(src) ? (src.r ?? 0) : src.r ?? row.r ?? 0)))) this.go('set')
+        if (d?.blankR || d?.repsEdited || hidden) {
+          if (!d || !row || d.ei !== ei || d.si !== si || d.side !== side || d.sid !== row.sid ||
+            (!d.repsEdited && (d.blankR || hidden) && (d.blankR !== hidden || d.r !== (hidden ? (src.r ?? 0) : src.r ?? row.r ?? 0)))) this.go('set')
+        } else {
+          const shown = d && s.workout.entries[d.ei] && s.workout.entries[d.ei].sets[d.si]
+          if (!shown || shown.done) this.go('set')
+        }
       }
     },
 
@@ -372,6 +378,8 @@ Page(
       const blankR = S.hidesReps(src)
       const r = blankR ? (src.r ?? 0) : src.r ?? row.r ?? 0
       const d0 = this.state.draft
+      const sameHiddenSet = d0 && (blankR || d0.blankR || d0.repsEdited) && row.sid && d0.wid === w.id && d0.sid === row.sid && d0.side === side
+      if (sameHiddenSet) { d0.ei = ei; d0.si = si }
       if (!d0 || d0.ei !== ei || d0.si !== si || d0.side !== side || ((blankR || d0.blankR || d0.repsEdited) && (d0.wid !== w.id || d0.sid !== row.sid))) {
         this.state.draft = { wid: w.id, ei, si, side, sid: row.sid, w: src.w ?? row.w ?? 0, r, blankR, sec: row.sec || 0 }
         this.state.focus = S.isTimed(e) ? 's' : 'r'

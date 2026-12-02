@@ -246,8 +246,8 @@ struct SetPanel: View {
     }
 
     @ViewBuilder private func box(_ field: NumberField, value: Double, unit: String?, label: Text, tint: Color, plus: Bool = false) -> some View {
-        let shown = field == .reps && store.viewing == nil && store.repsBlank ? ""
-            : (plus && value > 0 ? "+" : "") + formatNumber(value)
+        let spoken = field == .reps && store.viewing == nil && store.repsBlank ? "" : formatNumber(value)
+        let shown = (plus && value > 0 ? "+" : "") + spoken
         // The tapped box takes the Crown one grid step per detent (Coaich G18). The raw Crown binding raced on
         // the wrist (owner 2026-11-09, again after #916); the system wheel drew a second square (owner, same day).
         if selected == field && !dimmed {
@@ -255,12 +255,12 @@ struct SetPanel: View {
                      value: value, shown: shown, unit: unit, label: label, tint: tint, focus: $focus,
                      reveal: field == .reps && store.viewing == nil && store.repsBlank,
                      apply: { set(field, $0) }, tap: { keypad = field })
-                .modifier(BoxAccessibility(field: field, value: shown, unit: unit, label: label, step: step(field),
+                .modifier(BoxAccessibility(field: field, value: spoken, unit: unit, label: label, step: step(field),
                                            nudge: nudge, edit: { keypad = field }))
         } else {
             NumberBox(value: shown, unit: unit, label: label, tint: tint, selected: false)
                 .onTapGesture { selected = field; focus = field }
-                .modifier(BoxAccessibility(field: field, value: shown, unit: unit, label: label, step: step(field),
+                .modifier(BoxAccessibility(field: field, value: spoken, unit: unit, label: label, step: step(field),
                                            nudge: nudge, edit: { keypad = field }))
         }
     }

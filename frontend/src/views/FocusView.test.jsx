@@ -228,7 +228,18 @@ describe('Hide suggested reps — workout layouts', () => {
     mount(entry(), {}, 'cards')
     expect(reps().value).toBe('8')
     type(reps(), '13')
-    expect(row()).toEqual({ w: 95, r: 13, done: false })
+    expect(row()).toMatchObject({ w: 95, r: 13, done: false })
+    expect(reps().value).toBe('13')
+  })
+
+  it.each(['cards', 'list', 'compact', 'focus'])('keeps reps entered before enabling hiding in %s', view => {
+    mount(entry(), {}, view)
+    type(reps(), '13')
+    act(() => useStore.getState().update(s => { s.wc = { ...s.wc, hideSuggestedReps: true } }))
+    expect(reps().value).toBe('13')
+    expect(row()).toMatchObject({ r: 13, repEntered: { set: true } })
+    act(() => container.querySelector('[data-tour="tick"]').click())
+    expect(row()).toMatchObject({ r: 13, done: true })
   })
 
   it('recognises a replacement with the same visible suggestion as explicit reps', () => {

@@ -51,6 +51,8 @@ it('keeps the blank rep controls in the Lock Screen and Android button limits an
   expect(LA.buildLiveActivity(profile).state.cur).toMatchObject({ tv: { reps: '8' } })
   expect(LA.buildLiveActivity(profile).state.cur).not.toHaveProperty('blankR')
   expect(LA.buildLiveActivity(profile).state.cur.adj.r.step).toBe(1)
+  const revealed = LA.buildLiveActivity(profile)
+  expect(G.glanceView(revealed.attributes, revealed.state, 'android').buttons).toEqual(['log', 'rDown', 'rUp'])
   const off = LA.buildLiveActivity({ ...profile, wc: {} }).state.cur
   expect(off.adj.r).not.toHaveProperty('step')
   expect(J.stepped({ r: { v: [4], t: ['4'], i: 0 } }, 'r', 1)).toBeNull()
@@ -240,14 +242,13 @@ describe('the buttons, from any surface', () => {
     expect(box.S.active.entries[0].sets[0].w).toBe(82.5)
     expect(LA.applyLiveEvents([ev], box.st)).toEqual(['n1'])
   })
-  it('does not add entry metadata when all hide preferences are off', () => {
+  it('keeps an actual rep adjustment when hiding is enabled later', () => {
     const box = mk()
     expect(LA.applyAdjust(box.S, 0, 0, 'r', 13)).toBe(true)
-    expect(box.S.active.entries[0].sets[0]).toMatchObject({ r: 13 })
-    expect(box.S.active.entries[0].sets[0]).not.toHaveProperty('repEntered')
-    box.S.wc = { hideSuggestedRepsWatches: true }
-    expect(LA.applyAdjust(box.S, 0, 0, 'r', 13)).toBe(true)
     expect(box.S.active.entries[0].sets[0]).toMatchObject({ r: 13, repEntered: { set: true } })
+    box.S.wc = { hideSuggestedRepsWidgets: true }
+    expect(LA.buildLiveActivity(box.S).state.cur).not.toHaveProperty('blankR')
+    expect(LA.buildLiveActivity(box.S).state.cur.tv.reps).toBe('13')
   })
   it('leaves a logged set alone and refuses junk numbers', () => {
     const box = mk()

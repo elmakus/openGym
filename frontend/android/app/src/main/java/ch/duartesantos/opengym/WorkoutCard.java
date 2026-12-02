@@ -310,8 +310,9 @@ final class WorkoutCard {
             out.add(k);
         }
         JSONArray blanks = cur == null ? null : cur.optJSONArray("blankR");
-        boolean blank = blanks != null && blanks.length() > 0;
-        java.util.Collections.sort(out, (x, y) -> Integer.compare(rank(x, blank), rank(y, blank)));
+        JSONObject reps = adj == null ? null : adj.optJSONObject("r");
+        boolean preferReps = (blanks != null && blanks.length() > 0) || (reps != null && reps.optInt("step", 0) > 0);
+        java.util.Collections.sort(out, (x, y) -> Integer.compare(rank(x, preferReps), rank(y, preferReps)));
         return out.size() > room ? new java.util.ArrayList<>(out.subList(0, Math.max(1, room))) : out;
     }
 

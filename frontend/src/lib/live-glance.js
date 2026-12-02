@@ -357,8 +357,8 @@ export function glanceView (attributes, state, surface = 'lock', now = Date.now(
     else out.steps = []
   }
   out.buttons = byPriority(out.buttons)
-  if (cur.blankR?.length && !out.steps.length) {
-    // Keep both rep buttons within the action limit while the value is blank.
+  if ((cur.blankR?.length || cur.adj?.r?.step > 0) && !out.steps.length) {
+    // Keep both rep buttons within the action limit throughout local rep adjustment.
     const rank = k => k === 'log' ? 0 : FIELD[k] === 'r' ? 1 : 2
     out.buttons.sort((a, b) => rank(a) - rank(b))
   }

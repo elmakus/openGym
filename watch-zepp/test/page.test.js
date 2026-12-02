@@ -107,6 +107,30 @@ for (const degree of [-15, 15]) test('a hidden rep tile reveals its prescription
   } finally { p.onDestroy() }
 })
 
+test('a locally adjusted hidden set keeps its reps when the phone moves the row', async () => {
+  fresh()
+  const p = await load('page/index.js')
+  const phone = structuredClone(snapshot)
+  const e = phone.ready.today.entries[0]
+  e.sets[0].sid = 'lift'
+  e.sets[0].hideR = true
+  phone.active = { id: 'w1', name: 'Push day', unit: 'kg', entries: [e] }
+  Z().request = async ({ params }) => ({ accepted: params.events.map(e => e.id), json: JSON.stringify(phone) })
+  try {
+    p.onInit(); p.build(); await settle()
+    p.go('set')
+    Z().crown(1, -15)
+    Z().crown(1, -15)
+    assert.equal(p.state.draft.r, 9)
+    e.sets.unshift({ w: 60, r: 8, sid: 'earlier', done: true })
+    await p.syncNow()
+    assert.equal(p.state.draft.si, 1)
+    assert.equal(p.state.draft.sid, 'lift')
+    assert.equal(p.state.draft.r, 9)
+    assert.equal(p.state.draft.blankR, false)
+  } finally { p.onDestroy() }
+})
+
 test('the rest: a ring, the countdown, +15 and Skip; menu and discard take two taps', async () => {
   fresh()
   const p = await load('page/index.js')
