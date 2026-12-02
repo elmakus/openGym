@@ -55,10 +55,10 @@ module Ed {
             if (Core.toF(one["w"]) != null) { ww = Core.toF(one["w"]); }
             if (Core.toF(one["r"]) != null) { rr = Core.toF(one["r"]); }
         }
-        var hidden = !Core.isTimed(e) && Core.hidesReps(Core.repRow(row, side));
+        var hideReps = !Core.isTimed(e) && Core.hidesReps(Core.repRow(row, side));
         var stable = row["sid"] == null ? null : Core.key(row["sid"], 0, side);
-        var id = stable != null && (hidden || stable.equals(key)) ? stable : Core.key(e["id"], si, side);
-        load(id, e, ww, rr, hidden);
+        var id = stable != null && (hideReps || stable.equals(key)) ? stable : Core.key(e["id"], si, side);
+        load(id, e, ww, rr, hideReps);
         return [pos, si, e, row, side, false];
     }
 
@@ -83,18 +83,18 @@ module Ed {
     }
 
     //! A new set on screen: its own numbers, and the focus where the phone's settings put it.
-    function load(k, e, ww, rr, hidden) {
+    function load(k, e, ww, rr, hideReps) {
         if (k.equals(key)) {
-            if (!repsEdited && !Core.isTimed(e) && (hidden || blankR)) {
-                r = hidden && rr == null ? 0.0 : rr;
-                blankR = hidden;
+            if (!repsEdited && !Core.isTimed(e) && (hideReps || blankR)) {
+                r = hideReps && rr == null ? 0.0 : rr;
+                blankR = hideReps;
             }
             return;
         }
         key = k;
         w = ww;
-        r = hidden && rr == null ? 0.0 : rr;
-        blankR = hidden;
+        r = hideReps && rr == null ? 0.0 : rr;
+        blankR = hideReps;
         repsEdited = false;
         var st = Core.dictOf(G.state["set"]);
         focus = (st != null && Core.same(st["crown"], "weight") && hasWeight(e)) ? :w : :r;
