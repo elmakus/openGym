@@ -49,6 +49,53 @@ public class WidgetLoggerTest {
         assertFalse(event[0].has("blankR"));
     }
     @Test
+    public void sideSelectionRefreshPreservesWeightButNotAnotherSidesDraft() throws Exception {
+        JSONObject lg = logger();
+        JSONObject row = lg.getJSONArray("sets").getJSONObject(0);
+        row.put("blankR", new JSONArray("[\"L\",\"R\"]"));
+        row.getJSONObject("r").put("sides", "LR").put("open", 12);
+        JSONObject st = WidgetLogger.press(lg, null, "w+", "weight", 0, null);
+        st = WidgetLogger.press(lg, st, "r+", "reveal", 0, null);
+        st = WidgetLogger.press(lg, st, "r+", "edit", 0, null);
+        assertEquals("14", WidgetLogger.view(lg, st).rText);
+
+        // The phone enters L: same row, only R remains blank.
+        row.put("blankR", new JSONArray("[\"R\"]"));
+        row.getJSONObject("r").put("sides", "R").put("open", 8);
+        st = WidgetLogger.stateFor(lg, st);
+        assertEquals("62.5 kg", WidgetLogger.view(lg, st).wText);
+        assertEquals("", WidgetLogger.view(lg, st).rText);
+        st = WidgetLogger.press(lg, st, "r-", "reveal-right", 0, null);
+        st = WidgetLogger.press(lg, st, "r+", "edit-right", 0, null);
+        assertEquals("9", WidgetLogger.view(lg, WidgetLogger.stateFor(lg, st)).rText);
+        JSONObject[] event = new JSONObject[1];
+        WidgetLogger.press(lg, st, "log", "actual", 0, event);
+        assertEquals("R", event[0].getString("rSides"));
+        assertEquals(9, event[0].getInt("r"));
+        assertEquals(62.5, event[0].getDouble("w"), 1e-9);
+    }
+
+    @Test
+    public void revealingPairDoesNotReplaceItsAsymmetricReps() throws Exception {
+        JSONObject lg = logger();
+        JSONObject row = lg.getJSONArray("sets").getJSONObject(0);
+        row.put("blankR", new JSONArray("[\"L\",\"R\"]"));
+        row.getJSONObject("r").put("sides", "LR").put("open", 12);
+        for (String op : new String[]{"r+", "r-"}) {
+            JSONObject st = WidgetLogger.press(lg, null, op, "reveal", 0, null);
+            assertEquals("12", WidgetLogger.view(lg, st).rText);
+            JSONObject[] event = new JSONObject[1];
+            WidgetLogger.press(lg, st, "log", "revealed", 0, event);
+            assertEquals("LR", event[0].getString("rSides"));
+            assertFalse(event[0].has("r"));
+            assertFalse(event[0].has("blankR"));
+            st = WidgetLogger.press(lg, st, op, "edit", 0, null);
+            WidgetLogger.press(lg, st, "log", "edited", 0, event);
+            assertEquals("r+".equals(op) ? 14 : 10, event[0].getInt("r"));
+        }
+    }
+
+    @Test
     public void buttonsWalkTheListsAndStopAtTheEnds() throws Exception {
         JSONObject lg = logger();
         JSONObject st = WidgetLogger.press(lg, null, "w+", "x", 0, null);

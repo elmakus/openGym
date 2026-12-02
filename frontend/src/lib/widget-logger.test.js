@@ -54,6 +54,19 @@ describe('the logger in the widget snapshot', () => {
     expect(cur.r.step).toBe(2)
   })
 
+  it('keeps the set key and weight ladder when the phone enters one side', () => {
+    const row = set({ sid: 'side-row', r: 12, sides: { L: { w: 55, r: 4 }, R: { w: 60, r: 8 } } })
+    const A = { id: 'w', entries: [entry('0025', [row])] }
+    const profile = S(A, { wc: { hideSuggestedRepsWidgets: true } })
+    const before = W.buildLogger(profile).sets[0]
+    row.repEntered = { L: true }
+    const after = W.buildLogger(profile).sets[0]
+    expect(before.r).toMatchObject({ sides: 'LR', open: 12 })
+    expect(after.r).toMatchObject({ sides: 'R', open: 8 })
+    expect(after.k).toBe(before.k)
+    expect(after.w).toEqual(before.w)
+  })
+
   it('walks the dumbbells you own, bell to bell', () => {
     const S0 = { unit: 'kg', dumbbells: { kg: { weights: [8, 10, 12, 14, 16], _ts: 1 } } }
     const lad = W.weightLadder(S0, { id: CURL, mode: 'reps' }, 12)
@@ -87,6 +100,14 @@ describe('applying the widget\'s taps', () => {
     expect(profile.active.entries[0].sets[1]).toMatchObject({ done: true, r: 5, sides: {
       L: { w: 55, r: 5, done: true }, R: { w: 60, r: 0, done: true },
     } })
+  })
+
+  it('logs a revealed pair without redistributing its existing asymmetric counts', () => {
+    const workout = A()
+    workout.entries[0].sets[0] = set({ sid: 'side-row', r: 12, sides: { L: { w: 55, r: 4 }, R: { w: 60, r: 8 } } })
+    const profile = S(workout, { wc: { hideSuggestedRepsWidgets: true } })
+    expect(W.applyWidgetSet(profile, tap({ sid: 'side-row', w: undefined, r: undefined, rSides: 'LR' }))).toBe(true)
+    expect(profile.active.entries[0].sets[0]).toMatchObject({ done: true, r: 12, sides: { L: { r: 4 }, R: { r: 8 } } })
   })
 
   it('applies an edited two-side total equally and preserves a newer actual count on an untouched blank tick', () => {

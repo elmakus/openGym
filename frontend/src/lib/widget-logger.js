@@ -75,7 +75,6 @@ export function loggerSet (S, A, { entryIdx, setIdx }) {
         const sides = blankR.length ? blankR : ['L', 'R'].filter(k => !s.sides[k].done && !isRestPauseSet(s.sides[k]))
         if (sides.length) {
           out.r.sides = sides.join('')
-          out.k += ':' + out.r.sides
           out.r.open = Math.max(0, Math.round(sides.reduce((r, k) => r + (num(s.sides[k].r) ?? 0), 0)))
           if (sides.length === 1) out.rLabel += ` · ${t(sides[0])}`
         }

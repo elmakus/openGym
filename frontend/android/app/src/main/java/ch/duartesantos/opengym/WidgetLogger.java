@@ -53,7 +53,16 @@ final class WidgetLogger {
     static JSONObject stateFor(JSONObject lg, JSONObject stored) {
         String base = baseOf(lg);
         try {
-            if (stored != null && base.equals(stored.optString("base", null))) return new JSONObject(stored.toString());
+            if (stored != null && base.equals(stored.optString("base", null))) {
+                JSONObject st = new JSONObject(stored.toString());
+                // A phone edit can change which sides the rep draft belongs to, without changing the set.
+                if (st.has("rDraftKey") && !st.optString("rDraftKey").equals(repDraftKey(currentSet(lg, st)))) {
+                    st.remove("r");
+                    st.remove("rRevealed");
+                    st.remove("rDraftKey");
+                }
+                return st;
+            }
             JSONObject s = new JSONObject();
             s.put("base", base);
             s.put("pos", 0);
@@ -67,6 +76,12 @@ final class WidgetLogger {
         JSONArray s = sets(lg);
         int pos = state == null ? 0 : state.optInt("pos", 0);
         return pos >= 0 && pos < s.length() ? s.optJSONObject(pos) : null;
+    }
+
+    private static String repDraftKey(JSONObject set) {
+        JSONObject r = set == null ? null : set.optJSONObject("r");
+        String sides = r == null ? "" : r.optString("sides", "");
+        return sides.isEmpty() ? "" : set.optString("k", "") + ":" + sides;
     }
 
     static int weightIndex(JSONObject set, JSONObject state) {
@@ -87,7 +102,7 @@ final class WidgetLogger {
     }
 
     private static boolean blankReps(JSONObject set, JSONObject state) {
-        if (state != null && state.has("r")) return false;
+        if (state != null && (state.has("r") || state.optBoolean("rRevealed"))) return false;
         JSONArray keys = set.optJSONArray("blankR");
         return keys != null && keys.length() > 0;
     }
@@ -165,7 +180,15 @@ final class WidgetLogger {
                     JSONObject spec = set.optJSONObject("r");
                     String sides = spec.optString("sides", "");
                     int step = sides.isEmpty() ? Math.max(1, spec.optInt("step", 1)) : sides.length();
-                    st.put("r", blankReps(set, st) ? Math.max(0, spec.optInt("open", spec.optInt("v", 0))) : Math.max(0, r + ("r+".equals(op) ? step : -step)));
+                    boolean blank = blankReps(set, st);
+                    if (blank && "LR".equals(sides)) {
+                        // Revealing a pair is not an edit of its total: keep the original side counts.
+                        st.put("rRevealed", true);
+                    } else {
+                        st.put("r", blank ? Math.max(0, spec.optInt("open", spec.optInt("v", 0))) : Math.max(0, r + ("r+".equals(op) ? step : -step)));
+                        st.remove("rRevealed");
+                    }
+                    if (!sides.isEmpty()) st.put("rDraftKey", repDraftKey(set));
                     break;
                 }
                 case "s-": case "s+": {
@@ -202,6 +225,8 @@ final class WidgetLogger {
                     st.put("pos", st.optInt("pos", 0) + 1);
                     st.remove("wi");
                     st.remove("r");
+                    st.remove("rRevealed");
+                    st.remove("rDraftKey");
                     st.remove("sec");
                     break;
                 }
