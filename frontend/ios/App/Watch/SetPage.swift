@@ -46,7 +46,7 @@ struct SetPanel: View {
             .onAppear { pickCrown(entry) }
             .onChange(of: ref) { _ in pickCrown(entry) }
             .fullScreenCover(item: $keypad) { field in
-                KeypadView(field: field, unit: entry.weightUnit(w.unit), start: value(field)) { set(field, $0) }
+                KeypadView(field: field, unit: entry.weightUnit(w.unit), start: field == .reps && store.viewing == nil && store.repsBlank ? 0 : value(field)) { set(field, $0) }
             }
             .confirmationDialog(Text("Skip this set?"), isPresented: $confirmSkip) {
                 Button("Skip set") { store.skipSet() }
@@ -253,6 +253,7 @@ struct SetPanel: View {
         if selected == field && !dimmed {
             CrownBox(field: field, choices: CrownWheel.choices(step: step(field), range: range(field), current: value),
                      value: value, shown: shown, unit: unit, label: label, tint: tint, focus: $focus,
+                     reveal: field == .reps && store.viewing == nil && store.repsBlank,
                      apply: { set(field, $0) }, tap: { keypad = field })
                 .modifier(BoxAccessibility(field: field, value: shown, unit: unit, label: label, step: step(field),
                                            nudge: nudge, edit: { keypad = field }))
@@ -322,7 +323,7 @@ struct SetPanel: View {
 
     private func nudge(_ field: NumberField, by d: Double) {
         let s = step(field)
-        set(field, ((value(field) + d) / s).rounded() * s)
+        set(field, field == .reps && store.viewing == nil && store.repsBlank ? value(field) : ((value(field) + d) / s).rounded() * s)
         WKInterfaceDevice.current().play(.click)
     }
 
@@ -449,6 +450,7 @@ struct CrownBox: View {
     let label: Text
     let tint: Color
     var focus: FocusState<NumberField?>.Binding
+    var reveal = false
     let apply: (Double) -> Void
     let tap: () -> Void
     @State private var index = 0
@@ -462,7 +464,13 @@ struct CrownBox: View {
                                   sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
             .onTapGesture(perform: tap) // a second tap: the keypad, as before
             .onAppear { index = choices.firstIndex(of: value) ?? 0; focus.wrappedValue = field }
-            .onChange(of: index) { i in if choices.indices.contains(i), choices[i] != value { apply(choices[i]) } }
+            .onChange(of: index) { i in
+                guard choices.indices.contains(i), choices[i] != value else { return }
+                if reveal {
+                    apply(value)
+                    index = choices.firstIndex(of: value) ?? 0
+                } else { apply(choices[i]) }
+            }
             .onChange(of: value) { v in if let i = choices.firstIndex(of: v), i != index { index = i } } // the keypad typed over it
     }
 }

@@ -336,12 +336,14 @@ object WearStore {
         val si = setIndex()
         val row = si?.let { e.sets[it] } ?: e.sets.lastOrNull() ?: return
         val side = row.sideUp
-        val key = row.sid?.let { "${s.workout?.id}#$it#$side" } ?: Drafts.key(s.workout?.id, e.id, entryIndex, si, side)
+        val hidden = row.hidesReps(side)
+        val stableKey = row.sid?.let { "${s.workout?.id}#$it#$side" }
+        val key = if (stableKey != null && (hidden || draft.value.key == stableKey)) stableKey else Drafts.key(s.workout?.id, e.id, entryIndex, si, side)
         val one = side?.let { row.sides?.get(it) }
         // The same set keeps what the crown made of it; a plan changed on the phone under numbers
         // nobody touched here comes through (Drafts.next).
-        draft.value = Drafts.next(draft.value, key, one?.w ?: row.w ?: 0.0, one?.r ?: row.r ?: 0.0,
-            row.sec?.takeIf { it > 0 } ?: 30.0, force, blankR = row.hidesReps(side))
+        draft.value = Drafts.next(draft.value, key, one?.w ?: row.w ?: 0.0, if (hidden && side != null) one?.r ?: 0.0 else one?.r ?: row.r ?: 0.0,
+            row.sec?.takeIf { it > 0 } ?: 30.0, force, blankR = hidden)
     }
 
     fun setDraft(d: Draft) { ackRestOver(); draft.value = d }

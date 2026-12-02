@@ -41,10 +41,11 @@ public class WidgetLoggerTest {
         WidgetLogger.press(lg, null, "log", "blank", 0, event);
         assertEquals("R", event[0].getJSONArray("blankR").getString(0));
         JSONObject state = WidgetLogger.press(lg, null, "r+", "edit", 0, null);
-        assertEquals("1", WidgetLogger.view(lg, state).rText);
+        assertEquals("8", WidgetLogger.view(lg, state).rText);
+        assertEquals("8", WidgetLogger.view(lg, WidgetLogger.press(lg, null, "r-", "minus", 0, null)).rText);
         WidgetLogger.press(lg, state, "log", "actual", 0, event);
         assertEquals("R", event[0].getString("rSides"));
-        assertEquals(1, event[0].getInt("r"));
+        assertEquals(8, event[0].getInt("r"));
         assertFalse(event[0].has("blankR"));
     }
     @Test

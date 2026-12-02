@@ -55,8 +55,9 @@ module Ed {
             if (Core.toF(one["w"]) != null) { ww = Core.toF(one["w"]); }
             if (Core.toF(one["r"]) != null) { rr = Core.toF(one["r"]); }
         }
-        var id = row["sid"] == null ? Core.key(e["id"], si, side) : Core.key(row["sid"], 0, side);
         var hidden = !Core.isTimed(e) && Core.hidesReps(Core.repRow(row, side));
+        var stable = row["sid"] == null ? null : Core.key(row["sid"], 0, side);
+        var id = stable != null && (hidden || stable.equals(key)) ? stable : Core.key(e["id"], si, side);
         load(id, e, ww, rr, hidden);
         return [pos, si, e, row, side, false];
     }
@@ -85,14 +86,14 @@ module Ed {
     function load(k, e, ww, rr, hidden) {
         if (k.equals(key)) {
             if (!repsEdited && !Core.isTimed(e) && (hidden || blankR)) {
-                r = hidden ? 0.0 : rr;
+                r = hidden && rr == null ? 0.0 : rr;
                 blankR = hidden;
             }
             return;
         }
         key = k;
         w = ww;
-        r = hidden ? 0.0 : rr;
+        r = hidden && rr == null ? 0.0 : rr;
         blankR = hidden;
         repsEdited = false;
         var st = Core.dictOf(G.state["set"]);
@@ -126,7 +127,7 @@ module Ed {
         if (focus == :w && hasWeight(e)) {
             w = Core.stepWeight(w, Core.stepOf(G.state, e), steps);
         } else {
-            r = Core.stepReps(r, Core.isTimed(e) ? steps * 5 : steps);
+            if (!blankR) { r = Core.stepReps(r, Core.isTimed(e) ? steps * 5 : steps); }
             repsEdited = blankR || repsEdited;
             blankR = false;
         }
@@ -746,13 +747,12 @@ class SessionView extends WatchUi.View {
                 var sd = Core.sideUp(row);
                 if (Core.isTimed(e)) {
                     nums = Ui.clock(Core.toI(row["sec"], 0));
-                } else {
-                    var one = Core.repRow(row, sd);
-                    var ww = Core.toF(one["w"]);
+                } else if (Core.hidesReps(Core.repRow(row, sd))) {
+                    var ww = Core.toF(Core.repRow(row, sd)["w"]);
                     if (ww != null && ww > 0) { nums = Ui.fmtW(ww) + " " + Core.unitOf(s, e); }
-                    if (!Core.hidesReps(one) && Core.toF(one["r"]) != null) {
-                        nums = (nums == null ? "" : nums + " × ") + Ui.fmtN(one["r"]) + " " + Ui.t(Rez.Strings.reps);
-                    }
+                } else if (Core.toF(row["r"]) != null) {
+                    var ww = Core.toF(row["w"]);
+                    nums = (ww != null && ww > 0 ? Ui.fmtW(ww) + " " + Core.unitOf(s, e) + " × " : "") + Ui.fmtN(row["r"]) + " " + Ui.t(Rez.Strings.reps);
                 }
                 if (sd != null) {
                     nums = (nums == null ? "" : nums + " · ") + Ui.t(sd.equals("L") ? Rez.Strings.left : Rez.Strings.right);

@@ -517,7 +517,7 @@ fun SetPanel(onScreen: Boolean) {
         val v = value(f)
         set(f, when (f) {
             Field.W -> nudge(v, d, e.stepOr(w.unit), 0.0, hi)
-            Field.R -> nudge(v, d, 1.0, 0.0, 200.0)
+            Field.R -> if (WearStore.fix.value == null && WearStore.draft.value.blankR) WearStore.draft.value.r else nudge(v, d, 1.0, 0.0, 200.0)
             Field.SEC -> nudge(v, d, 5.0, 1.0, 3600.0)
         })
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -526,7 +526,7 @@ fun SetPanel(onScreen: Boolean) {
         KeypadView(
             decimals = if (f == Field.W) 2 else 0, unit = when (f) { Field.W -> unit; Field.SEC -> "s"; Field.R -> null },
             range = when (f) { Field.W -> 0.0..hi; Field.R -> 0.0..200.0; Field.SEC -> 1.0..3600.0 },
-            start = value(f), onSave = { set(f, it); keypad = null }, onClose = { keypad = null },
+            start = if (f == Field.R && !fixing && draft.blankR) 0.0 else value(f), onSave = { set(f, it); keypad = null }, onClose = { keypad = null },
         )
         return
     }

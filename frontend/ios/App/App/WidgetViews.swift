@@ -1242,7 +1242,7 @@ struct GlanceModel {
         }
         let rank = { (k: String) -> Int in
             let i = GlanceModel.priority.firstIndex(of: k) ?? GlanceModel.priority.count
-            if cur.blankR == nil || k == "log" { return i }
+            if cur.blankR?.isEmpty != false || k == "log" { return i }
             return fields[k] == "r" ? i - 2 : i + 2
         }
         var seen = Set<String>()

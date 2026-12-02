@@ -52,7 +52,7 @@ import { ACTIONS, REST_ADD_SEC } from './live-layout.js'
 import { setBandsOf, bandText, bandsOf } from './bands.js'
 import { glanceOf, kindOf, plainLift, detailsFor, workButtons, restButtons, sessionDetails, detailRoom, bodyweightOf, KINDS } from './live-glance.js'
 import { liveTarget, setValues, sessionValues, heartSource, clip, effortText } from './live-tiles.js'
-import { adjustFor, stepped, NO_EFFORT, openSide } from './live-adjust.js'
+import { adjustFor, stepped, NO_EFFORT, openSide, withNumbers } from './live-adjust.js'
 import { isPaused } from './workout-pause.js'
 import { liveHeartRate, onLiveHeartRate } from './phone-workout.js'
 import { makeWarmupAt, makeWorkAt, canBeWarmup, modeOf, EFFORT, effortOf } from './history.js'
@@ -451,8 +451,12 @@ export function applyAdjust (s, idx, setIdx, field, value, adjustSide) {
   } else {
     const x = field === 'r' ? Math.max(0, Math.round(v)) : Math.max(0, v)
     const side = adjustSide || openSide(row)
-    if (side && (!row.sides?.[side] || row.sides[side].done)) return false
-    next = side ? setSideField(row, side, field, x) : { ...row, [field]: x }
+    if (adjustSide) {
+      if (!row.sides?.[side] || row.sides[side].done) return false
+      next = setSideField(row, side, field, x)
+    } else if (side) {
+      next = withNumbers({ ...row, sides: { ...row.sides, [side]: { ...row.sides[side], [field]: x } } }, {})
+    } else next = { ...row, [field]: x }
     if (field === 'r' && tracksRepEntry(s) && hasSuggestedReps(row, side)) next = withEnteredReps(next, side)
   }
   e.sets = e.sets.map((y, i) => (i === setIdx ? next : y))

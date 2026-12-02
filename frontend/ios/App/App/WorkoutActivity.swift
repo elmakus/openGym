@@ -87,7 +87,7 @@ struct WorkoutActivityAttributes: ActivityAttributes {
         // As in the Home Screen logger: one absolute rep value, even while the page sleeps.
         mutating func stepReps(_ dir: Int) -> Double? {
             guard let step = step, step > 0, v.indices.contains(i) else { return nil }
-            let value = max(0, v[i] + (dir > 0 ? step : -step))
+            let value = max(0, v[i] + (t[i].isEmpty ? 0 : dir > 0 ? step : -step))
             guard value.isFinite else { return nil }
             let format = NumberFormatter()
             format.locale = Locale(identifier: locale ?? "en")
@@ -1038,7 +1038,7 @@ enum WidgetLogger {
             if let r = reps(set, st) {
                 let spec = set["r"] as? [String: Any]
                 let step = max(1, (spec?["sides"] as? String)?.count ?? int(spec?["step"]) ?? 1)
-                st["r"] = max(0, r + (op == "r+" ? step : -step))
+                st["r"] = repsBlank(set, st) ? max(0, int(spec?["open"]) ?? int(spec?["v"]) ?? 0) : max(0, r + (op == "r+" ? step : -step))
             }
         case "s-", "s+":
             if let s = seconds(set, st) {

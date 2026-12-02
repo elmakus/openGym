@@ -21,21 +21,23 @@ const finiteEverywhere = o => JSON.stringify(o, (k, v) => { if (typeof v === 'nu
 
 afterEach(() => { LA._resetLiveActivity(); localStorage.clear() })
 
-it('keeps the blank rep controls in the Lock Screen and Android button limits and adjusts from zero', () => {
+it('keeps the blank rep controls in the Lock Screen and Android button limits and reveals the prescription on the first press', () => {
   const A = { id: 'w', cur: 0, entries: [entry('0025', [set({ sid: 'lift' })])] }
   const profile = S(A, { wc: { hideSuggestedRepsWidgets: true }, liveWidget: { buttons: { adjust: true } } })
   const live = LA.buildLiveActivity(profile)
   const cur = live.state.cur
-  expect(cur).toMatchObject({ target: '60 kg', blankR: ['set'], adj: { r: { i: 0, t: expect.arrayContaining(['', '1']) } } })
+  expect(cur).toMatchObject({ target: '60 kg', blankR: ['set'], adj: { r: { i: 4, t: expect.arrayContaining(['', '9']) } } })
   expect(G.glanceView(live.attributes, live.state, 'android').buttons).toEqual(['log', 'rDown', 'rUp'])
   expect(G.glanceView(live.attributes, live.state, 'lock').steps).toContainEqual({ f: 'r', t: '' })
-  expect(J.stepped(cur.adj, 'r', -1)).toBe(0)
+  expect(J.stepped(cur.adj, 'r', -1)).toBe(8)
+  expect(J.stepped(cur.adj, 'r', 1)).toBe(8)
   expect(cur.adj.r).toMatchObject({ step: 1, locale: expect.any(String) })
   // A native tap keeps just the current value: no further page snapshot is required.
   const adj = { r: { ...cur.adj.r, v: [0], t: [''], i: 0 } }
-  for (let n = 1; n <= 20; n++) {
+  for (let n = 0; n <= 20; n++) {
     expect(J.stepped(adj, 'r', 1)).toBe(n)
     adj.r.v[0] = n
+    adj.r.t[0] = String(n)
   }
   for (let n = 19; n >= 0; n--) {
     expect(J.stepped(adj, 'r', -1)).toBe(n)
@@ -44,9 +46,9 @@ it('keeps the blank rep controls in the Lock Screen and Android button limits an
   expect(J.stepped(adj, 'r', -1)).toBe(0)
   expect(bytes(live)).toBeLessThanOrEqual(LA.LIVE_BUDGET)
   const plus = LA.liveActionEvent('rUp', profile, { workoutScreen: false })
-  expect(plus).toMatchObject({ type: 'adjust', value: 1, sid: 'lift' })
+  expect(plus).toMatchObject({ type: 'adjust', value: 8, sid: 'lift' })
   expect(LA.applyAdjust(profile, 0, 0, 'r', plus.value)).toBe(true)
-  expect(LA.buildLiveActivity(profile).state.cur).toMatchObject({ tv: { reps: '1' } })
+  expect(LA.buildLiveActivity(profile).state.cur).toMatchObject({ tv: { reps: '8' } })
   expect(LA.buildLiveActivity(profile).state.cur).not.toHaveProperty('blankR')
   expect(LA.buildLiveActivity(profile).state.cur.adj.r.step).toBe(1)
   const off = LA.buildLiveActivity({ ...profile, wc: {} }).state.cur
@@ -61,14 +63,14 @@ it('steps an independent side by one and an aggregate pair by two', () => {
   const profile = S(A, pref)
   const adj = J.adjustFor(profile, A, 0, 0, ['r'])
   expect(adj.r.step).toBe(1)
-  expect(J.stepped(adj, 'r', 1)).toBe(1)
+  expect(J.stepped(adj, 'r', 1)).toBe(8)
   expect(LA.applyAdjust(profile, 0, 0, 'r', 1, 'R')).toBe(true)
   expect(A.entries[0].sets[0].sides.L.r).toBe(7)
   expect(A.entries[0].sets[0].sides.R.r).toBe(1)
   A.entries[0].sets[0] = set({ r: 16 })
   const pair = J.adjustFor(profile, A, 0, 0, ['r'])
   expect(pair.r.step).toBe(2)
-  expect(J.stepped(pair, 'r', 1)).toBe(2)
+  expect(J.stepped(pair, 'r', 1)).toBe(16)
 })
 
 it('does not redirect a delayed left-side adjustment to the right side', () => {

@@ -215,11 +215,11 @@ export function Stepper({ value, step = 1, min = 0, max = Infinity, onChange, co
   const set = v => onChange(clamp(Math.round((v || 0) * 100) / 100))
   // Holding a button repeats the step; the latest value/step live in a ref so
   // the interval doesn't keep stepping from the value it was started with.
-  const live = useRef({ value, step, set })
-  live.current = { value, step, set }
+  const live = useRef({ value, step, set, onStep })
+  live.current = { value, step, set, onStep }
   const hold = useRef({ delay: null, tick: null, count: 0, repeated: false })
   // From the number on screen (cleanNum), not a stored 44.996 behind it.
-  const bump = dir => { const { value, step, set } = live.current; const v = cleanNum(+value || 0, step); set(onStep ? onStep(v, step, dir) : v + dir * step) }
+  const bump = dir => { const { value, step, set, onStep } = live.current; const v = cleanNum(+value || 0, step); set(onStep ? onStep(v, step, dir) : v + dir * step) }
   const stopHold = () => {
     const h = hold.current
     window.clearTimeout(h.delay); window.clearInterval(h.tick)

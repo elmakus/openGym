@@ -165,7 +165,7 @@ final class WidgetLogger {
                     JSONObject spec = set.optJSONObject("r");
                     String sides = spec.optString("sides", "");
                     int step = sides.isEmpty() ? Math.max(1, spec.optInt("step", 1)) : sides.length();
-                    st.put("r", Math.max(0, r + ("r+".equals(op) ? step : -step)));
+                    st.put("r", blankReps(set, st) ? Math.max(0, spec.optInt("open", spec.optInt("v", 0))) : Math.max(0, r + ("r+".equals(op) ? step : -step)));
                     break;
                 }
                 case "s-": case "s+": {

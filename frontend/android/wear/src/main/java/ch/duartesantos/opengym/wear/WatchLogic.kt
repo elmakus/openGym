@@ -163,7 +163,7 @@ object Drafts {
      * nobody touched them here.
      */
     fun next(cur: Draft, key: String, w: Double, r: Double, sec: Double, force: Boolean = false, blankR: Boolean = false): Draft {
-        val reps = if (blankR) 0.0 else r
+        val reps = r
         val plan = SetFix.Numbers(w, reps, sec)
         val fresh = Draft(key, w, reps, sec, plan, blankR)
         if (force || cur.key != key) return fresh

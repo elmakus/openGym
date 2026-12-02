@@ -221,17 +221,18 @@ export function tick (s0, { ei, si, side = null, w = null, r = null, sec = null,
   const row = e && e.sets[si]
   if (!row) return [s0, null]
   const oneSide = side && row.sides ? side : null
-  const blank = r == null && e.mode === 'reps' && hidesReps(oneSide ? row.sides[oneSide] : row)
+  const hidden = e.mode === 'reps' && hidesReps(oneSide ? row.sides[oneSide] : row)
+  const blank = r == null && hidden
   if (blank) r = 0
   const newRow = oneSide ? markSide(row, oneSide, w, r, at)
     : { ...row, done: true, w: w != null ? w : row.w, r: r != null ? r : row.r, sec: sec != null ? sec : row.sec, at }
   const s = {
     ...s0,
     workout: withRow(s0, ei, si, newRow),
-    pending: { ...s0.pending, [pendingKey(row, e.id, si, oneSide)]: { w, r, at, sec } },
+    pending: { ...s0.pending, [hidden ? pendingKey(row, e.id, si, oneSide) : key(e.id, si, oneSide)]: { w, r, at, sec } },
   }
   const ev = { id, type: 'setDone', wid: workout.id || '', exId: e.id, entryIdx: ei, setIdx: si, at: Math.round(at) }
-  if (row.sid) ev.sid = row.sid
+  if (hidden && row.sid) ev.sid = row.sid
   if (w != null) ev.w = w
   if (r != null) ev.r = r
   if (blank) ev.blankR = true

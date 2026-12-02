@@ -96,8 +96,8 @@ describe('applying the widget\'s taps', () => {
     const newer = { ...makeRow(), repEntered: { L: true } }
     workout.entries[0].sets = [earlier, newer]
     const profile = S(workout)
-    expect(W.applyWidgetSet(profile, tap({ w: undefined, r: 2, rSides: 'LR' }))).toBe(true)
-    expect(profile.active.entries[0].sets[0]).toMatchObject({ r: 2, sides: { L: { r: 1 }, R: { r: 1 } } })
+    expect(W.applyWidgetSet(profile, tap({ w: undefined, r: 15, rSides: 'LR' }))).toBe(true)
+    expect(profile.active.entries[0].sets[0]).toMatchObject({ r: 15, sides: { L: { r: 8 }, R: { r: 7 } } })
     expect(W.applyWidgetSet(profile, tap({ setIdx: 1, w: undefined, r: undefined, blankR: ['L', 'R'], rSides: 'LR' }))).toBe(true)
     expect(profile.active.entries[0].sets[1]).toMatchObject({ r: 8, sides: { L: { r: 8 }, R: { r: 0 } } })
   })

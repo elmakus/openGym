@@ -695,7 +695,7 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
             weight = s?.w ?? 0
             targetReps = s?.r ?? 0
         }
-        if !repsEdited { reps = hidden ? 0 : targetReps }
+        if !repsEdited { reps = targetReps }
         repsBlank = hidden && !repsEdited
         seconds = s?.sec ?? 30
     }

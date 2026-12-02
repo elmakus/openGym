@@ -309,7 +309,8 @@ final class WorkoutCard {
             if (f != null && (adj == null || adj.optJSONObject(f) == null)) continue;
             out.add(k);
         }
-        boolean blank = cur != null && cur.has("blankR");
+        JSONArray blanks = cur == null ? null : cur.optJSONArray("blankR");
+        boolean blank = blanks != null && blanks.length() > 0;
         java.util.Collections.sort(out, (x, y) -> Integer.compare(rank(x, blank), rank(y, blank)));
         return out.size() > room ? new java.util.ArrayList<>(out.subList(0, Math.max(1, room))) : out;
     }
@@ -426,7 +427,7 @@ final class WorkoutCard {
             if (j == -1 && "r".equals(field) && t.optString(0, "").isEmpty() && tv(cur, "reps").isEmpty()) j = 0;
             if (j < 0 || j >= n) return null;
         }
-        double value = step > 0 ? Math.max(0, v.optDouble(at, Double.NaN) + (dir > 0 ? step : -step)) : v.optDouble(j, Double.NaN);
+        double value = step > 0 ? Math.max(0, v.optDouble(at, Double.NaN) + (t.optString(at, "").isEmpty() ? 0 : dir > 0 ? step : -step)) : v.optDouble(j, Double.NaN);
         if (Double.isNaN(value) || Double.isInfinite(value)) return null;
         try {
             JSONObject ev = event("adjust", wid, now);

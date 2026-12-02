@@ -153,8 +153,9 @@ public class WorkoutCardTest {
         JSONObject c = WorkoutCard.cur(s);
         c.put("blankR", new JSONArray().put("set"));
         c.getJSONObject("tv").put("reps", "");
-        c.getJSONObject("adj").put("r", new JSONObject("{\"v\":[0,1,2,3,4],\"t\":[\"\",\"1\",\"2\",\"3\",\"4\"],\"i\":0,\"step\":1,\"locale\":\"en-GB\"}"));
-        for (int r = 1; r <= 20; r++) {
+        c.getJSONObject("adj").put("r", new JSONObject("{\"v\":[4,5,6,7,8,9,10,11,12],\"t\":[\"4\",\"5\",\"6\",\"7\",\"\",\"9\",\"10\",\"11\",\"12\"],\"i\":4,\"step\":1,\"locale\":\"en-GB\"}"));
+        assertEquals(8, WorkoutCard.adjust(s, "w1", "0:1", "r", -1, NOW).event.getDouble("value"), 0.0001);
+        for (int r = 8; r <= 20; r++) {
             WorkoutCard.Move m = WorkoutCard.adjust(s, "w1", "0:1", "r", 1, NOW);
             assertNotNull(m);
             assertEquals(r, m.event.getDouble("value"), 0.0001);

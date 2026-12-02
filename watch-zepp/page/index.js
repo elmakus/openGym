@@ -197,8 +197,8 @@ Page(
         const side = row && S.sideUp(row)
         const src = side ? row.sides[side] : row
         // A phone-side rep edit or preference change can update the set without advancing it.
-        if (!d || !row || d.ei !== ei || d.si !== si || d.side !== side || d.sid !== row.sid ||
-          (!d.repsEdited && (d.blankR || S.hidesReps(src)) && d.blankR !== S.hidesReps(src))) this.go('set')
+        if (!d || !row || d.ei !== ei || d.si !== si || d.side !== side || ((d.blankR || d.repsEdited || S.hidesReps(src)) && d.sid !== row.sid) ||
+          (!d.repsEdited && (d.blankR || S.hidesReps(src)) && (d.blankR !== S.hidesReps(src) || d.r !== (S.hidesReps(src) ? (src.r ?? 0) : src.r ?? row.r ?? 0)))) this.go('set')
       }
     },
 
@@ -370,9 +370,9 @@ Page(
       const side = S.sideUp(row)
       const src = side && row.sides ? row.sides[side] : row
       const blankR = S.hidesReps(src)
-      const r = blankR ? 0 : src.r ?? row.r ?? 0
+      const r = blankR ? (src.r ?? 0) : src.r ?? row.r ?? 0
       const d0 = this.state.draft
-      if (!d0 || d0.wid !== w.id || d0.ei !== ei || d0.si !== si || d0.side !== side || d0.sid !== row.sid) {
+      if (!d0 || d0.ei !== ei || d0.si !== si || d0.side !== side || ((blankR || d0.blankR || d0.repsEdited) && (d0.wid !== w.id || d0.sid !== row.sid))) {
         this.state.draft = { wid: w.id, ei, si, side, sid: row.sid, w: src.w ?? row.w ?? 0, r, blankR, sec: row.sec || 0 }
         this.state.focus = S.isTimed(e) ? 's' : 'r'
         this.hrSamples = []
@@ -398,7 +398,7 @@ Page(
         const dd = this.state.draft
         if (this.state.focus === 'w') dd.w = S.stepWeight(dd.w, S.stepOf(e, w.unit), steps)
         else if (this.state.focus === 's') dd.sec = Math.max(0, Math.min(3600, (dd.sec || 0) + steps * 5))
-        else { dd.r = S.stepReps(dd.r, steps); dd.repsEdited = dd.blankR || dd.repsEdited; dd.blankR = false }
+        else { if (!dd.blankR) dd.r = S.stepReps(dd.r, steps); dd.repsEdited = dd.blankR || dd.repsEdited; dd.blankR = false }
         this.refreshTiles()
         buzz(VIBRATOR_SCENE_SHORT_STRONG)
       }

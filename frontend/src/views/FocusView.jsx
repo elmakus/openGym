@@ -208,7 +208,7 @@ export default function FocusView({
       </div>
       <Stepper label={t('Load ({0})', S.unit)} ariaLabel="load" value={sideSet.w || 0} step={loadStep} onStep={stepLoad} disabled={readOnly || sideSet.done}
         onChange={value => change('w', value)} />
-      <Stepper label={t('Reps')} ariaLabel="reps" value={hidesSuggestedReps(S, set, side) ? '' : (sideSet.r || 0)} step={1} decimal={false} disabled={readOnly || sideSet.done}
+      <Stepper label={t('Reps')} ariaLabel="reps" value={hidesSuggestedReps(S, set, side) ? '' : (sideSet.r || 0)} onStep={hidesSuggestedReps(S, set, side) ? () => sideSet.r || 0 : undefined} step={1} decimal={false} disabled={readOnly || sideSet.done}
         commitSame={!readOnly && tracksRepEntry(S) && hasSuggestedReps(set, side)}
         onChange={value => change('r', value)} />
       <div className="focus-extras">
@@ -373,7 +373,7 @@ export default function FocusView({
               onClick={() => onStartTimed(setIdx, onProgress)}>{t('Start')}</Button>
           </div> : mode === 'distance' ? <Stepper label={t('Metres')} ariaLabel="metres" value={set.m || 0} step={5} decimal={false} disabled={readOnly}
             onChange={value => onField(setIdx, 'm', value)} />
-            : <Stepper label={t('Reps')} ariaLabel="reps" value={hidesSuggestedReps(S, set) ? '' : (set.r || 0)} step={1} decimal={false} disabled={readOnly}
+            : <Stepper label={t('Reps')} ariaLabel="reps" value={hidesSuggestedReps(S, set) ? '' : (set.r || 0)} onStep={hidesSuggestedReps(S, set) ? () => set.r || 0 : undefined} step={1} decimal={false} disabled={readOnly}
               commitSame={!readOnly && tracksRepEntry(S) && hasSuggestedReps(set)}
             onChange={value => onField(setIdx, 'r', value)} />}</>}
         </>}

@@ -77,12 +77,12 @@ export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS, p
       const local = !!S.wc?.[preference] && !A.backfill && !A.editingWorkoutId && !isWarmupRow(s) && !isRestPauseSet(row)
       const step = local && side ? 1 : repStep(cfg)
       const blank = hidesSuggestedReps(S, s, side, preference)
-      const r = blank ? 0 : Math.max(0, Math.round(num(Number(row.r)) ?? num(Number(cfg.reps)) ?? 0))
+      const r = Math.max(0, Math.round(num(Number(row.r)) ?? num(Number(cfg.reps)) ?? 0))
       const v = []
       for (let x = r - steps * step; x <= r + steps * step; x += step) if (x >= 0) v.push(x)
       // Like the Home Screen logger, enabled rep controls can step locally while the page sleeps.
       // Keep v/t/i for older native clients; the new client needs only the current value after a tap.
-      out.r = { v, t: v.map(x => blank && x === 0 ? '' : fmtNum(x)), i: v.indexOf(r),
+      out.r = { v, t: v.map(x => blank && x === r ? '' : fmtNum(x)), i: v.indexOf(r),
         ...(local ? { step, locale: dateLocale() } : {}) }
     }
     if (fields.includes('e')) {
@@ -97,7 +97,7 @@ export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS, p
 export function stepped (adj, f, dir) {
   const a = adj && adj[f]
   if (!a || !Array.isArray(a.v) || !a.v.length) return null
-  if (f === 'r' && num(a.step) > 0) return Math.max(0, a.v[a.i] + (dir > 0 ? a.step : -a.step))
+  if (f === 'r' && num(a.step) > 0) return a.t[a.i] === '' ? a.v[a.i] : Math.max(0, a.v[a.i] + (dir > 0 ? a.step : -a.step))
   if (f === 'e') return a.v[(a.i + (dir > 0 ? 1 : a.v.length - 1)) % a.v.length]
   const j = a.i + (dir > 0 ? 1 : -1)
   return j >= 0 && j < a.v.length ? a.v[j] : f === 'r' && j === -1 && a.t[0] === '' ? 0 : null
@@ -111,7 +111,8 @@ export function withNumbers (row, { w, r, sec, rSides, blankR }) {
       if (row.sides[side].done) continue
       if (w != null) next = setSideField(next, side, 'w', w)
       if (rSides?.includes(side) && r != null && !blankR?.includes(side) && !isRestPauseSet(row.sides[side])) {
-        next = withEnteredReps(setSideField(next, side, 'r', Math.round(r / rSides.length)), side)
+        const reps = rSides.length === 2 ? (side === 'L' ? Math.ceil(r / 2) : Math.floor(r / 2)) : Math.round(r)
+        next = withEnteredReps(setSideField(next, side, 'r', reps), side)
       }
     }
     return next

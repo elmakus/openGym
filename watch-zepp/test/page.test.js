@@ -85,22 +85,26 @@ for (const device of [{ width: 480, height: 480 }, { width: 466, height: 466 }, 
   })
 }
 
-test('a hidden rep tile starts blank and the crown edits from zero before Done', async () => {
+for (const degree of [-15, 15]) test('a hidden rep tile reveals its prescription on the first crown turn ' + degree, async () => {
   fresh()
   const p = await load('page/index.js')
   const hidden = structuredClone(snapshot)
   hidden.ready.today.entries[0].sets[0].hideR = true
   const sent = []
   Z().request = async ({ params }) => { sent.push(...params.events); return { accepted: params.events.map(e => e.id), json: JSON.stringify(hidden) } }
-  p.onInit(); p.build(); await settle()
-  buttonOf('Push day').props.click_func()
-  assert.ok(!texts().includes('8'), 'the suggestion is not in the rep tile')
-  Z().crown(1, -15)
-  assert.ok(texts().includes('1'))
-  buttonOf('Done').props.click_func()
-  await settle()
-  assert.equal(sent.find(e => e.type === 'setDone').r, 1)
-  p.onDestroy()
+  try {
+    p.onInit(); p.build(); await settle()
+    buttonOf('Push day').props.click_func()
+    assert.ok(!texts().includes('8'), 'the suggestion is not in the rep tile')
+    Z().crown(1, degree)
+    assert.ok(texts().includes('8'))
+    Z().crown(1, degree)
+    const actual = degree < 0 ? 9 : 7
+    assert.ok(texts().includes(String(actual)))
+    buttonOf('Done').props.click_func()
+    await settle()
+    assert.equal(sent.find(e => e.type === 'setDone').r, actual)
+  } finally { p.onDestroy() }
 })
 
 test('the rest: a ring, the countdown, +15 and Skip; menu and discard take two taps', async () => {
