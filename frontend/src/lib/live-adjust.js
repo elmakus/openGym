@@ -100,7 +100,7 @@ export function stepped (adj, f, dir) {
   if (f === 'r' && num(a.step) > 0) return a.t[a.i] === '' ? a.v[a.i] : Math.max(0, a.v[a.i] + (dir > 0 ? a.step : -a.step))
   if (f === 'e') return a.v[(a.i + (dir > 0 ? 1 : a.v.length - 1)) % a.v.length]
   const j = a.i + (dir > 0 ? 1 : -1)
-  return j >= 0 && j < a.v.length ? a.v[j] : f === 'r' && j === -1 && a.t[0] === '' ? 0 : null
+  return j >= 0 && j < a.v.length ? a.v[j] : null
 }
 
 // The numbers the widget logged, onto a set row (each side of a per-side one: half the reps each).
