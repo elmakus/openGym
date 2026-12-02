@@ -19,10 +19,10 @@ import { t } from './i18n.js'
 import { fmtNum, exerciseNameText } from './format.js'
 import { modeOf, isBw, repStep, bestWeightForEntry } from './history.js'
 import { shownWeight, exUnitOf } from './ex-unit.js'
-import { isWarmupRow, isSideSet, isRestPauseSet, syncSideAggregate } from './workout-model.js'
+import { isWarmupRow, isSideSet, syncSideAggregate } from './workout-model.js'
 import { blankRepKeys } from './workout-controls.js'
 import { upcomingSets } from './live-activity.js'
-import { weightLadder, LADDER, withNumbers } from './live-adjust.js'
+import { weightLadder, LADDER, withNumbers, repSidesFor } from './live-adjust.js'
 import { rowBySid } from './watch-sync.js'
 import { glanceOf, detailsFor, kindOf } from './live-glance.js'
 import { setValues, clip } from './live-tiles.js'
@@ -70,9 +70,9 @@ export function loggerSet (S, A, { entryIdx, setIdx }) {
     const blankR = blankRepKeys(S, s, 'hideSuggestedRepsWidgets')
     if (blankR.length) out.blankR = blankR
     if (S.wc?.hideSuggestedRepsWidgets && !A.backfill && !warm) {
-      if (s.sid) { out.sid = s.sid; out.k += ':' + s.sid }
+      if (s.sid) out.sid = s.sid
       if (isSideSet(s)) {
-        const sides = blankR.length ? blankR : ['L', 'R'].filter(k => !s.sides[k].done && !isRestPauseSet(s.sides[k]))
+        const sides = repSidesFor(s, blankR)
         if (sides.length) {
           out.r.sides = sides.join('')
           out.r.open = Math.max(0, Math.round(sides.reduce((r, k) => r + (num(s.sides[k].r) ?? 0), 0)))

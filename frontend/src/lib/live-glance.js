@@ -244,6 +244,7 @@ export function bigOf (set) {
   if (!set) return ''
   const tv = set.tv || {}
   if (!set.kd && !set.bg && tv.weight && tv.reps) return `${tv.weight} × ${tv.reps}`
+  if (set.adj?.r?.sides) return [set.target, tv.reps].filter(Boolean).join(' · ')
   return set.bg || set.target || ''
 }
 
@@ -252,6 +253,7 @@ export function shortOf (set) {
   if (!set) return ''
   const tv = set.tv || {}
   if (!set.kd && !set.sh && tv.weight && tv.reps) return `${String(tv.weight).replace(/\s*[a-z]+$/i, '')}×${tv.reps}`
+  if (set.adj?.r?.sides) return tv.reps || ''
   if (!set.kd && set.blankR?.length && tv.weight) return String(tv.weight).replace(/\s*[a-z]+$/i, '')
   return set.sh || ''
 }

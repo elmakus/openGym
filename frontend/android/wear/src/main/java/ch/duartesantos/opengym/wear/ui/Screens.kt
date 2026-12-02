@@ -509,7 +509,7 @@ fun SetPanel(onScreen: Boolean) {
         if (fx != null) WearStore.editFix(when (f) { Field.W -> fx.copy(w = v); Field.R -> fx.copy(r = v); Field.SEC -> fx.copy(sec = v) })
         else WearStore.draft.value.let { d -> WearStore.setDraft(when (f) {
             Field.W -> d.copy(w = v)
-            Field.R -> d.copy(r = v, blankR = false, repsEdited = d.blankR || d.repsEdited)
+            Field.R -> d.copy(r = v, blankR = false, repsEdited = d.blankR || d.repsEdited, repsTouched = true)
             Field.SEC -> d.copy(sec = v)
         }) }
     }

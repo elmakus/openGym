@@ -52,19 +52,30 @@ final class WidgetLogger {
     /** The state for this logger: the stored one while it was made from the same snapshot, else a fresh one. */
     static JSONObject stateFor(JSONObject lg, JSONObject stored) {
         String base = baseOf(lg);
+        JSONObject first = sets(lg).optJSONObject(0);
+        String sid = first == null ? "" : first.optString("sid", "");
         try {
-            if (stored != null && base.equals(stored.optString("base", null))) {
+            if (stored != null && base.equals(stored.optString("base", null))
+                    && (sid.isEmpty() || !stored.has("baseSid") || sid.equals(stored.optString("baseSid")))) {
                 JSONObject st = new JSONObject(stored.toString());
+                if (!sid.isEmpty()) st.put("baseSid", sid);
                 // A phone edit can change which sides the rep draft belongs to, without changing the set.
-                if (st.has("rDraftKey") && !st.optString("rDraftKey").equals(repDraftKey(currentSet(lg, st)))) {
-                    st.remove("r");
-                    st.remove("rRevealed");
-                    st.remove("rDraftKey");
+                JSONObject set = currentSet(lg, st);
+                String rowSid = set == null ? "" : set.optString("sid", "");
+                if (st.has("rDraftKey")) {
+                    if (!st.optString("rDraftKey").equals(repDraftKey(set, st))
+                            || (!rowSid.isEmpty() && st.has("rDraftSid") && !rowSid.equals(st.optString("rDraftSid")))) {
+                        st.remove("r");
+                        st.remove("rRevealed");
+                        st.remove("rDraftKey");
+                        st.remove("rDraftSid");
+                    } else if (!rowSid.isEmpty()) st.put("rDraftSid", rowSid);
                 }
                 return st;
             }
             JSONObject s = new JSONObject();
             s.put("base", base);
+            if (!sid.isEmpty()) s.put("baseSid", sid);
             s.put("pos", 0);
             return s;
         } catch (Exception e) {
@@ -78,9 +89,20 @@ final class WidgetLogger {
         return pos >= 0 && pos < s.length() ? s.optJSONObject(pos) : null;
     }
 
-    private static String repDraftKey(JSONObject set) {
+    private static String repSides(JSONObject set, JSONObject state) {
         JSONObject r = set == null ? null : set.optJSONObject("r");
-        String sides = r == null ? "" : r.optString("sides", "");
+        if (r == null) return "";
+        String sides = r.optString("sides", "");
+        if (!sides.isEmpty() || state == null) return sides;
+        // Keep a single-side draft scoped to that side if hiding is switched off before Log.
+        String key = state.optString("rDraftKey", ""), prefix = set.optString("k", "") + ":";
+        return key.equals(prefix + "L") ? "L" : key.equals(prefix + "R") ? "R" : "";
+    }
+
+    private static String repDraftKey(JSONObject set, JSONObject state) {
+        JSONObject r = set == null ? null : set.optJSONObject("r");
+        String sides = repSides(set, state);
+        if (sides.isEmpty() && r != null && r.optInt("step", 1) == 2) sides = "LR";
         return sides.isEmpty() ? "" : set.optString("k", "") + ":" + sides;
     }
 
@@ -147,6 +169,8 @@ final class WidgetLogger {
             v.reps = true;
             v.rText = blankReps(set, state) ? "" : Integer.toString(r);
             v.rLabel = set.optString("rLabel", "");
+            String sides = repSides(set, state);
+            if (sides.length() == 1 && !set.optJSONObject("r").has("sides")) v.rLabel += " \u00b7 " + sides;
         }
         int sec = seconds(set, state);
         if (sec >= 0) {
@@ -178,17 +202,22 @@ final class WidgetLogger {
                     int r = reps(set, st);
                     if (r < 0) break;
                     JSONObject spec = set.optJSONObject("r");
-                    String sides = spec.optString("sides", "");
+                    String sides = repSides(set, st);
                     int step = sides.isEmpty() ? Math.max(1, spec.optInt("step", 1)) : sides.length();
                     boolean blank = blankReps(set, st);
-                    if (blank && "LR".equals(sides)) {
-                        // Revealing a pair is not an edit of its total: keep the original side counts.
+                    if (blank) {
+                        // Revealing a prescription is not a numeric edit: keep the phone's current counts.
                         st.put("rRevealed", true);
+                        if (sides.length() == 1) st.put("r", Math.max(0, spec.optInt("open", spec.optInt("v", 0))));
                     } else {
-                        st.put("r", blank ? Math.max(0, spec.optInt("open", spec.optInt("v", 0))) : Math.max(0, r + ("r+".equals(op) ? step : -step)));
+                        st.put("r", Math.max(0, r + ("r+".equals(op) ? step : -step)));
                         st.remove("rRevealed");
                     }
-                    if (!sides.isEmpty()) st.put("rDraftKey", repDraftKey(set));
+                    String key = repDraftKey(set, st);
+                    if (!key.isEmpty()) {
+                        st.put("rDraftKey", key);
+                        if (set.has("sid")) st.put("rDraftSid", set.optString("sid"));
+                    }
                     break;
                 }
                 case "s-": case "s+": {
@@ -207,15 +236,15 @@ final class WidgetLogger {
                     ev.put("exId", set.optString("exId", ""));
                     ev.put("entryIdx", set.optInt("entryIdx"));
                     ev.put("setIdx", set.optInt("setIdx"));
+                    String sides = repSides(set, st);
                     if (set.has("sid")) ev.put("sid", set.optString("sid"));
-                    JSONObject spec = set.optJSONObject("r");
-                    String sides = spec == null ? "" : spec.optString("sides", "");
+                    else if (!sides.isEmpty() && st.has("rDraftSid")) ev.put("sid", st.optString("rDraftSid"));
                     int wi = weightIndex(set, st);
                     if (wi >= 0 && (sides.isEmpty() || st.has("wi"))) ev.put("w", set.optJSONObject("w").optJSONArray("v").optDouble(wi));
                     int r = reps(set, st);
                     if (r >= 0) {
                         if (!sides.isEmpty()) ev.put("rSides", sides);
-                        if (sides.isEmpty() || st.has("r")) ev.put("r", r);
+                        if (!st.optBoolean("rRevealed") && (sides.isEmpty() || st.has("r"))) ev.put("r", r);
                         if (blankReps(set, st)) ev.put("blankR", set.optJSONArray("blankR"));
                     }
                     int sec = seconds(set, st);
@@ -227,6 +256,7 @@ final class WidgetLogger {
                     st.remove("r");
                     st.remove("rRevealed");
                     st.remove("rDraftKey");
+                    st.remove("rDraftSid");
                     st.remove("sec");
                     break;
                 }

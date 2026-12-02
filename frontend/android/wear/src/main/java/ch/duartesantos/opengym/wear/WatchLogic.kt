@@ -148,7 +148,8 @@ object SetFix {
  * the crown or the keypad has touched them, they are the lifter's and stay.
  */
 data class Draft(val key: String = "", val w: Double = 0.0, val r: Double = 0.0, val sec: Double = 30.0,
-                 val from: SetFix.Numbers? = null, val blankR: Boolean = false, val repsEdited: Boolean = false) {
+                 val from: SetFix.Numbers? = null, val blankR: Boolean = false, val repsEdited: Boolean = false,
+                 val repsTouched: Boolean = false, val stableKey: String? = null) {
     val touchedReps get() = repsEdited || (from != null && r != (from.r ?: 0.0))
     val touched: Boolean get() = from != null && (w != (from.w ?: 0.0) || touchedReps || sec != (from.sec ?: 0.0))
 }
@@ -162,18 +163,22 @@ object Drafts {
      * same set keeps what is on the screen, unless the plan's numbers changed on the phone and
      * nobody touched them here.
      */
-    fun next(cur: Draft, key: String, w: Double, r: Double, sec: Double, force: Boolean = false, blankR: Boolean = false): Draft {
-        val reps = r
-        val plan = SetFix.Numbers(w, reps, sec)
-        val fresh = Draft(key, w, reps, sec, plan, blankR)
-        if (force || cur.key != key) return fresh
+    fun next(cur: Draft, key: String, w: Double, r: Double, sec: Double, force: Boolean = false, blankR: Boolean = false, stableKey: String? = null): Draft {
+        val resolved = if (stableKey != null && (blankR || cur.key == stableKey)) stableKey else key
+        val plan = SetFix.Numbers(w, r, sec)
+        val fresh = Draft(resolved, w, r, sec, plan, blankR, stableKey = stableKey)
+        val same = cur.key == resolved || (blankR && stableKey != null &&
+            (cur.stableKey == stableKey || (cur.stableKey == null && cur.key == key)))
+        if (force || !same) return fresh
+        val draft = cur.copy(key = resolved, stableKey = stableKey)
         // Leave the existing draft reconciliation alone when no hidden reps are involved.
-        if (!blankR && !cur.blankR && !cur.repsEdited) {
-            return if (cur.from == null || cur.touched || cur.from == plan) cur else fresh
+        if (!blankR && !draft.blankR && !draft.repsEdited) {
+            return if (draft.from == null || draft.touched || draft.from == plan) draft else fresh
         }
-        if (cur.from == null || cur.touchedReps) return cur
-        if (!cur.touched) return fresh
-        return cur.copy(r = reps, from = cur.from.copy(r = reps), blankR = blankR)
+        if (blankR && draft.repsTouched) return draft.copy(blankR = false, repsEdited = true)
+        if (draft.from == null || draft.touchedReps) return draft
+        if (!draft.touched) return fresh
+        return draft.copy(r = r, from = draft.from.copy(r = r), blankR = blankR)
     }
 }
 

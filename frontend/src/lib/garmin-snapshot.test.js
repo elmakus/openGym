@@ -124,6 +124,19 @@ describe('the Garmin snapshot', () => {
     expect(out.ready.today.name).toBe('Today')
   })
 
+  it('keeps hidden per-side reps and set ids inside the budget of a long exercise', () => {
+    const sets = Array.from({ length: 18 }, (_, i) => row(false, { sid: 'set-' + i, sides: {
+      L: { w: 50, r: 4, done: false, hideR: true }, R: { w: 50, r: 4, done: false, hideR: true },
+    } }))
+    const snap = { unit: 'kg', restSec: 90, settings: { lang: 'en' }, active: { id: 'w', name: 'Big', cur: 0, unit: 'kg', entries: [ex('a', sets, { perSide: true })] } }
+    const out = garminSnapshot(snap)
+    expect(bytes(out)).toBeLessThanOrEqual(GARMIN_MAX_BYTES)
+    expect(out.active.entries[0].sets).toHaveLength(18)
+    expect(out.active.entries[0].sets.map(s => s.sid)).toEqual(sets.map(s => s.sid))
+    expect(out.active.entries[0].sets.every(s => s.sides.L.hideR && s.sides.R.hideR && s.sides.L.r === 4 && s.sides.R.r === 4)).toBe(true)
+    expect(sets[0].done).toBe(false)
+  })
+
   it('without a workout or anything ready, says so', () => {
     const out = garminSnapshot({ v: 1, unit: 'lb', restSec: 60, active: null, ready: null })
     expect(out.active).toBeNull()

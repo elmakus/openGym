@@ -39,7 +39,7 @@ import { t } from './i18n.js'
 import { exerciseNameText, fmtNum } from './format.js'
 import { supersetUnits, fmtSec, fmtMetres } from './history.js'
 import { viewRow, exUnitOf } from './ex-unit.js'
-import { isWarmupRow, setSideField } from './workout-model.js'
+import { isSideSet, isWarmupRow, setSideField } from './workout-model.js'
 import { blankRepKeys, tracksRepEntry, hasSuggestedReps, withEnteredReps } from './workout-controls.js'
 import { rowBySid } from './watch-sync.js'
 import { nextUnfinishedUnit, restSecFor } from './supersetFlow.js'
@@ -137,9 +137,12 @@ function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs, withAdj, p
   const work = (e.sets || []).filter(x => !isWarmupRow(x))
   const warmup = !!isWarmupRow(s)
   const n = warmup ? (e.sets || []).filter(isWarmupRow).indexOf(s) + 1 : work.indexOf(s) + 1
+  // One set that cannot be worked out keeps its classic fields, never takes the activity down.
+  const extras = needs ? (() => { try { return setExtras(S, A, entryIdx, setIdx, needs, withAdj, preference, blankR) } catch { return {} } })() : {}
+  const repSides = extras.adj?.r?.sides
   let label = ''
-  // An exercise in a weight unit of its own (#657) reads in it, and says which.
-  try { label = liveTarget(S, target, viewRow(S, e.id, s), blankR) } catch { label = '' }
+  // The selected sides' reps are shown beside the label by the stepper, not repeated in it.
+  try { label = liveTarget(S, target, viewRow(S, e.id, s), repSides ? [...repSides] : blankR) } catch { label = '' }
   return {
     exId: String(e.id),
     entryIdx,
@@ -155,8 +158,7 @@ function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs, withAdj, p
     restAfter: Math.max(0, Math.min(3600, Math.round(num(restAfter) || 0))),
     // The superset unit's first entry: Next exercise moves on to the next set with another one.
     unit: Number.isInteger(unit) ? unit : entryIdx,
-    // One set that cannot be worked out keeps its classic fields, never takes the activity down.
-    ...(needs ? (() => { try { return setExtras(S, A, entryIdx, setIdx, needs, withAdj, preference, blankR) } catch { return {} } })() : {}),
+    ...extras,
   }
 }
 
@@ -253,6 +255,7 @@ function setExtras (S, A, entryIdx, setIdx, needs, withAdj, preference, blankR) 
   if (withAdj && fields.length) {
     const adj = adjustFor(S, A, entryIdx, setIdx, fields, undefined, preference)
     if (Object.keys(adj).length) out.adj = adj
+    if (adj.r?.sides) out.tv = { ...(out.tv || {}), reps: adj.r.t[adj.r.i] }
   }
   return out
 }
@@ -278,13 +281,18 @@ function lastEffort (e, setIdx) {
 export function fitLive (live) {
   const st = live.state
   const later = () => [...st.ahead, ...st.unitStarts]
-  for (const x of later()) { if (bytes(live) <= LIVE_BUDGET) break; delete x.adj }
+  const dropAdjust = x => {
+    // Keep the selected reps visible if their stepper is dropped to fit the payload.
+    if (x.adj?.r?.sides && x.tv?.reps) x.target = clip([x.target, x.tv.reps].filter(Boolean).join(' · '), 60)
+    delete x.adj
+  }
+  for (const x of later()) { if (bytes(live) <= LIVE_BUDGET) break; dropAdjust(x) }
   for (const x of later().reverse()) { if (bytes(live) <= LIVE_BUDGET) break; delete x.img }
   while (bytes(live) > LIVE_BUDGET && (st.ahead.length || st.unitStarts.length)) {
     if (st.ahead.length > st.unitStarts.length) st.ahead.pop()
     else st.unitStarts.pop()
   }
-  if (bytes(live) > LIVE_BUDGET && st.cur) { delete st.cur.adj; delete st.cur.tv; delete st.cur.ck }
+  if (bytes(live) > LIVE_BUDGET && st.cur) { dropAdjust(st.cur); delete st.cur.tv; delete st.cur.ck }
   if (bytes(live) > LIVE_BUDGET) { delete st.g; delete st.tv; delete st.tl }
   return live
 }
@@ -436,14 +444,25 @@ export function prevExerciseTarget (A, fromEntryIdx) {
  * 'w' or 'r' (on a per-side set the side still open), 'e' the effort on the profile's scale (-1
  * clears it). Absolute values, so an event applied twice does no harm. False when nothing changed.
  */
-export function applyAdjust (s, idx, setIdx, field, value, adjustSide) {
+export function applyAdjust (s, idx, setIdx, field, value, adjustSide, { rSides, revealR } = {}) {
   const A = s?.active
   const e = A?.entries?.[idx]
   const row = e?.sets?.[setIdx]
   const v = num(value)
   if (!row || row.done || v == null || !['w', 'r', 'e'].includes(field)) return false
   let next
-  if (field === 'e') {
+  if (field === 'r' && Array.isArray(revealR) && revealR.length) {
+    // A first tap reveals the prescription, not a stale absolute edit from a sleeping widget.
+    if (!tracksRepEntry(s)) return false
+    next = row
+    for (const key of revealR) {
+      const side = isSideSet(row) ? (key === 'L' || key === 'R' ? key : undefined) : key === 'set' ? null : undefined
+      if (side !== undefined && hasSuggestedReps(next, side)) next = withEnteredReps(next, side)
+    }
+    if (next === row) return false
+  } else if (field === 'r' && isSideSet(row) && ['L', 'R', 'LR'].includes(rSides)) {
+    next = withNumbers(row, { r: Math.max(0, Math.round(v)), rSides })
+  } else if (field === 'e') {
     const sc = EFFORT[effortOf(s)] || EFFORT.rir
     next = { ...row }
     delete next.rir; delete next.rpe
@@ -528,8 +547,9 @@ export function applyLiveEvents (events, getState) {
       // − + through the workout screen's own setter when it is there (the cascade to the sets after),
       // else straight into the stored workout, as the Home Screen widget's numbers go.
       const side = ev.adjustSide === 'L' || ev.adjustSide === 'R' ? ev.adjustSide : null
-      const own = idx >= 0 && !side && ev.type === 'adjust' && num(ev.value) != null && handlers?.adjust?.(idx, si, ev.field, ev.value)
-      if (idx >= 0 && !own && st?.update) st.update(s => { if (ev.type === 'warm') applyWarmToggle(s, idx, si); else applyAdjust(s, idx, si, ev.field, ev.value, side) })
+      const repScope = ev.field === 'r' && (Array.isArray(ev.revealR) && ev.revealR.length || ['L', 'R', 'LR'].includes(ev.rSides))
+      const own = idx >= 0 && !side && !repScope && ev.type === 'adjust' && num(ev.value) != null && handlers?.adjust?.(idx, si, ev.field, ev.value)
+      if (idx >= 0 && !own && st?.update) st.update(s => { if (ev.type === 'warm') applyWarmToggle(s, idx, si); else applyAdjust(s, idx, si, ev.field, ev.value, side, ev) })
     } else if (ev.type === 'addSet' && ours) {
       if (!handlers) break
       const idx = entryIndexOf(A, ev)
@@ -684,9 +704,12 @@ export function liveActionEvent (k, S, { timer = null, now = Date.now(), workout
     default: {
       const f = FIELD_OF[k]
       if (!f || !at) return null
-      const v = stepped(adjustFor(S, A, cur.entryIdx, cur.setIdx, [f], 1, preference), f, /Down$/.test(k) ? -1 : 1)
+      const adj = adjustFor(S, A, cur.entryIdx, cur.setIdx, [f], 1, preference)
+      const v = stepped(adj, f, /Down$/.test(k) ? -1 : 1)
       const side = S.wc?.[preference] && openSide(row)
-      return v == null ? null : { ...base, type: 'adjust', field: f, value: v, ...at, ...(side ? { adjustSide: side } : {}) }
+      const revealR = f === 'r' && adj.r?.step > 0 && adj.r.t[adj.r.i] === '' ? blankRepKeys(S, row, preference) : []
+      return v == null ? null : { ...base, type: 'adjust', field: f, value: v, ...at, ...(side ? { adjustSide: side } : {}),
+        ...(f === 'r' && adj.r?.sides ? { rSides: adj.r.sides } : {}), ...(revealR.length ? { revealR } : {}) }
     }
   }
 }

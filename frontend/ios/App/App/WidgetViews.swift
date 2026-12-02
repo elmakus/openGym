@@ -1118,6 +1118,7 @@ extension WorkoutActivityAttributes.SetInfo {
     /// The big line: weight × reps for a plain lift (− and + rewrite both in place), else the set's own.
     var big: String {
         if kd == nil, bg == nil, let w = tv?["weight"], let r = tv?["reps"], !w.isEmpty, !r.isEmpty { return "\(w) × \(r)" }
+        if adj?["r"]?.sides != nil { return [target, tv?["reps"] ?? ""].filter { !$0.isEmpty }.joined(separator: " · ") }
         if blankR != nil, let r = tv?["reps"], !r.isEmpty { return [target, r].filter { !$0.isEmpty }.joined(separator: " · ") }
         return bg ?? target
     }
@@ -1128,6 +1129,7 @@ extension WorkoutActivityAttributes.SetInfo {
             let number = w.split(separator: " ").first.map(String.init) ?? w
             return "\(number)×\(r)"
         }
+        if adj?["r"]?.sides != nil { return tv?["reps"] ?? "" }
         if blankR != nil, let r = tv?["reps"], !r.isEmpty { return r }
         if kd == nil, blankR != nil, let w = tv?["weight"] { return w.split(separator: " ").first.map(String.init) ?? w }
         return sh ?? ""

@@ -60,6 +60,23 @@ class OfflineSyncTest {
         }
     }
 
+    @Test fun enablingHiddenRepsKeepsExplicitDraftAndItsStableSet() {
+        val key = Drafts.key("w", "bench", 0, 0, null)
+        val loaded = Drafts.next(Draft(), key, 60.0, 8.0, 30.0, stableKey = "w#lift#null")
+        for (r in listOf(0.0, 8.0, 9.0)) {
+            val edited = loaded.copy(r = r, repsTouched = true)
+            val hidden = Drafts.next(edited, key, 60.0, 8.0, 30.0, blankR = true, stableKey = "w#lift#null")
+            assertEquals(r, hidden.r, 0.0)
+            assertFalse(hidden.blankR)
+            assertTrue(hidden.repsEdited)
+            assertEquals("w#lift#null", hidden.key)
+            assertEquals(8.0, Drafts.next(edited, key, 60.0, 8.0, 30.0, blankR = true, stableKey = "w#other#null").r, 0.0)
+        }
+        val same = loaded.copy(repsTouched = true)
+        assertEquals(12.0, Drafts.next(same, key, 60.0, 12.0, 30.0, stableKey = "w#lift#null").r, 0.0)
+        assertTrue(Drafts.next(loaded, key, 60.0, 8.0, 30.0, blankR = true, stableKey = "w#lift#null").blankR)
+    }
+
     /** A whole workout with the phone switched off, the app killed after every single event. */
     private fun offlineWorkout(): Pair<SessionState, Outbox> {
         var s = SessionState(unit = "kg", restSec = 60.0, ready = Ready(today = push), synced = true)

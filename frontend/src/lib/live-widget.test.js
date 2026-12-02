@@ -46,8 +46,8 @@ it('keeps the blank rep controls in the Lock Screen and Android button limits an
   expect(J.stepped(adj, 'r', -1)).toBe(0)
   expect(bytes(live)).toBeLessThanOrEqual(LA.LIVE_BUDGET)
   const plus = LA.liveActionEvent('rUp', profile, { workoutScreen: false })
-  expect(plus).toMatchObject({ type: 'adjust', value: 8, sid: 'lift' })
-  expect(LA.applyAdjust(profile, 0, 0, 'r', plus.value)).toBe(true)
+  expect(plus).toMatchObject({ type: 'adjust', value: 8, sid: 'lift', revealR: ['set'] })
+  expect(LA.applyAdjust(profile, 0, 0, 'r', plus.value, undefined, plus)).toBe(true)
   expect(LA.buildLiveActivity(profile).state.cur).toMatchObject({ tv: { reps: '8' } })
   expect(LA.buildLiveActivity(profile).state.cur).not.toHaveProperty('blankR')
   expect(LA.buildLiveActivity(profile).state.cur.adj.r.step).toBe(1)
@@ -73,6 +73,39 @@ it('steps an independent side by one and an aggregate pair by two', () => {
   const pair = J.adjustFor(profile, A, 0, 0, ['r'])
   expect(pair.r.step).toBe(2)
   expect(J.stepped(pair, 'r', 1)).toBe(16)
+})
+
+it('reveals both sides unchanged, then steps their total, with the existing per-side split', () => {
+  const row = set({ sid: 'lift', r: 12, sides: { L: { w: 60, r: 4 }, R: { w: 60, r: 8 } } })
+  const A = { id: 'w', cur: 0, entries: [entry('0025', [row], { target: { mode: 'reps', side: true } })] }
+  const profile = S(A, { wc: { hideSuggestedRepsWidgets: true } })
+  const plus = LA.liveActionEvent('rUp', profile, { workoutScreen: false })
+  expect(plus).toMatchObject({ value: 12, rSides: 'LR', revealR: ['L', 'R'] })
+  const withAdjust = { ...profile, liveWidget: { buttons: { adjust: true } } }
+  expect(LA.buildLiveActivity(withAdjust).state.cur.tv.reps).toBe('')
+  expect(LA.applyAdjust(profile, 0, 0, 'r', plus.value, plus.adjustSide, plus)).toBe(true)
+  expect(A.entries[0].sets[0]).toMatchObject({ sides: { L: { r: 4 }, R: { r: 8 } }, repEntered: { L: true, R: true } })
+  const shown = LA.buildLiveActivity(withAdjust).state.cur
+  expect(shown.tv.reps).toBe('12')
+  expect(G.bigOf(shown)).toContain('12')
+  expect(LA.liveActionEvent('log', profile, { workoutScreen: false })).not.toHaveProperty('blankR')
+  const next = LA.liveActionEvent('rUp', profile, { workoutScreen: false })
+  expect(next).toMatchObject({ value: 14, rSides: 'LR' })
+  expect(next).not.toHaveProperty('revealR')
+  expect(LA.applyAdjust(profile, 0, 0, 'r', next.value, next.adjustSide, next)).toBe(true)
+  expect(A.entries[0].sets[0].sides).toMatchObject({ L: { r: 7 }, R: { r: 7 } })
+})
+
+it('reaches the hidden right side and a delayed reveal never replaces a newer actual count', () => {
+  const A = { id: 'w', cur: 0, entries: [entry('0025', [set({ sid: 'lift', r: 12, sides: { L: { w: 60, r: 4 }, R: { w: 60, r: 8 } }, repEntered: { L: true } })], { target: { mode: 'reps', side: true } })] }
+  const profile = S(A, { wc: { hideSuggestedRepsWidgets: true } })
+  const reveal = LA.liveActionEvent('rDown', profile, { workoutScreen: false })
+  expect(reveal).toMatchObject({ value: 8, rSides: 'R', revealR: ['R'] })
+  const row = A.entries[0].sets[0]
+  row.sides.R.r = 13
+  row.repEntered.R = true
+  expect(LA.applyAdjust(profile, 0, 0, 'r', reveal.value, reveal.adjustSide, reveal)).toBe(false)
+  expect(A.entries[0].sets[0].sides.R.r).toBe(13)
 })
 
 it('does not redirect a delayed left-side adjustment to the right side', () => {
@@ -206,6 +239,14 @@ describe('the Live Activity with the glance', () => {
     expect(on.state.g.pic).toBe(true)
     const off = LA.buildLiveActivity(S(A))
     expect(off.state.cur.img).toBeUndefined()
+  })
+  it('keeps a revealed side count when trimming its adjustment list', () => {
+    const cur = { target: 'L 60 kg · R 60 kg', tv: { reps: '12' }, adj: { r: { sides: 'LR', v: [12], t: ['12'], i: 0 } } }
+    const live = { attributes: {}, state: { cur, ahead: [], unitStarts: [], g: { lk: 'clean' }, tl: { padding: 'x'.repeat(4000) } } }
+    LA.fitLive(live)
+    expect(cur.adj).toBeUndefined()
+    expect(G.bigOf(cur)).toContain('12')
+    expect(bytes(live)).toBeLessThanOrEqual(LA.LIVE_BUDGET)
   })
   it('falls back to the classic card rather than going over', () => {
     const live = { attributes: {}, state: { cur: { exName: 'x'.repeat(5000) }, ahead: [], unitStarts: [], g: { lk: 'clean' }, tl: {} } }

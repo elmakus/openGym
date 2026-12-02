@@ -157,6 +157,12 @@ export function garminSnapshot (snap, { max = GARMIN_MAX_BYTES } = {}) {
     () => { if (out.ready?.today) out.ready.today = nameOnly(out.ready.today) },
     () => { if (out.active) out.active.entries = out.active.entries.map(e => slim(e, 'last')) },
     () => { if (out.ready) out.ready.others = [] },
+    // A hidden-rep row adds a flag per side. As for ready sets, nulls and noes can stay home.
+    () => {
+      if (!out.active?.entries.some(e => e.sets?.some(s => s.hideR || s.sides?.L?.hideR || s.sides?.R?.hideR))) return
+      out.active.entries = out.active.entries.map(e => ({ ...e, sets: (e.sets || []).map(s => ({ ...leanRow(s),
+        ...(s.sides ? { sides: { L: leanRow(s.sides.L), R: leanRow(s.sides.R) } } : {}) })) }))
+    },
     () => { if (out.active && out.active.entries.length > 1) out.active.entries = out.active.entries.slice(0, -1) },
   ]
   for (const step of steps) {

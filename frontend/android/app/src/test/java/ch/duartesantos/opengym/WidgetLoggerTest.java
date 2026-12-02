@@ -45,7 +45,7 @@ public class WidgetLoggerTest {
         assertEquals("8", WidgetLogger.view(lg, WidgetLogger.press(lg, null, "r-", "minus", 0, null)).rText);
         WidgetLogger.press(lg, state, "log", "actual", 0, event);
         assertEquals("R", event[0].getString("rSides"));
-        assertEquals(8, event[0].getInt("r"));
+        assertFalse(event[0].has("r"));
         assertFalse(event[0].has("blankR"));
     }
     @Test
@@ -93,6 +93,42 @@ public class WidgetLoggerTest {
             WidgetLogger.press(lg, st, "log", "edited", 0, event);
             assertEquals("r+".equals(op) ? 14 : 10, event[0].getInt("r"));
         }
+    }
+
+    @Test
+    public void togglingHideKeepsTheDraftForTheSameSet() throws Exception {
+        JSONObject lg = logger();
+        JSONObject row = lg.getJSONArray("sets").getJSONObject(0);
+        JSONObject st = WidgetLogger.press(lg, null, "w+", "weight", 0, null);
+        st = WidgetLogger.press(lg, st, "r+", "reps", 0, null);
+        row.put("sid", "lift").put("blankR", new JSONArray().put("L").put("R"));
+        row.getJSONObject("r").put("sides", "LR").put("open", 8);
+        st = WidgetLogger.stateFor(lg, st);
+        assertEquals("62.5 kg", WidgetLogger.view(lg, st).wText);
+        assertEquals("10", WidgetLogger.view(lg, st).rText);
+        row.remove("sid"); row.remove("blankR"); row.getJSONObject("r").remove("sides"); row.getJSONObject("r").remove("open");
+        st = WidgetLogger.stateFor(lg, st);
+        assertEquals("10", WidgetLogger.view(lg, st).rText);
+        row.put("sid", "replacement");
+        assertEquals("60 kg", WidgetLogger.view(lg, WidgetLogger.stateFor(lg, st)).wText);
+    }
+
+    @Test
+    public void aSingleSideDraftStaysOnThatSideWhenHidingIsTurnedOff() throws Exception {
+        JSONObject lg = logger();
+        JSONObject row = lg.getJSONArray("sets").getJSONObject(0);
+        row.put("sid", "lift").put("blankR", new JSONArray().put("R"));
+        row.getJSONObject("r").put("sides", "R").put("open", 8);
+        JSONObject st = WidgetLogger.press(lg, null, "r+", "reveal", 0, null);
+        row.remove("sid"); row.remove("blankR"); row.getJSONObject("r").remove("sides"); row.getJSONObject("r").remove("open"); row.getJSONObject("r").put("v", 15);
+        st = WidgetLogger.stateFor(lg, st);
+        assertEquals("8", WidgetLogger.view(lg, st).rText);
+        st = WidgetLogger.press(lg, st, "r+", "edit", 0, null);
+        JSONObject[] event = new JSONObject[1];
+        WidgetLogger.press(lg, st, "log", "log", 0, event);
+        assertEquals("R", event[0].getString("rSides"));
+        assertEquals("lift", event[0].getString("sid"));
+        assertEquals(9, event[0].getInt("r"));
     }
 
     @Test

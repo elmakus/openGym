@@ -220,6 +220,8 @@ final class WorkoutCard {
         String w = tv(set, "weight"), r = tv(set, "reps");
         if (!set.has("kd") && !set.has("bg") && !w.isEmpty() && !r.isEmpty()) return w + " \u00d7 " + r;
         String bg = set.optString("bg", "");
+        JSONObject adj = set.optJSONObject("adj"), reps = adj == null ? null : adj.optJSONObject("r");
+        if (reps != null && reps.has("sides")) return join(java.util.Arrays.asList(set.optString("target", ""), r));
         if (set.has("blankR") && !r.isEmpty()) return join(java.util.Arrays.asList(set.optString("target", ""), r));
         return bg.isEmpty() ? set.optString("target", "") : bg;
     }
@@ -232,6 +234,8 @@ final class WorkoutCard {
             int sp = w.indexOf(' ');
             return (sp > 0 ? w.substring(0, sp) : w) + "\u00d7" + r;
         }
+        JSONObject adj = set.optJSONObject("adj"), reps = adj == null ? null : adj.optJSONObject("r");
+        if (reps != null && reps.has("sides")) return r;
         if (set.has("blankR") && !r.isEmpty()) return r;
         if (!set.has("kd") && set.has("blankR") && !w.isEmpty()) return w.split(" ")[0];
         return set.optString("sh", "");
@@ -420,6 +424,8 @@ final class WorkoutCard {
         int n = v.length();
         int at = Math.max(0, Math.min(n - 1, list.optInt("i", 0)));
         int step = "r".equals(field) ? list.optInt("step", 0) : 0;
+        String rSides = "r".equals(field) ? list.optString("sides", "") : "";
+        boolean reveal = step > 0 && t.optString(at, "").isEmpty();
         int j;
         if (step > 0) j = 0;
         else if ("e".equals(field)) j = (at + (dir > 0 ? 1 : n - 1)) % n;
@@ -438,6 +444,8 @@ final class WorkoutCard {
             ev.put("field", field);
             if (cur.has("sid")) ev.put("sid", cur.optString("sid"));
             if (cur.has("adjustSide")) ev.put("adjustSide", cur.optString("adjustSide"));
+            if (!rSides.isEmpty()) ev.put("rSides", rSides);
+            if (reveal && cur.optJSONArray("blankR") != null) ev.put("revealR", cur.optJSONArray("blankR"));
             ev.put("value", value);
             JSONObject next = copy(state);
             JSONObject c = next.getJSONObject("cur");
@@ -459,7 +467,7 @@ final class WorkoutCard {
                 JSONArray remaining = new JSONArray();
                 if (before != null) for (int k = 0; k < before.length(); k++) {
                     String side = before.optString(k);
-                    if (!key.equals(side)) remaining.put(side);
+                    if (rSides.isEmpty() ? !key.equals(side) : !rSides.contains(side)) remaining.put(side);
                 }
                 c.put("blankR", remaining);
             }

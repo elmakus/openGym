@@ -19,6 +19,7 @@ import Toybox.WatchUi;
 //! outlined one, BACK picks the other.
 module Ed {
     var key = null;
+    var stableKey = null;
     var w = null;
     var r = null;
     var blankR = false;
@@ -57,8 +58,14 @@ module Ed {
         }
         var hideReps = !Core.isTimed(e) && Core.hidesReps(Core.repRow(row, side));
         var stable = row["sid"] == null ? null : Core.key(row["sid"], 0, side);
-        var id = stable != null && (hideReps || stable.equals(key)) ? stable : Core.key(e["id"], si, side);
+        var legacy = Core.key(e["id"], si, side);
+        var id = stable != null && (hideReps || stable.equals(key)) ? stable : legacy;
+        // The first hidden snapshot must not make the same set look new to the editor.
+        if (hideReps && stable != null && key != null && (stable.equals(stableKey) || (stableKey == null && legacy.equals(key)))) {
+            key = stable;
+        }
         load(id, e, ww, rr, hideReps);
+        stableKey = stable;
         return [pos, si, e, row, side, false];
     }
 
@@ -92,6 +99,7 @@ module Ed {
             return;
         }
         key = k;
+        stableKey = null;
         w = ww;
         r = hideReps && rr == null ? 0.0 : rr;
         blankR = hideReps;
@@ -128,7 +136,7 @@ module Ed {
             w = Core.stepWeight(w, Core.stepOf(G.state, e), steps);
         } else {
             if (!blankR) { r = Core.stepReps(r, Core.isTimed(e) ? steps * 5 : steps); }
-            repsEdited = blankR || repsEdited;
+            if (!Core.isTimed(e)) { repsEdited = true; }
             blankR = false;
         }
         WatchUi.requestUpdate();

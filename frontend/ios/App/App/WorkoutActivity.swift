@@ -83,6 +83,7 @@ struct WorkoutActivityAttributes: ActivityAttributes {
         var i: Int
         var step: Double?
         var locale: String?
+        var sides: String?
 
         // As in the Home Screen logger: one absolute rep value, even while the page sleeps.
         mutating func stepReps(_ dir: Int) -> Double? {
@@ -752,6 +753,8 @@ enum LiveActivityTick {
               var list = cur.adj?[field], !list.v.isEmpty, list.v.count == list.t.count else { return }
         let n = list.v.count
         let at = min(max(0, list.i), n - 1)
+        let rSides = field == "r" ? list.sides : nil
+        let reveal = field == "r" && (list.step ?? 0) > 0 && list.t[at].isEmpty
         let j: Int
         let value: Double
         if field == "r", let stepped = list.stepReps(dir) {
@@ -775,6 +778,8 @@ enum LiveActivityTick {
         ]
         if let sid = cur.sid { event["sid"] = sid }
         if let side = cur.adjustSide { event["adjustSide"] = side }
+        if let sides = rSides { event["rSides"] = sides }
+        if reveal, let blankR = cur.blankR { event["revealR"] = blankR }
         enqueue(activity, event)
         list.i = j
         if field == "r" && list.t[0].isEmpty { list.t[0] = "0" }
@@ -786,7 +791,7 @@ enum LiveActivityTick {
         cur.tv = tv
         if field == "r" {
             let key = cur.adjustSide ?? "set"
-            cur.blankR?.removeAll { $0 == key }
+            cur.blankR?.removeAll { rSides?.contains($0) ?? ($0 == key) }
         }
         var next = state
         next.cur = cur
@@ -955,16 +960,26 @@ enum WidgetLogger {
 
     static func state(for lg: [String: Any], stored: [String: Any]?) -> [String: Any] {
         let b = base(lg)
-        if var st = stored, (st["base"] as? String) == b {
+        let sid = sets(lg).first?["sid"] as? String
+        if var st = stored, (st["base"] as? String) == b,
+           sid == nil || st["baseSid"] == nil || sid == st["baseSid"] as? String {
+            if let sid = sid { st["baseSid"] = sid }
             // A phone edit can change which sides the rep draft belongs to, without changing the set.
-            if let key = st["rDraftKey"] as? String, key != repDraftKey(current(lg, st)) {
-                st.removeValue(forKey: "r")
-                st.removeValue(forKey: "rRevealed")
-                st.removeValue(forKey: "rDraftKey")
+            let set = current(lg, st)
+            let rowSid = set?["sid"] as? String
+            if let key = st["rDraftKey"] as? String {
+                if key != repDraftKey(set, st) || (rowSid != nil && st["rDraftSid"] != nil && rowSid != st["rDraftSid"] as? String) {
+                    st.removeValue(forKey: "r")
+                    st.removeValue(forKey: "rRevealed")
+                    st.removeValue(forKey: "rDraftKey")
+                    st.removeValue(forKey: "rDraftSid")
+                } else if let rowSid = rowSid { st["rDraftSid"] = rowSid }
             }
             return st
         }
-        return ["base": b, "pos": 0]
+        var st: [String: Any] = ["base": b, "pos": 0]
+        if let sid = sid { st["baseSid"] = sid }
+        return st
     }
 
     private static func int(_ v: Any?) -> Int? { (v as? NSNumber)?.intValue }
@@ -975,8 +990,18 @@ enum WidgetLogger {
         return pos >= 0 && pos < all.count ? all[pos] : nil
     }
 
-    private static func repDraftKey(_ set: [String: Any]?) -> String? {
-        guard let sides = (set?["r"] as? [String: Any])?["sides"] as? String, !sides.isEmpty else { return nil }
+    private static func repSides(_ set: [String: Any]?, _ st: [String: Any]) -> String? {
+        guard let r = set?["r"] as? [String: Any] else { return nil }
+        if let sides = r["sides"] as? String, !sides.isEmpty { return sides }
+        // Keep a single-side draft scoped to that side if hiding is switched off before Log.
+        let prefix = "\((set?["k"] as? String) ?? ""):"
+        let key = st["rDraftKey"] as? String
+        return key == prefix + "L" ? "L" : key == prefix + "R" ? "R" : nil
+    }
+
+    private static func repDraftKey(_ set: [String: Any]?, _ st: [String: Any]) -> String? {
+        guard let r = set?["r"] as? [String: Any] else { return nil }
+        guard let sides = repSides(set, st) ?? (int(r["step"]) == 2 ? "LR" : nil) else { return nil }
         return "\((set?["k"] as? String) ?? ""):\(sides)"
     }
 
@@ -1030,6 +1055,7 @@ enum WidgetLogger {
         out.seconds = seconds(set, st)
         out.wLabel = (set["wLabel"] as? String) ?? ""
         out.rLabel = (set["rLabel"] as? String) ?? ""
+        if let sides = repSides(set, st), sides.count == 1, (set["r"] as? [String: Any])?["sides"] == nil { out.rLabel += " · " + sides }
         out.secLabel = (set["secLabel"] as? String) ?? ""
         return out
     }
@@ -1050,16 +1076,20 @@ enum WidgetLogger {
         case "r-", "r+":
             if let r = reps(set, st) {
                 let spec = set["r"] as? [String: Any]
-                let step = max(1, (spec?["sides"] as? String)?.count ?? int(spec?["step"]) ?? 1)
+                let step = max(1, repSides(set, st)?.count ?? int(spec?["step"]) ?? 1)
                 let blank = repsBlank(set, st)
-                if blank && spec?["sides"] as? String == "LR" {
-                    // Revealing a pair is not an edit of its total: keep the original side counts.
+                if blank {
+                    // Revealing a prescription is not a numeric edit: keep the phone's current counts.
                     st["rRevealed"] = true
+                    if repSides(set, st)?.count == 1 { st["r"] = max(0, int(spec?["open"]) ?? int(spec?["v"]) ?? 0) }
                 } else {
-                    st["r"] = blank ? max(0, int(spec?["open"]) ?? int(spec?["v"]) ?? 0) : max(0, r + (op == "r+" ? step : -step))
+                    st["r"] = max(0, r + (op == "r+" ? step : -step))
                     st.removeValue(forKey: "rRevealed")
                 }
-                if let key = repDraftKey(set) { st["rDraftKey"] = key }
+                if let key = repDraftKey(set, st) {
+                    st["rDraftKey"] = key
+                    if let sid = set["sid"] as? String { st["rDraftSid"] = sid }
+                }
             }
         case "s-", "s+":
             if let s = seconds(set, st) {
@@ -1072,13 +1102,13 @@ enum WidgetLogger {
                 "exId": (set["exId"] as? String) ?? "", "entryIdx": int(set["entryIdx"]) ?? 0, "setIdx": int(set["setIdx"]) ?? 0,
                 "at": (now.timeIntervalSince1970 * 1000).rounded(),
             ]
-            if let sid = set["sid"] as? String { ev["sid"] = sid }
-            let sides = (set["r"] as? [String: Any])?["sides"] as? String
+            let sides = repSides(set, st)
+            if let sid = set["sid"] as? String ?? (sides != nil ? st["rDraftSid"] as? String : nil) { ev["sid"] = sid }
             if (sides == nil || st["wi"] != nil), let i = weightIndex(set, st),
                let v = (set["w"] as? [String: Any])?["v"] as? [NSNumber], i < v.count { ev["w"] = v[i] }
             if let r = reps(set, st) {
                 if let sides = sides { ev["rSides"] = sides }
-                if sides == nil || st["r"] != nil { ev["r"] = r }
+                if st["rRevealed"] as? Bool != true && (sides == nil || st["r"] != nil) { ev["r"] = r }
                 if repsBlank(set, st) { ev["blankR"] = set["blankR"] }
             }
             if let s = seconds(set, st) { ev["sec"] = s }
@@ -1091,6 +1121,7 @@ enum WidgetLogger {
             st.removeValue(forKey: "r")
             st.removeValue(forKey: "rRevealed")
             st.removeValue(forKey: "rDraftKey")
+            st.removeValue(forKey: "rDraftSid")
             st.removeValue(forKey: "sec")
             event = ev
         default:

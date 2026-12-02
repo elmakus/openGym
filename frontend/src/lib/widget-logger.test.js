@@ -67,6 +67,16 @@ describe('the logger in the widget snapshot', () => {
     expect(after.w).toEqual(before.w)
   })
 
+  it('keeps the logger key when hiding is switched on or off', () => {
+    const A = { id: 'w', entries: [entry('0025', [set({ sid: 'lift' })])] }
+    const off = W.buildLogger(S(A)).sets[0]
+    const on = W.buildLogger(S(A, { wc: { hideSuggestedRepsWidgets: true } })).sets[0]
+    expect(on.k).toBe(off.k)
+    expect(on.sid).toBe('lift')
+    expect(on.blankR).toEqual(['set'])
+    expect(off).not.toHaveProperty('blankR')
+  })
+
   it('walks the dumbbells you own, bell to bell', () => {
     const S0 = { unit: 'kg', dumbbells: { kg: { weights: [8, 10, 12, 14, 16], _ts: 1 } } }
     const lad = W.weightLadder(S0, { id: CURL, mode: 'reps' }, 12)

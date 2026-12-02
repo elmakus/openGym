@@ -14,7 +14,7 @@ import { weightIncrement, stepWeight } from './progression.js'
 import { ownedWeightsFor, stepOwned } from './dumbbells.js'
 import { shownWeight, exUnitOf } from './ex-unit.js'
 import { isSideSet, isRestPauseSet, isWarmupRow, setSideField, syncSideAggregate } from './workout-model.js'
-import { hidesSuggestedReps, withBlankReps, withEnteredReps } from './workout-controls.js'
+import { blankRepKeys, withBlankReps, withEnteredReps } from './workout-controls.js'
 
 export const LADDER = 12
 // The Lock Screen gets fewer steps either side: its update has to fit in 4 KB.
@@ -39,6 +39,8 @@ export function weightLadder (S, cfg, w, n = LADDER) {
 
 // The set's own numbers: a per-side row by its first open side, as the workout screen shows it.
 export const openSide = s => (isSideSet(s) ? (!s.sides.L.done ? 'L' : 'R') : null)
+// The rep controls share the Home Screen logger's selection, not the weight's first open side.
+export const repSidesFor = (row, blankR) => blankR.length ? blankR : ['L', 'R'].filter(k => !row.sides[k].done && !isRestPauseSet(row.sides[k]))
 
 /** The effort scale `− +` walks on this profile, or null with effort off. */
 export function effortLadder (S, cur) {
@@ -74,16 +76,19 @@ export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS, p
       out.w = { v: lad.v, t: lad.v.map(x => `${fmtNum(shownWeight(S, e.id, x))} ${unit}`), i: lad.i }
     }
     if (fields.includes('r') && mode === 'reps') {
-      const local = !!S.wc?.[preference] && !A.backfill && !A.editingWorkoutId && !isWarmupRow(s) && !isRestPauseSet(row)
-      const step = local && side ? 1 : repStep(cfg)
-      const blank = hidesSuggestedReps(S, s, side, preference)
-      const r = Math.max(0, Math.round(num(Number(row.r)) ?? num(Number(cfg.reps)) ?? 0))
+      const blankR = blankRepKeys(S, s, preference)
+      const sides = side ? repSidesFor(s, blankR) : []
+      const local = !!S.wc?.[preference] && !A.backfill && !A.editingWorkoutId && !isWarmupRow(s) && (side ? sides.length > 0 : !isRestPauseSet(row))
+      const selected = local && side ? sides : []
+      const step = selected.length || repStep(cfg)
+      const blank = blankR.length > 0
+      const r = Math.max(0, Math.round(selected.length ? selected.reduce((sum, k) => sum + (num(s.sides[k].r) ?? 0), 0) : num(Number(row.r)) ?? num(Number(cfg.reps)) ?? 0))
       const v = []
       for (let x = r - steps * step; x <= r + steps * step; x += step) if (x >= 0) v.push(x)
       // Like the Home Screen logger, enabled rep controls can step locally while the page sleeps.
       // Keep v/t/i for older native clients; the new client needs only the current value after a tap.
       out.r = { v, t: v.map(x => blank && x === r ? '' : fmtNum(x)), i: v.indexOf(r),
-        ...(local ? { step, locale: dateLocale() } : {}) }
+        ...(local ? { step, locale: dateLocale(), ...(selected.length ? { sides: selected.join('') } : {}) } : {}) }
     }
     if (fields.includes('e')) {
       const lad = effortLadder(S, s.rir ?? s.rpe ?? null)

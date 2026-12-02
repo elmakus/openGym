@@ -176,6 +176,22 @@ public class WorkoutCardTest {
     }
 
     @Test
+    public void aPairRevealQueuesBothSidesWithoutARepEdit() throws Exception {
+        JSONObject s = laid();
+        JSONObject c = WorkoutCard.cur(s);
+        c.put("adjustSide", "L").put("blankR", new JSONArray().put("L").put("R"));
+        c.getJSONObject("adj").put("r", new JSONObject().put("v", new JSONArray().put(12)).put("t", new JSONArray().put("")).put("i", 0).put("step", 2).put("sides", "LR"));
+        WorkoutCard.Move reveal = WorkoutCard.adjust(s, "w", "0:1", "r", -1, NOW);
+        assertEquals(12, reveal.event.getDouble("value"), 0);
+        assertEquals("LR", reveal.event.getString("rSides"));
+        assertEquals(2, reveal.event.getJSONArray("revealR").length());
+        assertEquals(0, WorkoutCard.logSet(reveal.state, "w", "0:1", NOW).event.getJSONArray("blankR").length());
+        WorkoutCard.Move edit = WorkoutCard.adjust(reveal.state, "w", "0:1", "r", 1, NOW);
+        assertEquals(14, edit.event.getDouble("value"), 0);
+        assertFalse(edit.event.has("revealR"));
+    }
+
+    @Test
     public void theBigLineIsWeightTimesRepsForAPlainLiftAndFollowsPlus() throws Exception {
         JSONObject st = laid();
         assertEquals("80 kg \u00d7 8", WorkoutCard.big(WorkoutCard.cur(st)));
