@@ -31,6 +31,23 @@ public class WidgetLoggerTest {
     }
 
     @Test
+    public void sideRepsStartBlankAtZeroAndKeepTheExistingLogAction() throws Exception {
+        JSONObject lg = logger();
+        JSONObject row = lg.getJSONArray("sets").getJSONObject(0);
+        row.put("blankR", new JSONArray("[\"R\"]"));
+        row.getJSONObject("r").put("sides", "R").put("open", 8);
+        assertEquals("", WidgetLogger.view(lg, null).rText);
+        JSONObject[] event = new JSONObject[1];
+        WidgetLogger.press(lg, null, "log", "blank", 0, event);
+        assertEquals("R", event[0].getJSONArray("blankR").getString(0));
+        JSONObject state = WidgetLogger.press(lg, null, "r+", "edit", 0, null);
+        assertEquals("1", WidgetLogger.view(lg, state).rText);
+        WidgetLogger.press(lg, state, "log", "actual", 0, event);
+        assertEquals("R", event[0].getString("rSides"));
+        assertEquals(1, event[0].getInt("r"));
+        assertFalse(event[0].has("blankR"));
+    }
+    @Test
     public void buttonsWalkTheListsAndStopAtTheEnds() throws Exception {
         JSONObject lg = logger();
         JSONObject st = WidgetLogger.press(lg, null, "w+", "x", 0, null);

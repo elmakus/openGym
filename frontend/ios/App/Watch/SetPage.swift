@@ -246,18 +246,20 @@ struct SetPanel: View {
     }
 
     @ViewBuilder private func box(_ field: NumberField, value: Double, unit: String?, label: Text, tint: Color, plus: Bool = false) -> some View {
+        let shown = field == .reps && store.viewing == nil && store.repsBlank ? ""
+            : (plus && value > 0 ? "+" : "") + formatNumber(value)
         // The tapped box takes the Crown one grid step per detent (Coaich G18). The raw Crown binding raced on
         // the wrist (owner 2026-11-09, again after #916); the system wheel drew a second square (owner, same day).
         if selected == field && !dimmed {
             CrownBox(field: field, choices: CrownWheel.choices(step: step(field), range: range(field), current: value),
-                     value: value, unit: unit, label: label, tint: tint, plus: plus, focus: $focus,
+                     value: value, shown: shown, unit: unit, label: label, tint: tint, focus: $focus,
                      apply: { set(field, $0) }, tap: { keypad = field })
-                .modifier(BoxAccessibility(field: field, value: value, unit: unit, label: label, step: step(field),
+                .modifier(BoxAccessibility(field: field, value: shown, unit: unit, label: label, step: step(field),
                                            nudge: nudge, edit: { keypad = field }))
         } else {
-            NumberBox(value: (plus && value > 0 ? "+" : "") + formatNumber(value), unit: unit, label: label, tint: tint, selected: false)
+            NumberBox(value: shown, unit: unit, label: label, tint: tint, selected: false)
                 .onTapGesture { selected = field; focus = field }
-                .modifier(BoxAccessibility(field: field, value: value, unit: unit, label: label, step: step(field),
+                .modifier(BoxAccessibility(field: field, value: shown, unit: unit, label: label, step: step(field),
                                            nudge: nudge, edit: { keypad = field }))
         }
     }
@@ -313,7 +315,7 @@ struct SetPanel: View {
         let clean = min(r.upperBound, max(r.lowerBound, field == .weight ? v : v.rounded()))
         switch field {
         case .weight: if fixing { store.fixW = clean } else { store.weight = clean }
-        case .reps: if fixing { store.fixR = clean } else { store.reps = clean }
+        case .reps: if fixing { store.fixR = clean } else { store.editReps(clean) }
         case .seconds: if fixing { store.fixSec = clean } else { store.seconds = clean }
         }
     }
@@ -411,7 +413,7 @@ struct NumberBox: View {
 /// What VoiceOver gets on a number box, wheel or not: its name and value, up and down a step, Edit for the keypad.
 private struct BoxAccessibility: ViewModifier {
     let field: NumberField
-    let value: Double
+    let value: String
     let unit: String?
     let label: Text
     let step: Double
@@ -422,7 +424,7 @@ private struct BoxAccessibility: ViewModifier {
         content
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
-            .accessibilityValue(Text(verbatim: unit.map { "\(formatNumber(value)) \($0)" } ?? formatNumber(value)))
+            .accessibilityValue(Text(verbatim: unit.map { "\(value) \($0)" } ?? value))
             .accessibilityHint(Text("Turn the Digital Crown to change it."))
             .accessibilityAdjustableAction { d in
                 switch d {
@@ -442,17 +444,17 @@ struct CrownBox: View {
     let field: NumberField
     let choices: [Double]
     let value: Double
+    let shown: String
     let unit: String?
     let label: Text
     let tint: Color
-    let plus: Bool
     var focus: FocusState<NumberField?>.Binding
     let apply: (Double) -> Void
     let tap: () -> Void
     @State private var index = 0
 
     var body: some View {
-        NumberBox(value: (plus && value > 0 ? "+" : "") + formatNumber(value), unit: unit, label: label, tint: tint, selected: true)
+        NumberBox(value: shown, unit: unit, label: label, tint: tint, selected: true)
             .focusable()
             .focusEffectDisabled()
             .focused(focus, equals: field)

@@ -357,7 +357,7 @@ struct LoggerView: View {
                     LoggerStepRow(label: shown.wLabel, value: w, field: "w", shown: shown, accent: model.accent)
                 }
                 if let r = shown.reps {
-                    LoggerStepRow(label: shown.rLabel, value: "\(r)", field: "r", shown: shown, accent: model.accent)
+                    LoggerStepRow(label: shown.rLabel, value: shown.repsBlank ? "" : "\(r)", field: "r", shown: shown, accent: model.accent)
                 }
                 if let sec = shown.seconds {
                     LoggerStepRow(label: shown.secLabel, value: "\(sec) s", field: "s", shown: shown, accent: model.accent)
@@ -1118,6 +1118,7 @@ extension WorkoutActivityAttributes.SetInfo {
     /// The big line: weight × reps for a plain lift (− and + rewrite both in place), else the set's own.
     var big: String {
         if kd == nil, bg == nil, let w = tv?["weight"], let r = tv?["reps"], !w.isEmpty, !r.isEmpty { return "\(w) × \(r)" }
+        if blankR != nil, let r = tv?["reps"], !r.isEmpty { return [target, r].filter { !$0.isEmpty }.joined(separator: " · ") }
         return bg ?? target
     }
 
@@ -1127,6 +1128,8 @@ extension WorkoutActivityAttributes.SetInfo {
             let number = w.split(separator: " ").first.map(String.init) ?? w
             return "\(number)×\(r)"
         }
+        if blankR != nil, let r = tv?["reps"], !r.isEmpty { return r }
+        if kd == nil, blankR != nil, let w = tv?["weight"] { return w.split(separator: " ").first.map(String.init) ?? w }
         return sh ?? ""
     }
 }
@@ -1237,12 +1240,16 @@ struct GlanceModel {
             if k == "restAdd" || k == "restSkip" { return s.resting }
             return true
         }
-        let rank = { (k: String) -> Int in GlanceModel.priority.firstIndex(of: k) ?? GlanceModel.priority.count }
+        let rank = { (k: String) -> Int in
+            let i = GlanceModel.priority.firstIndex(of: k) ?? GlanceModel.priority.count
+            if cur.blankR == nil || k == "log" { return i }
+            return fields[k] == "r" ? i - 2 : i + 2
+        }
         var seen = Set<String>()
         list = list.filter { seen.insert($0).inserted }.sorted { rank($0) < rank($1) }
         // A plain lift's − + pairs as steppers beside the numbers: four − + buttons in the row left
         // no room for anything else and squeezed it (TestFlight 67). Both pairs or none.
-        if phase == .work, cur.kd == nil, cur.bg == nil, let w = cur.tv?["weight"], let r = cur.tv?["reps"], !w.isEmpty, !r.isEmpty {
+        if phase == .work, cur.kd == nil, cur.bg == nil, let w = cur.tv?["weight"], let r = cur.tv?["reps"], !w.isEmpty {
             var found: [GlanceStep] = []
             for (f, down, up) in [("w", "wDown", "wUp"), ("r", "rDown", "rUp")] {
                 guard list.contains(down), list.contains(up), let a = cur.adj?[f] else { continue }

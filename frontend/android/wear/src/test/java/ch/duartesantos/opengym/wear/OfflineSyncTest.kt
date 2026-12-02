@@ -43,6 +43,23 @@ class OfflineSyncTest {
         Snapshot(unit = "kg", restSec = 60.0, active = active, acked = acked, discarded = discarded)
     private fun phoneWorkout(vararg e: Entry, id: String = "w-1", cur: Int = 0) = ActiveWorkout(id = id, name = "Push day", unit = "kg", cur = cur, entries = e.toList(), start = t0)
 
+    @Test fun hiddenRepDraftAndTickSurviveSyncWithoutTreatingTypedZeroAsBlank() {
+        val workout = phoneWorkout(bench.copy(sets = listOf(SetRow(w = 60.0, r = 8.0, hideR = true))))
+        val state = restart(SessionCore.applySnapshot(SessionState(), snap(workout)))
+        val draft = Drafts.next(Draft(), "w-1", 60.0, 8.0, 30.0, blankR = true)
+        assertTrue(draft.blankR)
+        assertEquals(0.0, draft.r, 0.0)
+        val typed = draft.copy(r = 0.0, blankR = false, repsEdited = true)
+        assertEquals(typed, Drafts.next(typed, "w-1", 60.0, 8.0, 30.0, blankR = true))
+        assertEquals("60 kg", nextSetNumbers(workout.entries[0], 0, "kg"))
+        for (r in listOf(null, 0.0)) {
+            val (done, event) = SessionCore.tick(state, 0, 0, w = 60.0, r = r, at = t0, id = "tick")
+            assertEquals(0.0, done.workout!!.entries[0].sets[0].r!!, 0.0)
+            assertEquals(0.0, event?.get("r")?.jsonPrimitive?.doubleOrNull)
+            assertEquals(if (r == null) true else null, event?.get("blankR")?.jsonPrimitive?.booleanOrNull)
+        }
+    }
+
     /** A whole workout with the phone switched off, the app killed after every single event. */
     private fun offlineWorkout(): Pair<SessionState, Outbox> {
         var s = SessionState(unit = "kg", restSec = 60.0, ready = Ready(today = push), synced = true)
@@ -189,6 +206,7 @@ class OfflineSyncTest {
         val turned = loaded.copy(w = 62.5)
         assertTrue(turned.touched)
         assertEquals(62.5, Drafts.next(turned, key, 65.0, 8.0, 30.0).w, 0.0)
+        assertEquals(turned, Drafts.next(turned, key, 65.0, 12.0, 30.0))
         // another set, or the same row of another exercise: its own numbers
         assertEquals(20.0, Drafts.next(turned, Drafts.key("w-1", "0001", 0, 1, null), 20.0, 10.0, 30.0).w, 0.0)
         assertEquals(60.0, Drafts.next(turned, key, 60.0, 8.0, 30.0, force = true).w, 0.0)

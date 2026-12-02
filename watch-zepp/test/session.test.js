@@ -54,6 +54,22 @@ test('ignores what it does not know', () => {
   assert.equal(C.parseSnapshot({ active: { id: 'w', entries: [{ name: 'x' }, { id: 7 }] } }).active.entries[0].id, '7')
 })
 
+test('a hidden side logs zero through the outbox and stays on its set after reload and reorder', () => {
+  const row = { sid: 'row-a', w: 25, r: 13, sides: { L: { w: 20, r: 5, done: true }, R: { w: 25, r: 8, hideR: true } } }
+  const e = { ...lunge(), sets: [row, { ...set(25, 13), sid: 'row-b' }] }
+  const s = started(e)
+  assert.equal(s.workout.entries[0].sets[0].sides.R.r, 8)
+  assert.equal(C.hidesReps(s.workout.entries[0].sets[0].sides.R), true)
+  const [next, ev] = C.tick(s, { ei: 0, si: 0, side: 'R', w: 25, at: 1, id: 'ev' })
+  assert.equal(ev.r, 0)
+  assert.equal(ev.blankR, true)
+  assert.equal(ev.sid, 'row-a')
+  const reordered = C.applySnapshot(C.stateOf(JSON.parse(JSON.stringify(next))), snapOf({ active: workout('w1', { ...e, sets: e.sets.toReversed() }) }))
+  assert.equal(reordered.workout.entries[0].sets[0].done, false)
+  assert.equal(reordered.workout.entries[0].sets[1].sides.R.r, 0)
+  assert.equal(C.tick(s, { ei: 0, si: 0, side: 'R', r: 8, at: 1, id: 'entry' })[1].blankR, undefined)
+})
+
 test('sends the events the page applies', () => {
   const snap = C.parseSnapshot(resource('snapshot.json'))
   let s = C.applySnapshot(C.emptyState(), snap)

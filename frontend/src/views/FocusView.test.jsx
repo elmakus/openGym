@@ -231,6 +231,13 @@ describe('Hide suggested reps — workout layouts', () => {
     expect(row()).toEqual({ w: 95, r: 13, done: false })
   })
 
+  it('recognises a replacement with the same visible suggestion as explicit reps', () => {
+    mount(entry(), { wc: { hideSuggestedRepsWatches: true } })
+    expect(reps().value).toBe('8')
+    act(() => reps().dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: '8' })))
+    expect(row()).toMatchObject({ r: 8, repEntered: { set: true } })
+  })
+
   it.each(['cards', 'list', 'compact', 'focus'])('starts empty in %s and keeps actual input', view => {
     mount(entry(), pref, view)
     expect(reps().value).toBe('')

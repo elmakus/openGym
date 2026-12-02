@@ -127,7 +127,7 @@ data class Entry(
 data class BestSet(val w: Double? = null, val r: Double? = null, val sec: Double? = null)
 
 @Serializable
-data class SideRow(val w: Double? = null, val r: Double? = null, val done: Boolean = false)
+data class SideRow(val w: Double? = null, val r: Double? = null, val done: Boolean = false, val hideR: Boolean? = null)
 
 @Serializable
 data class Sides(val L: SideRow = SideRow(), val R: SideRow = SideRow()) {
@@ -146,7 +146,13 @@ data class SetRow(
     val sides: Sides? = null,
     /** The set's id (protocol 2, #1162): events name it, pending ticks are kept by it. */
     val sid: String? = null,
+    val hideR: Boolean? = null,
 ) {
+    fun hidesReps(side: String?): Boolean {
+        val one = side?.let { sides?.get(it) }
+        return if (one != null) !one.done && one.hideR == true else !done && hideR == true
+    }
+
     /** The side up next on a per-side set ("L", then "R"), or null. */
     val sideUp: String? get() = sides?.let { if (!it.L.done) "L" else if (!it.R.done) "R" else null }
 }
@@ -209,7 +215,7 @@ fun nextSetNumbers(e: Entry, si: Int, workoutUnit: String): String? {
     if (e.isTimed) return s.sec?.takeIf { it > 0 }?.let { "${fmtNum(it)} s" }
     val side = s.sideUp
     val weight = (if (side != null) s.sides?.get(side)?.w else null) ?: s.w
-    val reps = (if (side != null) s.sides?.get(side)?.r else null) ?: s.r
+    val reps = if (s.hidesReps(side)) null else (if (side != null) s.sides?.get(side)?.r else null) ?: s.r
     val times = reps?.takeIf { it > 0 }?.let { "× ${fmtNum(it)}" }
     val load = weight ?: 0.0
     if (load > 0) {

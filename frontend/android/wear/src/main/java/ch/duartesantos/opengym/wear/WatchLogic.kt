@@ -148,8 +148,9 @@ object SetFix {
  * the crown or the keypad has touched them, they are the lifter's and stay.
  */
 data class Draft(val key: String = "", val w: Double = 0.0, val r: Double = 0.0, val sec: Double = 30.0,
-                 val from: SetFix.Numbers? = null) {
-    val touched: Boolean get() = from != null && (w != (from.w ?: 0.0) || r != (from.r ?: 0.0) || sec != (from.sec ?: 0.0))
+                 val from: SetFix.Numbers? = null, val blankR: Boolean = false, val repsEdited: Boolean = false) {
+    val touchedReps get() = repsEdited || (from != null && r != (from.r ?: 0.0))
+    val touched: Boolean get() = from != null && (w != (from.w ?: 0.0) || touchedReps || sec != (from.sec ?: 0.0))
 }
 
 object Drafts {
@@ -161,12 +162,18 @@ object Drafts {
      * same set keeps what is on the screen, unless the plan's numbers changed on the phone and
      * nobody touched them here.
      */
-    fun next(cur: Draft, key: String, w: Double, r: Double, sec: Double, force: Boolean = false): Draft {
-        val plan = SetFix.Numbers(w, r, sec)
-        val fresh = Draft(key, w, r, sec, plan)
+    fun next(cur: Draft, key: String, w: Double, r: Double, sec: Double, force: Boolean = false, blankR: Boolean = false): Draft {
+        val reps = if (blankR) 0.0 else r
+        val plan = SetFix.Numbers(w, reps, sec)
+        val fresh = Draft(key, w, reps, sec, plan, blankR)
         if (force || cur.key != key) return fresh
-        if (cur.from == null || cur.touched || cur.from == plan) return cur
-        return fresh
+        // Leave the existing draft reconciliation alone when no hidden reps are involved.
+        if (!blankR && !cur.blankR && !cur.repsEdited) {
+            return if (cur.from == null || cur.touched || cur.from == plan) cur else fresh
+        }
+        if (cur.from == null || cur.touchedReps) return cur
+        if (!cur.touched) return fresh
+        return cur.copy(r = reps, from = cur.from.copy(r = reps), blankR = blankR)
     }
 }
 

@@ -507,7 +507,11 @@ fun SetPanel(onScreen: Boolean) {
     fun set(f: Field, v: Double) {
         val fx = WearStore.fix.value
         if (fx != null) WearStore.editFix(when (f) { Field.W -> fx.copy(w = v); Field.R -> fx.copy(r = v); Field.SEC -> fx.copy(sec = v) })
-        else WearStore.draft.value.let { d -> WearStore.setDraft(when (f) { Field.W -> d.copy(w = v); Field.R -> d.copy(r = v); Field.SEC -> d.copy(sec = v) }) }
+        else WearStore.draft.value.let { d -> WearStore.setDraft(when (f) {
+            Field.W -> d.copy(w = v)
+            Field.R -> d.copy(r = v, blankR = false, repsEdited = d.blankR || d.repsEdited)
+            Field.SEC -> d.copy(sec = v)
+        }) }
     }
     fun bump(f: Field, d: Int) {
         val v = value(f)
@@ -601,7 +605,8 @@ fun SetPanel(onScreen: Boolean) {
                         for (f in fields) {
                             val v = value(f)
                             NumberBox(
-                                value = (if (f == Field.W && e.isBodyweight && v > 0) "+" else "") + fmt(v),
+                                value = if (f == Field.R && !fixing && draft.blankR) "" else
+                                    (if (f == Field.W && e.isBodyweight && v > 0) "+" else "") + fmt(v),
                                 unit = when (f) { Field.W -> unit; Field.SEC -> "s"; Field.R -> null },
                                 label = stringResource(when (f) {
                                     Field.W -> if (e.isBodyweight) R.string.added_weight else R.string.weight

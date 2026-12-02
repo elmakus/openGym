@@ -69,6 +69,9 @@ struct WorkoutActivityAttributes: ActivityAttributes {
         var sh: String?
         var b: [String]?
         var fr: Bool?
+        var blankR: [String]?
+        var sid: String?
+        var adjustSide: String?
 
         var unitKey: Int { unit ?? entryIdx }
     }
@@ -78,6 +81,23 @@ struct WorkoutActivityAttributes: ActivityAttributes {
         var v: [Double]
         var t: [String]
         var i: Int
+        var step: Double?
+        var locale: String?
+
+        // As in the Home Screen logger: one absolute rep value, even while the page sleeps.
+        mutating func stepReps(_ dir: Int) -> Double? {
+            guard let step = step, step > 0, v.indices.contains(i) else { return nil }
+            let value = max(0, v[i] + (dir > 0 ? step : -step))
+            guard value.isFinite else { return nil }
+            let format = NumberFormatter()
+            format.locale = Locale(identifier: locale ?? "en")
+            format.numberStyle = .decimal
+            format.maximumFractionDigits = 0
+            v = [value]
+            t = [format.string(from: NSNumber(value: value)) ?? String(format: "%.0f", value)]
+            i = 0
+            return value
+        }
     }
 
     /// LIVE_VERSION 4: the few choices from Settings > Workout > Live widget (lib/live-glance.js).
@@ -590,10 +610,15 @@ enum LiveActivityTick {
         let state = activity.content.state
         // A button from a state already moved on (two quick taps): that set is ticked already.
         guard let cur = state.cur, cur.exId == exId, cur.entryIdx == entryIdx, cur.setIdx == setIdx else { return }
-        if queue { enqueue(activity, [
-            "id": UUID().uuidString, "type": "setDone", "wid": wid, "exId": exId,
-            "entryIdx": entryIdx, "setIdx": setIdx, "at": (now.timeIntervalSince1970 * 1000).rounded(),
-        ]) }
+        if queue {
+            var event: [String: Any] = [
+                "id": UUID().uuidString, "type": "setDone", "wid": wid, "exId": exId,
+                "entryIdx": entryIdx, "setIdx": setIdx, "at": (now.timeIntervalSince1970 * 1000).rounded(),
+            ]
+            if let blankR = cur.blankR { event["blankR"] = blankR }
+            if let sid = cur.sid { event["sid"] = sid }
+            enqueue(activity, event)
+        }
         var next = state
         next.cur = state.ahead.first
         next.ahead = Array(state.ahead.dropFirst())
@@ -728,26 +753,41 @@ enum LiveActivityTick {
         let n = list.v.count
         let at = min(max(0, list.i), n - 1)
         let j: Int
-        if field == "e" {
-            j = (at + (dir > 0 ? 1 : n - 1)) % n
+        let value: Double
+        if field == "r", let stepped = list.stepReps(dir) {
+            j = list.i
+            value = stepped
         } else {
-            j = at + (dir > 0 ? 1 : -1)
-            guard j >= 0, j < n else { return }
+            if field == "e" {
+                j = (at + (dir > 0 ? 1 : n - 1)) % n
+            } else {
+                let to = at + (dir > 0 ? 1 : -1)
+                j = to == -1 && field == "r" && list.t[0].isEmpty ? 0 : to
+                guard j >= 0, j < n else { return }
+            }
+            value = list.v[j]
         }
-        let value = list.v[j]
         guard value.isFinite else { return }
-        enqueue(activity, [
+        var event: [String: Any] = [
             "id": UUID().uuidString, "type": "adjust", "wid": wid, "exId": cur.exId,
             "entryIdx": entryIdx, "setIdx": setIdx, "field": field, "value": value,
             "at": (now.timeIntervalSince1970 * 1000).rounded(),
-        ])
+        ]
+        if let sid = cur.sid { event["sid"] = sid }
+        if let side = cur.adjustSide { event["adjustSide"] = side }
+        enqueue(activity, event)
         list.i = j
+        if field == "r" && list.t[0].isEmpty { list.t[0] = "0" }
         var adj = cur.adj ?? [:]
         adj[field] = list
         cur.adj = adj
         var tv = cur.tv ?? [:]
         tv[tileKey(field)] = list.t[j]
         cur.tv = tv
+        if field == "r" {
+            let key = cur.adjustSide ?? "set"
+            cur.blankR?.removeAll { $0 == key }
+        }
         var next = state
         next.cur = cur
         tap.willUpdate()
@@ -887,6 +927,7 @@ enum WidgetLogger {
         var line = ""
         var weight: String?
         var reps: Int?
+        var repsBlank = false
         var seconds: Int?
         var wLabel = ""
         var rLabel = ""
@@ -934,7 +975,12 @@ enum WidgetLogger {
 
     static func reps(_ set: [String: Any], _ st: [String: Any]) -> Int? {
         guard let r = set["r"] as? [String: Any] else { return nil }
-        return max(0, int(st["r"]) ?? int(r["v"]) ?? 0)
+        if repsBlank(set, st) { return 0 }
+        return max(0, int(st["r"]) ?? int(r["open"]) ?? int(r["v"]) ?? 0)
+    }
+
+    static func repsBlank(_ set: [String: Any], _ st: [String: Any]) -> Bool {
+        st["r"] == nil && (set["blankR"] as? [String])?.isEmpty == false
     }
 
     static func seconds(_ set: [String: Any], _ st: [String: Any]) -> Int? {
@@ -967,6 +1013,7 @@ enum WidgetLogger {
         if let info = set["info"] as? String, !info.isEmpty { out.line = out.line.isEmpty ? info : out.line + " · " + info }
         if let i = weightIndex(set, st), let t = (set["w"] as? [String: Any])?["t"] as? [String], i < t.count { out.weight = t[i] }
         out.reps = reps(set, st)
+        out.repsBlank = repsBlank(set, st)
         out.seconds = seconds(set, st)
         out.wLabel = (set["wLabel"] as? String) ?? ""
         out.rLabel = (set["rLabel"] as? String) ?? ""
@@ -989,7 +1036,8 @@ enum WidgetLogger {
             }
         case "r-", "r+":
             if let r = reps(set, st) {
-                let step = max(1, int((set["r"] as? [String: Any])?["step"]) ?? 1)
+                let spec = set["r"] as? [String: Any]
+                let step = max(1, (spec?["sides"] as? String)?.count ?? int(spec?["step"]) ?? 1)
                 st["r"] = max(0, r + (op == "r+" ? step : -step))
             }
         case "s-", "s+":
@@ -1003,8 +1051,15 @@ enum WidgetLogger {
                 "exId": (set["exId"] as? String) ?? "", "entryIdx": int(set["entryIdx"]) ?? 0, "setIdx": int(set["setIdx"]) ?? 0,
                 "at": (now.timeIntervalSince1970 * 1000).rounded(),
             ]
-            if let i = weightIndex(set, st), let v = (set["w"] as? [String: Any])?["v"] as? [NSNumber], i < v.count { ev["w"] = v[i] }
-            if let r = reps(set, st) { ev["r"] = r }
+            if let sid = set["sid"] as? String { ev["sid"] = sid }
+            let sides = (set["r"] as? [String: Any])?["sides"] as? String
+            if (sides == nil || st["wi"] != nil), let i = weightIndex(set, st),
+               let v = (set["w"] as? [String: Any])?["v"] as? [NSNumber], i < v.count { ev["w"] = v[i] }
+            if let r = reps(set, st) {
+                if let sides = sides { ev["rSides"] = sides }
+                if sides == nil || st["r"] != nil { ev["r"] = r }
+                if repsBlank(set, st) { ev["blankR"] = set["blankR"] }
+            }
             if let s = seconds(set, st) { ev["sec"] = s }
             var list = events()
             list.append(ev)

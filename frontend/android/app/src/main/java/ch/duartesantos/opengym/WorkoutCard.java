@@ -135,6 +135,8 @@ final class WorkoutCard {
             ev.put("exId", cur.optString("exId"));
             ev.put("entryIdx", cur.optInt("entryIdx"));
             ev.put("setIdx", cur.optInt("setIdx"));
+            if (cur.has("blankR")) ev.put("blankR", cur.optJSONArray("blankR"));
+            if (cur.has("sid")) ev.put("sid", cur.optString("sid"));
             JSONObject next = copy(state);
             JSONArray ahead = state.optJSONArray("ahead");
             JSONObject nextCur = ahead != null && ahead.length() > 0 ? ahead.optJSONObject(0) : null;
@@ -218,6 +220,7 @@ final class WorkoutCard {
         String w = tv(set, "weight"), r = tv(set, "reps");
         if (!set.has("kd") && !set.has("bg") && !w.isEmpty() && !r.isEmpty()) return w + " \u00d7 " + r;
         String bg = set.optString("bg", "");
+        if (set.has("blankR") && !r.isEmpty()) return join(java.util.Arrays.asList(set.optString("target", ""), r));
         return bg.isEmpty() ? set.optString("target", "") : bg;
     }
 
@@ -229,6 +232,8 @@ final class WorkoutCard {
             int sp = w.indexOf(' ');
             return (sp > 0 ? w.substring(0, sp) : w) + "\u00d7" + r;
         }
+        if (set.has("blankR") && !r.isEmpty()) return r;
+        if (!set.has("kd") && set.has("blankR") && !w.isEmpty()) return w.split(" ")[0];
         return set.optString("sh", "");
     }
 
@@ -265,9 +270,14 @@ final class WorkoutCard {
 
     private static final String[] PRIORITY = {"log", "wDown", "wUp", "rDown", "rUp", "effort", "restAdd", "restSkip", "next", "pause", "warm", "addSet", "finish"};
 
-    private static int rank(String k) {
-        for (int i = 0; i < PRIORITY.length; i++) if (PRIORITY[i].equals(k)) return i;
-        return PRIORITY.length;
+    private static int rank(String k, boolean blank) {
+        for (int i = 0; i < PRIORITY.length; i++) {
+            if (PRIORITY[i].equals(k)) {
+                if (!blank || i == 0) return i;
+                return "rDown".equals(k) || "rUp".equals(k) ? i - 2 : i + 2;
+            }
+        }
+        return PRIORITY.length + 2;
     }
 
     /**
@@ -299,7 +309,8 @@ final class WorkoutCard {
             if (f != null && (adj == null || adj.optJSONObject(f) == null)) continue;
             out.add(k);
         }
-        java.util.Collections.sort(out, (x, y) -> Integer.compare(rank(x), rank(y)));
+        boolean blank = cur != null && cur.has("blankR");
+        java.util.Collections.sort(out, (x, y) -> Integer.compare(rank(x, blank), rank(y, blank)));
         return out.size() > room ? new java.util.ArrayList<>(out.subList(0, Math.max(1, room))) : out;
     }
 
@@ -406,13 +417,16 @@ final class WorkoutCard {
         if (v == null || t == null || v.length() == 0 || v.length() != t.length()) return null;
         int n = v.length();
         int at = Math.max(0, Math.min(n - 1, list.optInt("i", 0)));
+        int step = "r".equals(field) ? list.optInt("step", 0) : 0;
         int j;
-        if ("e".equals(field)) j = (at + (dir > 0 ? 1 : n - 1)) % n;
+        if (step > 0) j = 0;
+        else if ("e".equals(field)) j = (at + (dir > 0 ? 1 : n - 1)) % n;
         else {
             j = at + (dir > 0 ? 1 : -1);
+            if (j == -1 && "r".equals(field) && t.optString(0, "").isEmpty() && tv(cur, "reps").isEmpty()) j = 0;
             if (j < 0 || j >= n) return null;
         }
-        double value = v.optDouble(j, Double.NaN);
+        double value = step > 0 ? Math.max(0, v.optDouble(at, Double.NaN) + (dir > 0 ? step : -step)) : v.optDouble(j, Double.NaN);
         if (Double.isNaN(value) || Double.isInfinite(value)) return null;
         try {
             JSONObject ev = event("adjust", wid, now);
@@ -420,13 +434,33 @@ final class WorkoutCard {
             ev.put("entryIdx", cur.optInt("entryIdx"));
             ev.put("setIdx", cur.optInt("setIdx"));
             ev.put("field", field);
+            if (cur.has("sid")) ev.put("sid", cur.optString("sid"));
+            if (cur.has("adjustSide")) ev.put("adjustSide", cur.optString("adjustSide"));
             ev.put("value", value);
             JSONObject next = copy(state);
             JSONObject c = next.getJSONObject("cur");
-            c.getJSONObject("adj").getJSONObject(field).put("i", j);
+            JSONObject ladder = c.getJSONObject("adj").getJSONObject(field);
+            ladder.put("i", j);
+            if (step > 0) {
+                // Reps need no weight ladder; keep just the current number, without growing the payload.
+                String shown = java.text.NumberFormat.getIntegerInstance(java.util.Locale.forLanguageTag(list.optString("locale", "en"))).format(value);
+                ladder.put("v", new JSONArray().put(value));
+                ladder.put("t", new JSONArray().put(shown));
+            } else if ("r".equals(field) && t.optString(0, "").isEmpty()) ladder.getJSONArray("t").put(0, "0");
             JSONObject tv = c.optJSONObject("tv");
             if (tv == null) { tv = new JSONObject(); c.put("tv", tv); }
-            tv.put(tileKey(field), t.optString(j, ""));
+            tv.put(tileKey(field), ladder.getJSONArray("t").optString(j, ""));
+            if ("r".equals(field) && c.has("blankR")) {
+                // This count was explicitly entered; a later queued Log set must not clear it.
+                String key = c.optString("adjustSide", "set");
+                JSONArray before = c.optJSONArray("blankR");
+                JSONArray remaining = new JSONArray();
+                if (before != null) for (int k = 0; k < before.length(); k++) {
+                    String side = before.optString(k);
+                    if (!key.equals(side)) remaining.put(side);
+                }
+                c.put("blankR", remaining);
+            }
             return new Move(next, ev, 0);
         } catch (JSONException e) {
             return null;

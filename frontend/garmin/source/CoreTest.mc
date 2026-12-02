@@ -80,6 +80,21 @@ module CoreTest {
 
     //! A snapshot from before the tick does not undo it; one that shows it done clears it.
     (:test)
+    function hiddenRepTickSurvivesThePackedQueue(logger as Test.Logger) as Boolean {
+        var s = Core.emptyState();
+        Core.applySnapshot(s, coreSnap());
+        var row = coreRow(s, 0, 1);
+        row["hideR"] = true;
+        Test.assert(Core.hidesReps(row));
+        var ev = Core.unpack(Core.pack(Core.tick(s, 0, 1, null, 60.0, null, null, null)));
+        Test.assertEqual(ev["r"], 0.0);
+        Test.assert(Core.isTrue(ev["blankR"]));
+        Test.assert(!Core.hidesReps(row));
+        return true;
+    }
+
+    //! A snapshot from before the tick does not undo it; one that shows it done clears it.
+    (:test)
     function pendingTickSurvivesAStaleSnapshot(logger as Test.Logger) as Boolean {
         var s = Core.emptyState();
         Core.applySnapshot(s, coreSnap());

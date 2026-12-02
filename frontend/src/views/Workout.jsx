@@ -3,7 +3,8 @@ import SwipeCards from '../components/SwipeCards.jsx'
 import SwipeRow from '../components/SwipeRow.jsx'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
-import { workoutControls, hidesSuggestedReps, withEnteredReps } from '../lib/workout-controls.js'
+import { workoutControls, blankRepKeys, hasSuggestedReps, tracksRepEntry, hidesSuggestedReps, withBlankReps, withEnteredReps } from '../lib/workout-controls.js'
+import { liveTarget } from '../lib/live-tiles.js'
 import { numberInputValue } from '../lib/number-input.js'
 import { useUI } from '../store/useUI.js'
 import { autoHoldsFor, forecastHolds, nextAutoHold } from '../lib/auto-holds.js'
@@ -287,7 +288,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
   const setSide = (i, side, field, v) => {
     if (field !== 'w') return mutSet(i, row => {
       const next = markWarmupEdited(setSideField(row, side, field, v), field)
-      return field === 'r' && hidesSuggestedReps(S, row, side) ? withEnteredReps(next, side) : next
+      return field === 'r' && tracksRepEntry(S) && hasSuggestedReps(row, side) ? withEnteredReps(next, side) : next
     })
     update(s => inEntryUnit(s, entryIdx, e => {
       const row = setSideField(e.sets[i], side, field, v)
@@ -357,8 +358,10 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
   const hint = hintAt >= 0 ? (() => {
     const row = entry.sets[hintAt]
     // A per-side row is planned as one load for both sides: its first open side speaks for it.
-    const side = isSideSet(row) ? (!row.sides.L.done ? row.sides.L : row.sides.R) : row
-    return recordHint({ w: side.w, r: side.r }, recBase, formulaOf(S))
+    const key = isSideSet(row) ? (!row.sides.L.done ? 'L' : 'R') : null
+    if (hidesSuggestedReps(S, row, key)) return null
+    const reps = key ? row.sides[key] : row
+    return recordHint({ w: reps.w, r: reps.r }, recBase, formulaOf(S))
   })() : null
   const recordLine = i => <>
     {recs?.[i]?.length > 0 && <RecordMark kinds={recs[i]} assisted={recBase.assisted} />}
@@ -519,6 +522,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
     <div className={'stp ' + cls + (wc.steppers ? '' : ' plain')} role="group" aria-label={inSet(s, i, col.hd)}>
       {wc.steppers && <button aria-label={inSet(s, i, nameIn(col.hd, t('Decrease')))} onClick={() => bump(s, i, col, -1)}><Icon name="minus" /></button>}
       <span className="val"><NumberField decimal={col.dec} nullable={col.opt} value={col.f === 'r' && hidesSuggestedReps(S, s) ? '' : (viewOf(col, valueOf(col, s)) ?? '')} aria-label={inSet(s, i, col.hd)}
+        commitSame={col.f === 'r' && !editing && tracksRepEntry(S) && hasSuggestedReps(s)}
         onChange={v => onField(i, col.f, col.store ? col.store(v) : v)} /></span>
       {wc.steppers && <button aria-label={inSet(s, i, nameIn(col.hd, t('Increase')))} onClick={() => bump(s, i, col, 1)}><Icon name="plus" /></button>}
     </div>
@@ -719,9 +723,10 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
     const noteHere = setNoteOf(entry.sets[spanStart])
     const tagHere = setTagOf(entry.sets[spanStart])
     const tagItem = { icon: 'palette', label: t('Colour tag'), sub: tagHere ? `${tagHere.shape} ${setTagName(tagHere.id)}` : t('Your own code for this set'), onClick: () => tagSheet(spanStart, warm ? t('Warm-up') : t('Set {0}', setNumOf(s, i))) }
+    const blankR = mode === 'reps' ? blankRepKeys(S, s, 'hideSuggestedReps') : []
     menuSheet({
       title: warm ? t('Warm-up') : sideTag ? t('Set {0} ({1})', setNumOf(s, i), sideTag) : t('Set {0}', setNumOf(s, i)),
-      subtitle: setLabel(entry.id, s, entry.target, speedUnit),
+      subtitle: blankR.length ? liveTarget(S, { ...entry.target, id: entry.id }, s, blankR) : setLabel(entry.id, s, entry.target, speedUnit),
       // What you do to a set mid-workout comes first (failure, a drop or a burst on top, a copy);
       // the phase and the set's own rest are rarer and fold under More (v1.4.4). Remove stays last.
       sections: [
@@ -824,6 +829,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
     <div className={'stp ' + cls + (wc.steppers ? '' : ' plain')} role="group" aria-label={inSet(s, i, col.hd, side)}>
       {wc.steppers && <button aria-label={inSet(s, i, nameIn(col.hd, t('Decrease')), side)} onClick={() => sideBump(i, side, col, -1)}><Icon name="minus" /></button>}
       <span className="val"><NumberField decimal={col.dec} value={col.f === 'r' && hidesSuggestedReps(S, s, side) ? '' : (sd[col.f] ?? '')} aria-label={inSet(s, i, col.hd, side)}
+        commitSame={col.f === 'r' && !editing && tracksRepEntry(S) && hasSuggestedReps(s, side)}
         onChange={v => setSide(i, side, col.f, v)} /></span>
       {wc.steppers && <button aria-label={inSet(s, i, nameIn(col.hd, t('Increase')), side)} onClick={() => sideBump(i, side, col, 1)}><Icon name="plus" /></button>}
     </div>
@@ -1593,7 +1599,7 @@ function ActiveWorkout() {
   // Clearing an optional field drops the key rather than storing null, so a set only carries
   // what was actually logged — in the session, in history and in a backup.
   const setField = (idx, i, field, v) => mutEntry(idx, e => {
-    if (field === 'r' && hidesSuggestedReps(useStore.getState().S, e.sets[i])) e.sets[i] = withEnteredReps(e.sets[i])
+    if (field === 'r' && !editing && tracksRepEntry(useStore.getState().S) && hasSuggestedReps(e.sets[i])) e.sets[i] = withEnteredReps(e.sets[i])
     if (v == null) delete e.sets[i][field]; else e.sets[i][field] = v
     // Typing a duration IS the new plan, the same way ticking the row ends it: a plan a displaced
     // hold put aside must not outrank what you just typed, or the field would read 45 and the ▶
@@ -2230,7 +2236,7 @@ function ActiveWorkout() {
     // Spoken cues (Settings → Timer alerts → Voice): the style's line for a record, or a clip.
     cues.record()
   }
-  const toggle = (idx, i, side, { quiet = false, onFocusProgress } = {}) => {
+  const toggle = (idx, i, side, { quiet = false, onFocusProgress, blankR } = {}) => {
     // Ticking a set ends the typing in that row: drop the keyboard before the rest timer, the
     // effort sheet or the next exercise moves in. WebKit keeps the input focused across the
     // button tap, and a focused input with its keyboard gone is what leaves the tab bar
@@ -2241,6 +2247,10 @@ function ActiveWorkout() {
     let exJustDone = false, workoutDone = false, checked = false
     update(s => {
       const e = s.active.entries[idx]
+      const row = e.sets[i]
+      if (m === 'reps' && !editing && tracksRepEntry(s) && (side ? row.sides[side].done : row.done)) {
+        e.sets[i] = withEnteredReps(row, side)
+      } else if (blankR?.includes(side || 'set')) e.sets[i] = withBlankReps(row, [side || 'set'])
       // A per-side tick flips just that side; the row's own `done` (both sides) is then
       // recomputed by toggleSide, so every completion check below still reads a single boolean.
       if (side) e.sets[i] = toggleSide(e.sets[i], side)
@@ -2385,17 +2395,12 @@ function ActiveWorkout() {
     let row = side ? e?.sets?.[i]?.sides?.[side] : e?.sets?.[i]
     if (editing || !row || modeAt(idx) !== 'reps') return toggle(idx, i, side, opts)
     // A completed result stays visible if its tick is undone (including a set logged on a watch).
-    if (row.done) {
-      if (live.wc?.hideSuggestedReps) mutEntry(idx, entry => { entry.sets[i] = withEnteredReps(entry.sets[i], side) })
-      return toggle(idx, i, side, opts)
-    }
+    if (row.done) return toggle(idx, i, side, opts)
     // An untouched blank is the same as clearing NumberField: log 0 through the normal
     // typo check and tick below, never the hidden prescription. No additional validation.
     if (hidesSuggestedReps(live, e.sets[i], side)) {
-      const empty = numberInputValue('')
-      if (side) mutEntry(idx, entry => { entry.sets[i] = withEnteredReps(setSideField(entry.sets[i], side, 'r', empty), side) })
-      else setField(idx, i, 'r', empty)
-      row = { ...row, r: empty }
+      opts = { ...opts, blankR: [side || 'set'] }
+      row = { ...row, r: numberInputValue('') }
     }
     const last = lastEntryFor(st, e.id, e.rid)
     const odd = oddValues(row, bestsFor(st.workouts, e.id), {
@@ -2527,14 +2532,14 @@ function ActiveWorkout() {
     },
   }), [])
   useEffect(() => bindLiveActions({
-    setDone: (idx, i, { at }) => {
+    setDone: (idx, i, { at, blankR }) => {
       const A = useStore.getState().S.active
       if (!A || A.editingWorkoutId || A.entries?.[idx]?.sets?.[i]?.done) return
       const restBefore = useUI.getState().timer
       // Log set on a hold that is running: the hold ends there, with what was held up to the tap.
       const wk = useUI.getState().work
       if (wk?.owner && wk.owner.idx === idx && wk.owner.i === i && useUI.getState().finishWorkEarly) { useUI.getState().finishWorkEarly(at || Date.now()); return }
-      tickRowRef.current(idx, i)
+      tickRowRef.current(idx, i, { blankR })
       if (!at) return
       mutEntry(idx, en => { const set = en.sets[i]; if (set?.done) set.at = at })
       // The rest this tick started began at the tap, which the Lock Screen has been counting

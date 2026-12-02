@@ -2068,6 +2068,8 @@ export const PT_BR_OVERRIDES = {
   'Data & backup': 'Dados e backup',
   'Logging': 'Registro',
   'Buttons on the workout screen': 'Botões na tela de treino',
+  'Workout screen': 'Tela de treino',
+  'Widgets & Live Activities': 'Widgets e Atividades ao Vivo',
   'When a rest ends': 'Quando um descanso termina',
   'Back up': 'Fazer backup',
   'Play even on silent': 'Tocar mesmo no silencioso',

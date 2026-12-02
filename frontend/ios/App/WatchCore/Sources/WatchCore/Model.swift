@@ -132,6 +132,7 @@ struct SideRow: Codable, Equatable {
     var w: Double?
     var r: Double?
     var done: Bool
+    var hideR: Bool? = nil
 }
 
 struct Sides: Codable, Equatable {
@@ -159,6 +160,12 @@ struct SetRow: Codable, Equatable {
     /// The set's id in the running workout (protocol 2, #1162): events name the set by it, so a set
     /// added or taken out elsewhere never moves a tick onto another set's place.
     var sid: String? = nil
+    var hideR: Bool? = nil
+
+    func hidesReps(_ side: String?) -> Bool {
+        if let side = side, let one = sides?[side] { return !one.done && one.hideR == true }
+        return !done && hideR == true
+    }
 
     /// The side up next on a per-side set ("L", then "R"), or nil.
     var sideUp: String? {

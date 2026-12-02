@@ -16,11 +16,13 @@ const str = v => (typeof v === 'string' ? v : v == null ? null : String(v))
 
 /* ---------- reading the phone's JSON (Model.kt) ---------- */
 
-function sideRow (v) { return { w: num(v && v.w), r: num(v && v.r), done: !!(v && v.done === true) } }
+function sideRow (v) { return { w: num(v && v.w), r: num(v && v.r), done: !!(v && v.done === true), ...(v && v.hideR === true ? { hideR: true } : {}) } }
 function setRow (v) {
   const o = v && typeof v === 'object' ? v : {}
   const row = { w: num(o.w), r: num(o.r), sec: num(o.sec), done: o.done === true, warmup: o.warmup === true }
   if (num(o.at) != null) row.at = num(o.at)
+  if (o.hideR === true) row.hideR = true
+  if (typeof o.sid === 'string') row.sid = o.sid
   if (o.sides && typeof o.sides === 'object') row.sides = { L: sideRow(o.sides.L), R: sideRow(o.sides.R) }
   return row
 }
@@ -126,8 +128,14 @@ export function stateOf (raw) {
 }
 
 export const key = (exId, si, side) => (side ? exId + '#' + si + '#' + side : exId + '#' + si)
+const pendingKey = (row, exId, si, side) => row.sid ? `${row.sid}|${side || 'set'}` : key(exId, si, side)
+const savedKey = (pending, row, exId, si, side) => {
+  const k = pendingKey(row, exId, si, side)
+  return pending[k] ? k : key(exId, si, side)
+}
 
 const copyRow = r => ({ ...r, ...(r.sides ? { sides: { L: { ...r.sides.L }, R: { ...r.sides.R } } } : {}) })
+export const hidesReps = row => !!(row && !row.done && row.hideR === true)
 
 /** A snapshot from the phone (parsed), over what the watch has. */
 export function applySnapshot (s0, snap, now = 0) {
@@ -158,14 +166,14 @@ export function applySnapshot (s0, snap, now = 0) {
     ...e,
     sets: e.sets.map((row0, si) => {
       let row = copyRow(row0)
-      const k = key(e.id, si)
+      const k = savedKey(pending, row, e.id, si)
       const p = pending[k]
       if (p) {
         if (row0.done && (row0.at == null ? Infinity : row0.at) >= p.at) delete pending[k]
         else row = { ...row, done: true, w: p.w != null ? p.w : row.w, r: p.r != null ? p.r : row.r, sec: p.sec != null ? p.sec : row.sec, at: p.at }
       }
       for (const side of ['L', 'R']) {
-        const ks = key(e.id, si, side)
+        const ks = savedKey(pending, row, e.id, si, side)
         const ps = pending[ks]
         if (!ps) continue
         if (row.sides && row.sides[side].done && (row0.at == null ? Infinity : row0.at) >= ps.at) delete pending[ks]
@@ -213,16 +221,20 @@ export function tick (s0, { ei, si, side = null, w = null, r = null, sec = null,
   const row = e && e.sets[si]
   if (!row) return [s0, null]
   const oneSide = side && row.sides ? side : null
+  const blank = r == null && e.mode === 'reps' && hidesReps(oneSide ? row.sides[oneSide] : row)
+  if (blank) r = 0
   const newRow = oneSide ? markSide(row, oneSide, w, r, at)
     : { ...row, done: true, w: w != null ? w : row.w, r: r != null ? r : row.r, sec: sec != null ? sec : row.sec, at }
   const s = {
     ...s0,
     workout: withRow(s0, ei, si, newRow),
-    pending: { ...s0.pending, [key(e.id, si, oneSide)]: { w, r, at, sec } },
+    pending: { ...s0.pending, [pendingKey(row, e.id, si, oneSide)]: { w, r, at, sec } },
   }
   const ev = { id, type: 'setDone', wid: workout.id || '', exId: e.id, entryIdx: ei, setIdx: si, at: Math.round(at) }
+  if (row.sid) ev.sid = row.sid
   if (w != null) ev.w = w
   if (r != null) ev.r = r
+  if (blank) ev.blankR = true
   if (sec != null) ev.sec = sec
   if (oneSide) ev.side = oneSide
   if (hr && hr.avg > 0 && hr.max > 0) ev.hr = { avg: Math.round(hr.avg), max: Math.round(hr.max) }

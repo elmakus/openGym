@@ -2,7 +2,7 @@ import { TempoTag, tempoGuideSheet } from '../components/Tempo.jsx'
 import { tempoOf, guideReps } from '../lib/tempo.js'
 import { useEffect, useState } from 'react'
 import { useStore } from '../store/useStore.js'
-import { hidesSuggestedReps, withEnteredReps } from '../lib/workout-controls.js'
+import { hasSuggestedReps, tracksRepEntry, hidesSuggestedReps, withEnteredReps } from '../lib/workout-controls.js'
 import { useUI } from '../store/useUI.js'
 import { exOr } from '../lib/exercises.js'
 import { clampIncline, INCLINE_MAX, INCLINE_STEP, clampLevel, LEVEL_MAX, cardioCol } from '../lib/incline.js'
@@ -194,7 +194,7 @@ export default function FocusView({
     const sideSet = set.sides[side]
     const change = (field, value) => onMutateSet(setIdx, row => {
       const next = setSideField(row, side, field, value)
-      return field === 'r' && hidesSuggestedReps(S, row, side) ? withEnteredReps(next, side) : next
+      return field === 'r' && !readOnly && tracksRepEntry(S) && hasSuggestedReps(row, side) ? withEnteredReps(next, side) : next
     })
     const sideDrops = dropsOf(sideSet).length ? dropsOf(sideSet) : Array.isArray(sideSet.drops) ? sideSet.drops : []
     const sideBursts = clustersOf(sideSet).length ? clustersOf(sideSet) : Array.isArray(sideSet.clusters) ? sideSet.clusters : []
@@ -209,6 +209,7 @@ export default function FocusView({
       <Stepper label={t('Load ({0})', S.unit)} ariaLabel="load" value={sideSet.w || 0} step={loadStep} onStep={stepLoad} disabled={readOnly || sideSet.done}
         onChange={value => change('w', value)} />
       <Stepper label={t('Reps')} ariaLabel="reps" value={hidesSuggestedReps(S, set, side) ? '' : (sideSet.r || 0)} step={1} decimal={false} disabled={readOnly || sideSet.done}
+        commitSame={!readOnly && tracksRepEntry(S) && hasSuggestedReps(set, side)}
         onChange={value => change('r', value)} />
       <div className="focus-extras">
         {sideDrops.map((drop, index) => <div className="focus-extra" key={`drop-${index}`}>
@@ -373,6 +374,7 @@ export default function FocusView({
           </div> : mode === 'distance' ? <Stepper label={t('Metres')} ariaLabel="metres" value={set.m || 0} step={5} decimal={false} disabled={readOnly}
             onChange={value => onField(setIdx, 'm', value)} />
             : <Stepper label={t('Reps')} ariaLabel="reps" value={hidesSuggestedReps(S, set) ? '' : (set.r || 0)} step={1} decimal={false} disabled={readOnly}
+              commitSame={!readOnly && tracksRepEntry(S) && hasSuggestedReps(set)}
             onChange={value => onField(setIdx, 'r', value)} />}</>}
         </>}
         <div className="focus-extras">

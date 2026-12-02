@@ -33,14 +33,15 @@
 // (runLiveAction), so every surface ends up in one applier, once per event id.
 //
 // No animations, ever (Gym visual licence). Phone apps only, apart from the in-app card.
-import { stripBidi } from './bidi.js'
 import { MOBILE, nativePlatform } from './mobile.js'
 import { EXIDX, imgSrc, figureOf } from './exercises.js'
 import { t } from './i18n.js'
 import { exerciseNameText, fmtNum } from './format.js'
-import { setLabel, supersetUnits, fmtSec, fmtMetres } from './history.js'
-import { viewRow, exUnitTag, exUnitOf } from './ex-unit.js'
-import { isWarmupRow } from './workout-model.js'
+import { supersetUnits, fmtSec, fmtMetres } from './history.js'
+import { viewRow, exUnitOf } from './ex-unit.js'
+import { isWarmupRow, setSideField } from './workout-model.js'
+import { blankRepKeys, tracksRepEntry, hasSuggestedReps, withEnteredReps } from './workout-controls.js'
+import { rowBySid } from './watch-sync.js'
 import { nextUnfinishedUnit, restSecFor } from './supersetFlow.js'
 import { speedUnitOf, fmtSpeed } from './speed.js'
 import { fmtDist, distUnitOf } from './distance.js'
@@ -50,8 +51,8 @@ import { circuitClock } from './circuit.js'
 import { ACTIONS, REST_ADD_SEC } from './live-layout.js'
 import { setBandsOf, bandText, bandsOf } from './bands.js'
 import { glanceOf, kindOf, plainLift, detailsFor, workButtons, restButtons, sessionDetails, detailRoom, bodyweightOf, KINDS } from './live-glance.js'
-import { setValues, sessionValues, heartSource, clip, effortText } from './live-tiles.js'
-import { adjustFor, stepped, NO_EFFORT, withNumbers } from './live-adjust.js'
+import { liveTarget, setValues, sessionValues, heartSource, clip, effortText } from './live-tiles.js'
+import { adjustFor, stepped, NO_EFFORT, openSide } from './live-adjust.js'
 import { isPaused } from './workout-pause.js'
 import { liveHeartRate, onLiveHeartRate } from './phone-workout.js'
 import { makeWarmupAt, makeWorkAt, canBeWarmup, modeOf, EFFORT, effortOf } from './history.js'
@@ -127,16 +128,18 @@ export function liveNeeds (S) {
 }
 
 const secText = sec => { const n = Math.max(0, Math.round(num(Number(sec)) || 0)); return n < 60 ? `${n} s` : fmtSec(n) }
-function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs = null, withAdj = false) {
+function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs, withAdj, preference) {
   const e = A.entries[entryIdx]
   const s = e.sets[setIdx]
-  const target = e.target || {}
+  const target = { ...e.target, id: e.id }
+  const hide = modeOf(target) === 'reps' && S.wc?.[preference] && !A.backfill
+  const blankR = hide ? blankRepKeys(S, s, preference) : []
   const work = (e.sets || []).filter(x => !isWarmupRow(x))
   const warmup = !!isWarmupRow(s)
   const n = warmup ? (e.sets || []).filter(isWarmupRow).indexOf(s) + 1 : work.indexOf(s) + 1
   let label = ''
   // An exercise in a weight unit of its own (#657) reads in it, and says which.
-  try { label = stripBidi(setLabel(e.id, viewRow(S, e.id, s), target, speedUnitOf(S))) + exUnitTag(S, e.id) } catch { label = '' }
+  try { label = liveTarget(S, target, viewRow(S, e.id, s), blankR) } catch { label = '' }
   return {
     exId: String(e.id),
     entryIdx,
@@ -146,11 +149,14 @@ function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs = null, wit
     exName: clip(EXIDX[e.id] ? exerciseNameText(EXIDX[e.id]) : String(target.name || e.name || e.id), 60),
     setLine: clip(warmup ? t('Warm-up') + ' ' + n : t('Set {0} of {1}', n, work.length), 40),
     target: clip(label, 60),
+    ...(blankR.length ? { blankR } : {}),
+    ...(hide && s.sid ? { sid: s.sid } : {}),
+    ...(hide && s.sides ? { adjustSide: openSide(s) } : {}),
     restAfter: Math.max(0, Math.min(3600, Math.round(num(restAfter) || 0))),
     // The superset unit's first entry: Next exercise moves on to the next set with another one.
     unit: Number.isInteger(unit) ? unit : entryIdx,
     // One set that cannot be worked out keeps its classic fields, never takes the activity down.
-    ...(needs ? (() => { try { return setExtras(S, A, entryIdx, setIdx, needs, withAdj) } catch { return {} } })() : {}),
+    ...(needs ? (() => { try { return setExtras(S, A, entryIdx, setIdx, needs, withAdj, preference, blankR) } catch { return {} } })() : {}),
   }
 }
 
@@ -162,7 +168,7 @@ function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs = null, wit
  * for the Dynamic Island's pill; `b` its buttons when they are not just Log set; `fr` it starts a
  * new exercise (the rest before it says "Next exercise"); `img` its still; `adj` the − + lists.
  */
-function setExtras (S, A, entryIdx, setIdx, needs, withAdj) {
+function setExtras (S, A, entryIdx, setIdx, needs, withAdj, preference, blankR) {
   const out = {}
   const e = A.entries[entryIdx]
   const s = e.sets[setIdx]
@@ -174,7 +180,8 @@ function setExtras (S, A, entryIdx, setIdx, needs, withAdj) {
   const keys = [...(plain ? ['weight', 'reps'] : []), ...details]
   const btns = workButtons(G, kind, { bw: bodyweightOf(e) })
   if (btns.includes('effort') && !keys.includes('effort')) keys.push('effort')
-  const tv = keys.length ? setValues(S, A, entryIdx, setIdx, keys) : {}
+  const tv = keys.length ? setValues(S, A, entryIdx, setIdx, keys, { blankR }) : {}
+  if (plain && blankR.length) tv.reps = ''
   // A detail is a chip without a caption, so the superset partner says what it is.
   if (tv.partner) tv.partner = clip(t('Superset with {0}', tv.partner))
   if (Object.keys(tv).length) out.tv = tv
@@ -220,14 +227,14 @@ function setExtras (S, A, entryIdx, setIdx, needs, withAdj) {
       out.tv = { ...(out.tv || {}), ...extra }
       out.ck = [...Object.keys(extra), ...(out.ck || [])]
     }
-  } else if (kind === 'band') {
+  } else if (kind === 'band' && !blankR.length) {
     const r = num(Number(row.r))
     const names = bandText(setBandsOf(s), bandsOf(S))
     if (r != null) {
       out.sh = `${fmtNum(Math.round(r))}×`
       out.bg = names ? `${fmtNum(Math.round(r))} × ${names}` : `${fmtNum(Math.round(r))}×`
     }
-  } else if (!plain) {
+  } else if (!plain && !blankR.length) {
     const r = num(Number(row.r))
     if (r != null) out.sh = `${fmtNum(Math.round(r))}×`
   }
@@ -244,7 +251,7 @@ function setExtras (S, A, entryIdx, setIdx, needs, withAdj) {
   }
   const fields = [...new Set(btns.map(k => FIELD_OF[k]).filter(Boolean))]
   if (withAdj && fields.length) {
-    const adj = adjustFor(S, A, entryIdx, setIdx, fields)
+    const adj = adjustFor(S, A, entryIdx, setIdx, fields, undefined, preference)
     if (Object.keys(adj).length) out.adj = adj
   }
   return out
@@ -320,6 +327,7 @@ export function buildLiveActivity (S, timer = null, hold = {}, ctx = {}) {
   const clock = ci || wk
   const auto = !!(ci || (wk && wk.auto) || (timer && !timer.ready && hold && hold.autoNext))
   const pair = accentPair(accentValue(S))
+  const preference = 'hideSuggestedRepsWidgets'
   let needs = null
   try { needs = liveNeeds(S) } catch { needs = null }
   // The first open set of each exercise after the current one, in the order the sets come.
@@ -354,9 +362,9 @@ export function buildLiveActivity (S, timer = null, hold = {}, ctx = {}) {
     },
     state: {
       name: A.name || '',
-      cur: next.length ? setView(S, A, next[0], needs, true) : null,
-      ahead: next.slice(1, 1 + LIVE_AHEAD).map((x, i) => setView(S, A, x, needs, i === 0)),
-      unitStarts: starts.map(x => setView(S, A, x, needs, true)),
+      cur: next.length ? setView(S, A, next[0], needs, true, preference) : null,
+      ahead: next.slice(1, 1 + LIVE_AHEAD).map((x, i) => setView(S, A, x, needs, i === 0, preference)),
+      unitStarts: starts.map(x => setView(S, A, x, needs, true, preference)),
       restEndsAt: rest && !rest.paused ? num(rest.endsAt) : null,
       restLeft: rest && rest.paused ? num(rest.left) : null,
       restTotal: rest ? num(rest.total) : null,
@@ -428,7 +436,7 @@ export function prevExerciseTarget (A, fromEntryIdx) {
  * 'w' or 'r' (on a per-side set the side still open), 'e' the effort on the profile's scale (-1
  * clears it). Absolute values, so an event applied twice does no harm. False when nothing changed.
  */
-export function applyAdjust (s, idx, setIdx, field, value) {
+export function applyAdjust (s, idx, setIdx, field, value, adjustSide) {
   const A = s?.active
   const e = A?.entries?.[idx]
   const row = e?.sets?.[setIdx]
@@ -442,10 +450,10 @@ export function applyAdjust (s, idx, setIdx, field, value) {
     if (v !== NO_EFFORT) next[sc.f] = Math.max(sc.min, Math.min(sc.max, v))
   } else {
     const x = field === 'r' ? Math.max(0, Math.round(v)) : Math.max(0, v)
-    if (row.sides && row.sides.L && row.sides.R) {
-      const side = !row.sides.L.done ? 'L' : 'R'
-      next = withNumbers({ ...row, sides: { ...row.sides, [side]: { ...row.sides[side], [field]: x } } }, {})
-    } else next = { ...row, [field]: x }
+    const side = adjustSide || openSide(row)
+    if (side && (!row.sides?.[side] || row.sides[side].done)) return false
+    next = side ? setSideField(row, side, field, x) : { ...row, [field]: x }
+    if (field === 'r' && tracksRepEntry(s) && hasSuggestedReps(row, side)) next = withEnteredReps(next, side)
   }
   e.sets = e.sets.map((y, i) => (i === setIdx ? next : y))
   return true
@@ -470,6 +478,8 @@ function entryIndexOf (A, ev) {
   return A.entries.findIndex(e => String(e.id) === String(ev.exId))
 }
 
+const targetOf = (A, ev) => ev.sid ? rowBySid(A, ev.sid) : [entryIndexOf(A, ev), ev.setIdx]
+
 /**
  * Applies the events not applied yet, in order, and returns the ids that are done with: applied
  * now, applied before, or about a workout that is not running any more. Without the workout
@@ -486,9 +496,9 @@ export function applyLiveEvents (events, getState) {
     const ours = A && Array.isArray(A.entries) && !A.editingWorkoutId && (!ev.wid || ev.wid === String(A.id))
     if (ev.type === 'setDone' && ours) {
       if (!handlers) break
-      const idx = entryIndexOf(A, ev)
-      const set = idx >= 0 ? A.entries[idx].sets?.[ev.setIdx] : null
-      if (set && !set.done) handlers.setDone(idx, ev.setIdx, { at: num(ev.at) })
+      const [idx, si] = targetOf(A, ev) || []
+      const set = idx >= 0 ? A.entries[idx].sets?.[si] : null
+      if (set && !set.done) handlers.setDone(idx, si, { at: num(ev.at), ...(Array.isArray(ev.blankR) && !A.backfill ? { blankR: ev.blankR } : {}) })
     } else if (ev.type === 'next' && ours) {
       if (!handlers) break
       const to = nextExerciseTarget(A, ev.fromEntryIdx)
@@ -510,11 +520,12 @@ export function applyLiveEvents (events, getState) {
       if (to != null) handlers.next?.(to)
     } else if ((ev.type === 'adjust' || ev.type === 'warm') && ours) {
       const st = getState()
-      const idx = entryIndexOf(A, ev)
+      const [idx, si] = targetOf(A, ev) || []
       // − + through the workout screen's own setter when it is there (the cascade to the sets after),
       // else straight into the stored workout, as the Home Screen widget's numbers go.
-      const own = idx >= 0 && ev.type === 'adjust' && num(ev.value) != null && handlers?.adjust?.(idx, ev.setIdx, ev.field, ev.value)
-      if (idx >= 0 && !own && st?.update) st.update(s => { if (ev.type === 'warm') applyWarmToggle(s, idx, ev.setIdx); else applyAdjust(s, idx, ev.setIdx, ev.field, ev.value) })
+      const side = ev.adjustSide === 'L' || ev.adjustSide === 'R' ? ev.adjustSide : null
+      const own = idx >= 0 && !side && ev.type === 'adjust' && num(ev.value) != null && handlers?.adjust?.(idx, si, ev.field, ev.value)
+      if (idx >= 0 && !own && st?.update) st.update(s => { if (ev.type === 'warm') applyWarmToggle(s, idx, si); else applyAdjust(s, idx, si, ev.field, ev.value, side) })
     } else if (ev.type === 'addSet' && ours) {
       if (!handlers) break
       const idx = entryIndexOf(A, ev)
@@ -640,16 +651,24 @@ const newId = () => `app-${Date.now().toString(36)}-${(seq++).toString(36)}-${Ma
  * The event button `k` of the live widget makes for the set shown now (the in-app card's tap), or
  * null when it means nothing now (− at the bottom of the list, Skip rest without a rest).
  */
-export function liveActionEvent (k, S, { timer = null, now = Date.now() } = {}) {
+export function liveActionEvent (k, S, { timer = null, now = Date.now(), workoutScreen = true } = {}) {
   const A = S && S.active
   if (!A || !Array.isArray(A.entries) || A.editingWorkoutId || !ACTIONS[k]) return null
   const up = upcomingSets(S)
   const cur = up[0] || null
   const base = { id: newId(), wid: String(A.id || ''), at: now }
   const at = cur ? { exId: String(A.entries[cur.entryIdx].id), entryIdx: cur.entryIdx, setIdx: cur.setIdx } : null
+  const preference = workoutScreen ? 'hideSuggestedReps' : 'hideSuggestedRepsWidgets'
+  const row = cur && A.entries[cur.entryIdx].sets[cur.setIdx]
+  if (row?.sid && S.wc?.[preference]) at.sid = row.sid
   const resting = !!(timer && !timer.ready && timer.kind !== 'switch')
   switch (k) {
-    case 'log': return at ? { ...base, type: 'setDone', ...at } : null
+    case 'log': {
+      if (!at) return null
+      const e = A.entries[at.entryIdx]
+      const blankR = modeOf({ ...e.target, id: e.id }) === 'reps' ? blankRepKeys(S, row, preference) : []
+      return { ...base, type: 'setDone', ...at, ...(blankR.length ? { blankR } : {}) }
+    }
     case 'next': return cur ? { ...base, type: 'next', fromEntryIdx: A.cur || 0 } : null
     case 'prev': return { ...base, type: 'prev', fromEntryIdx: A.cur || 0 }
     case 'restSkip': return resting ? { ...base, type: 'restSkip' } : null
@@ -661,8 +680,9 @@ export function liveActionEvent (k, S, { timer = null, now = Date.now() } = {}) 
     default: {
       const f = FIELD_OF[k]
       if (!f || !at) return null
-      const v = stepped(adjustFor(S, A, cur.entryIdx, cur.setIdx, [f], 1), f, /Down$/.test(k) ? -1 : 1)
-      return v == null ? null : { ...base, type: 'adjust', field: f, value: v, ...at }
+      const v = stepped(adjustFor(S, A, cur.entryIdx, cur.setIdx, [f], 1, preference), f, /Down$/.test(k) ? -1 : 1)
+      const side = S.wc?.[preference] && openSide(row)
+      return v == null ? null : { ...base, type: 'adjust', field: f, value: v, ...at, ...(side ? { adjustSide: side } : {}) }
     }
   }
 }

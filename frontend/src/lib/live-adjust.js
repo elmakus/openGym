@@ -8,11 +8,13 @@
 //
 // For effort, -1 stands for "not rated" (the lists are numbers only, for Swift and Java).
 import { fmtNum, cleanNum } from './format.js'
+import { dateLocale } from './i18n-core.js'
 import { modeOf, repStep, EFFORT, effortOf } from './history.js'
 import { weightIncrement, stepWeight } from './progression.js'
 import { ownedWeightsFor, stepOwned } from './dumbbells.js'
 import { shownWeight, exUnitOf } from './ex-unit.js'
-import { isSideSet, syncSideAggregate } from './workout-model.js'
+import { isSideSet, isRestPauseSet, isWarmupRow, setSideField, syncSideAggregate } from './workout-model.js'
+import { hidesSuggestedReps, withBlankReps, withEnteredReps } from './workout-controls.js'
 
 export const LADDER = 12
 // The Lock Screen gets fewer steps either side: its update has to fit in 4 KB.
@@ -36,7 +38,7 @@ export function weightLadder (S, cfg, w, n = LADDER) {
 }
 
 // The set's own numbers: a per-side row by its first open side, as the workout screen shows it.
-const rowOf = s => (isSideSet(s) ? (!s.sides.L.done ? s.sides.L : s.sides.R) : s)
+export const openSide = s => (isSideSet(s) ? (!s.sides.L.done ? 'L' : 'R') : null)
 
 /** The effort scale `− +` walks on this profile, or null with effort off. */
 export function effortLadder (S, cur) {
@@ -54,7 +56,7 @@ export function effortLadder (S, cur) {
  * The lists for set `setIdx` of entry `entryIdx`, only the `fields` asked for ('w', 'r', 'e');
  * `steps` how many either side. A cardio set gets none, a hold no reps or weight.
  */
-export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS) {
+export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS, preference = 'hideSuggestedRepsWidgets') {
   const e = A?.entries?.[entryIdx]
   const s = e?.sets?.[setIdx]
   const out = {}
@@ -63,7 +65,8 @@ export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS) {
   let mode = 'reps'
   try { mode = modeOf(cfg) } catch { mode = 'reps' }
   if (mode === 'cardio') return out
-  const row = rowOf(s)
+  const side = openSide(s)
+  const row = side ? s.sides[side] : s
   const unit = exUnitOf(S, e.id)
   try {
     if (fields.includes('w') && mode === 'reps') {
@@ -71,11 +74,16 @@ export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS) {
       out.w = { v: lad.v, t: lad.v.map(x => `${fmtNum(shownWeight(S, e.id, x))} ${unit}`), i: lad.i }
     }
     if (fields.includes('r') && mode === 'reps') {
-      const step = repStep(cfg)
-      const r = Math.max(0, Math.round(num(Number(row.r)) ?? num(Number(cfg.reps)) ?? 0))
+      const local = !!S.wc?.[preference] && !A.backfill && !A.editingWorkoutId && !isWarmupRow(s) && !isRestPauseSet(row)
+      const step = local && side ? 1 : repStep(cfg)
+      const blank = hidesSuggestedReps(S, s, side, preference)
+      const r = blank ? 0 : Math.max(0, Math.round(num(Number(row.r)) ?? num(Number(cfg.reps)) ?? 0))
       const v = []
       for (let x = r - steps * step; x <= r + steps * step; x += step) if (x >= 0) v.push(x)
-      out.r = { v, t: v.map(x => fmtNum(x)), i: v.indexOf(r) }
+      // Like the Home Screen logger, enabled rep controls can step locally while the page sleeps.
+      // Keep v/t/i for older native clients; the new client needs only the current value after a tap.
+      out.r = { v, t: v.map(x => blank && x === 0 ? '' : fmtNum(x)), i: v.indexOf(r),
+        ...(local ? { step, locale: dateLocale() } : {}) }
     }
     if (fields.includes('e')) {
       const lad = effortLadder(S, s.rir ?? s.rpe ?? null)
@@ -89,17 +97,31 @@ export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS) {
 export function stepped (adj, f, dir) {
   const a = adj && adj[f]
   if (!a || !Array.isArray(a.v) || !a.v.length) return null
+  if (f === 'r' && num(a.step) > 0) return Math.max(0, a.v[a.i] + (dir > 0 ? a.step : -a.step))
   if (f === 'e') return a.v[(a.i + (dir > 0 ? 1 : a.v.length - 1)) % a.v.length]
   const j = a.i + (dir > 0 ? 1 : -1)
-  return j >= 0 && j < a.v.length ? a.v[j] : null
+  return j >= 0 && j < a.v.length ? a.v[j] : f === 'r' && j === -1 && a.t[0] === '' ? 0 : null
 }
 
 // The numbers the widget logged, onto a set row (each side of a per-side one: half the reps each).
-export function withNumbers (row, { w, r, sec }) {
+export function withNumbers (row, { w, r, sec, rSides, blankR }) {
+  if (isSideSet(row) && (blankR || rSides)) {
+    let next = withBlankReps(row, blankR)
+    for (const side of ['L', 'R']) {
+      if (row.sides[side].done) continue
+      if (w != null) next = setSideField(next, side, 'w', w)
+      if (rSides?.includes(side) && r != null && !blankR?.includes(side) && !isRestPauseSet(row.sides[side])) {
+        next = withEnteredReps(setSideField(next, side, 'r', Math.round(r / rSides.length)), side)
+      }
+    }
+    return next
+  }
   if (isSideSet(row)) {
     const side = (x, half) => ({ ...x, ...(w != null ? { w } : {}), ...(r != null ? { r: half } : {}) })
     const L = r != null ? Math.ceil(r / 2) : null, R = r != null ? Math.floor(r / 2) : null
     return syncSideAggregate({ ...row, sides: { L: side(row.sides.L, L), R: side(row.sides.R, R) } })
   }
+  if (rSides) r = null
+  if (blankR?.includes('set')) { row = withBlankReps(row, blankR); r = null }
   return { ...row, ...(w != null ? { w } : {}), ...(r != null ? { r } : {}), ...(sec != null ? { sec } : {}) }
 }

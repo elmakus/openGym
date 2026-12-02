@@ -42,6 +42,7 @@ import { getLang, baseLang, onLangChange, t } from './i18n.js'
 import { loadOf, MUSCLES, MUSCLE_NAME } from './muscles.js'
 import { modeOf, setLabel, lastEntryFor, effectiveRoutineIds, isBw, isPerSide, EFFORT, effortOf } from './history.js'
 import { isWarmupRow, isSideSet, syncSideAggregate } from './workout-model.js'
+import { hasSuggestedReps, hidesSuggestedReps } from './workout-controls.js'
 import { bestSetFor } from './exercise-history.js'
 import { weightIncrement } from './progression.js'
 import { sessionHistory } from './backfill.js'
@@ -310,19 +311,22 @@ function bestFor (S, id, mode) {
 
 const stepOf = (cfg, S) => { try { return num(weightIncrement(cfg, S?.unit === 'lb' ? 'lb' : 'kg')) } catch { return null } }
 
-const sideRow = v => ({ w: num(v?.w), r: num(v?.r), done: v?.done === true })
+const sideRow = (v, hideR) => ({ w: num(v?.w), r: num(v?.r), done: v?.done === true, ...(hideR ? { hideR: true } : {}) })
 
 // One set as the watch shows it. A per-side set (a unilateral exercise) carries its two sides,
 // each ticked on its own; `done` is both.
-function watchSet (s) {
+function watchSet (s, S) {
+  const sides = isSideSet(s)
+  const hidden = side => hidesSuggestedReps(S, s, side, 'hideSuggestedRepsWatches')
   return {
     w: num(s.w), r: num(s.r), sec: num(s.sec), done: !!s.done, warmup: !!isWarmupRow(s),
+    ...(!sides && hidden() ? { hideR: true } : {}),
     // the row's own id (#1162): what the watch names it by in its events
     ...(sidOk(s.sid) ? { sid: s.sid } : {}),
     // when it was ticked (or its numbers changed here since): of two changes of the same set
     // (phone and watch), the later wins
     ...(setStamp(s) ? { at: setStamp(s) } : {}),
-    ...(isSideSet(s) ? { sides: { L: sideRow(s.sides.L), R: sideRow(s.sides.R) } } : {}),
+    ...(sides ? { sides: { L: sideRow(s.sides.L, hidden('L')), R: sideRow(s.sides.R, hidden('R')) } } : {}),
     // Its bands by name (lib/bands.js), shown as text; a watch app that does not know it ignores it.
     ...(setBandsOf(s).length ? { band: bandText(setBandsOf(s)) } : {}),
     ...(num(s.m) > 0 ? { m: num(s.m) } : {}),
@@ -334,7 +338,7 @@ function watchSet (s) {
 // An exercise in a weight unit of its own (#657) goes to the watch in that unit, its weights, last
 // time, best and step converted and `unit` saying which; the watch's numbers come back in it too
 // (the workout screen's mutEntry and patchSetIn store them in the profile's unit).
-function watchEntry (stored, H, S) {
+function watchEntry (stored, H, S, ready = false) {
   const e = S ? viewEntry(S, stored) : stored
   const ex = EXIDX[e.id]
   const target = e.target || {}
@@ -361,7 +365,7 @@ function watchEntry (stored, H, S) {
     ...(mode === 'distance' ? { track: 'distance' } : {}),
     restSec: num(target.restSec),
     last,
-    sets: (e.sets || []).map(watchSet),
+    sets: (e.sets || []).map(s => watchSet(s, mode === 'reps' ? (ready ? { wc: S?.wc } : S) : null)),
     ...(isBw(cfg) ? { bodyweight: true } : {}),
     ...(isPerSide(cfg) ? { perSide: true } : {}),
     // a superset: the exercises next to each other with the same group, done in turns
@@ -392,7 +396,7 @@ export function buildReady (S, today = todayISO()) {
         routineIds: routineIds.map(String),
         name: String(deriveSessionName(routines.map(r => r.name)) || ''),
         // with their muscles, so a workout the watch starts offline fills its Muscles page too
-        entries: entries.filter(e => e && e.id != null).map(e => ({ ...watchEntry(e, H, S), ...musclesFor(e) })),
+        entries: entries.filter(e => e && e.id != null).map(e => ({ ...watchEntry(e, H, S, true), ...musclesFor(e) })),
         ...muscleNames(entries),
         // Apple Health's workout type on the watch: a run is a run (#799)
         ...(healthType ? { healthType } : {}),
@@ -769,7 +773,7 @@ function applyEach (events, getState, now = Date.now()) {
         // A workout already running on the phone is kept; one with the watch's id is this one.
       } else if (ev.type === 'setDone' && saved) {
         if (!appHandlers) break
-        appHandlers.patchSet(whereOf(ev), tickFields(ev), { ifNewer: num(ev.at) })
+        appHandlers.patchSet(whereOf(ev), tickFields(ev), { ifNewer: num(ev.at), ...(ev.blankR === true ? { blankR: true } : {}) })
       } else if (ev.type === 'setDone' && ours) {
         if (!handlers) {
           // The tick is the workout screen's to apply: open it, and the queue drains when it binds.
@@ -779,7 +783,11 @@ function applyEach (events, getState, now = Date.now()) {
         const hit = rowOf(A, ev)
         // `restEnd`: the end of the rest the watch started for this set (0: none), for the phone's
         // to end with it (watchTickRest).
-        if (hit) handlers.setDone(hit[0], hit[1], { w: num(ev.w), r: num(ev.r), at: num(ev.at), hr: sanitizeHr(ev.hr), ...extraOf(ev), ...(ev.restEnd === 0 || num(ev.restEnd) ? { restEnd: num(ev.restEnd) } : {}) })
+        if (hit) {
+          const row = A.entries[hit[0]].sets[hit[1]]
+          const r = ev.blankR === true && (A.backfill || !hasSuggestedReps(row, sideOf(ev.side))) ? null : num(ev.r)
+          handlers.setDone(hit[0], hit[1], { w: num(ev.w), r, at: num(ev.at), hr: sanitizeHr(ev.hr), ...extraOf(ev), ...(ev.restEnd === 0 || num(ev.restEnd) ? { restEnd: num(ev.restEnd) } : {}) })
+        }
         // The workout here has no such row: the exercise was taken out on the phone while the watch
         // logged it, a row was removed, or the watch started a routine the phone has changed (or
         // deleted) since the watch last heard. A set done at the wrist is never thrown away: the
@@ -1162,10 +1170,10 @@ async function runLink (p, { useStore, useUI }, { health = true, clips: withClip
   uiRef = useUI
   // `sentAt`: when the last snapshot went, for the next change to go at once (sendSoon).
   let lastSent = null, lastClips = null, tm = null, sentAt = 0
-  // The ready sessions only change with the plan, the log or the day: built again only then.
+  // Ready sessions are cached until the plan, log, watch reps preference or day changes.
   let readyKey = null, ready = null
   const readyFor = S => {
-    const key = [S.routines, S.week, S.dayPlan, S.workouts, S.exWeights, S.unit, todayISO()]
+    const key = [S.routines, S.week, S.dayPlan, S.workouts, S.exWeights, S.unit, S.wc?.hideSuggestedRepsWatches, todayISO()]
     if (!readyKey || key.some((v, i) => v !== readyKey[i])) {
       readyKey = key
       try { ready = buildReady(S) } catch { ready = null }
@@ -1383,14 +1391,16 @@ export function _resetWatchSync () { restClock = null; uiRef = null; extraLinks.
  * (lib/sync-merge.js: of two copies of a workout the one edited last wins). Only these optional
  * fields are ever added; nothing is removed or renamed.
  */
-export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid = null }, fields, stamp, { ifNewer = null, recount = null } = {}) {
+export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid = null }, fields, stamp, { ifNewer = null, recount = null, blankR = false } = {}) {
   // One side of a per-side set: that side takes the numbers and the tick, the row's own w/r/done
   // follow from both sides (lib/workout-model.js syncSideAggregate).
   const write = (set, given) => {
     // A weight from the watch is in the exercise's own unit (#657), the one it was sent in.
-    const f = given.w != null ? { ...given, w: storedWeight(s, exId, given.w, side && isSideSet(set) ? set.sides[side]?.w : set.w) } : given
     // A warm-up whose numbers the watch changed is set by hand, as on the phone (#525).
     const cur = side && isSideSet(set) ? set.sides[side] || {} : set
+    const f = { ...given }
+    if (blankR && !hasSuggestedReps(set, side)) delete f.r
+    if (f.w != null) f.w = storedWeight(s, exId, f.w, cur.w)
     if (isWarmupRow(set) && ((f.w != null && f.w !== cur.w) || (f.r != null && f.r !== cur.r))) set.edited = true
     if (side && isSideSet(set)) {
       const { w, r, done, rpe, rir, ...rest } = f

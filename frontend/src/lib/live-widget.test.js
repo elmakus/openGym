@@ -21,6 +21,64 @@ const finiteEverywhere = o => JSON.stringify(o, (k, v) => { if (typeof v === 'nu
 
 afterEach(() => { LA._resetLiveActivity(); localStorage.clear() })
 
+it('keeps the blank rep controls in the Lock Screen and Android button limits and adjusts from zero', () => {
+  const A = { id: 'w', cur: 0, entries: [entry('0025', [set({ sid: 'lift' })])] }
+  const profile = S(A, { wc: { hideSuggestedRepsWidgets: true }, liveWidget: { buttons: { adjust: true } } })
+  const live = LA.buildLiveActivity(profile)
+  const cur = live.state.cur
+  expect(cur).toMatchObject({ target: '60 kg', blankR: ['set'], adj: { r: { i: 0, t: expect.arrayContaining(['', '1']) } } })
+  expect(G.glanceView(live.attributes, live.state, 'android').buttons).toEqual(['log', 'rDown', 'rUp'])
+  expect(G.glanceView(live.attributes, live.state, 'lock').steps).toContainEqual({ f: 'r', t: '' })
+  expect(J.stepped(cur.adj, 'r', -1)).toBe(0)
+  expect(cur.adj.r).toMatchObject({ step: 1, locale: expect.any(String) })
+  // A native tap keeps just the current value: no further page snapshot is required.
+  const adj = { r: { ...cur.adj.r, v: [0], t: [''], i: 0 } }
+  for (let n = 1; n <= 20; n++) {
+    expect(J.stepped(adj, 'r', 1)).toBe(n)
+    adj.r.v[0] = n
+  }
+  for (let n = 19; n >= 0; n--) {
+    expect(J.stepped(adj, 'r', -1)).toBe(n)
+    adj.r.v[0] = n
+  }
+  expect(J.stepped(adj, 'r', -1)).toBe(0)
+  expect(bytes(live)).toBeLessThanOrEqual(LA.LIVE_BUDGET)
+  const plus = LA.liveActionEvent('rUp', profile, { workoutScreen: false })
+  expect(plus).toMatchObject({ type: 'adjust', value: 1, sid: 'lift' })
+  expect(LA.applyAdjust(profile, 0, 0, 'r', plus.value)).toBe(true)
+  expect(LA.buildLiveActivity(profile).state.cur).toMatchObject({ tv: { reps: '1' } })
+  expect(LA.buildLiveActivity(profile).state.cur).not.toHaveProperty('blankR')
+  expect(LA.buildLiveActivity(profile).state.cur.adj.r.step).toBe(1)
+  const off = LA.buildLiveActivity({ ...profile, wc: {} }).state.cur
+  expect(off.adj.r).not.toHaveProperty('step')
+  expect(J.stepped({ r: { v: [4], t: ['4'], i: 0 } }, 'r', 1)).toBeNull()
+})
+
+it('steps an independent side by one and an aggregate pair by two', () => {
+  const pref = { wc: { hideSuggestedRepsWidgets: true } }
+  const row = set({ sides: { L: { w: 60, r: 7, done: true }, R: { w: 60, r: 8, done: false } } })
+  const A = { id: 'w', entries: [entry('0025', [row], { target: { mode: 'reps', side: true } })] }
+  const profile = S(A, pref)
+  const adj = J.adjustFor(profile, A, 0, 0, ['r'])
+  expect(adj.r.step).toBe(1)
+  expect(J.stepped(adj, 'r', 1)).toBe(1)
+  expect(LA.applyAdjust(profile, 0, 0, 'r', 1, 'R')).toBe(true)
+  expect(A.entries[0].sets[0].sides.L.r).toBe(7)
+  expect(A.entries[0].sets[0].sides.R.r).toBe(1)
+  A.entries[0].sets[0] = set({ r: 16 })
+  const pair = J.adjustFor(profile, A, 0, 0, ['r'])
+  expect(pair.r.step).toBe(2)
+  expect(J.stepped(pair, 'r', 1)).toBe(2)
+})
+
+it('does not redirect a delayed left-side adjustment to the right side', () => {
+  const A = { id: 'w', cur: 0, entries: [entry('0025', [set({ sides: {
+    L: { w: 60, r: 7, done: true }, R: { w: 60, r: 8, done: false },
+  } })])] }
+  expect(LA.applyAdjust(S(A), 0, 0, 'r', 1, 'L')).toBe(false)
+  expect(A.entries[0].sets[0].sides.R.r).toBe(8)
+})
+
 describe('clip', () => {
   it('makes one short line of anything, never half an emoji', () => {
     expect(T.clip(null)).toBe('')
@@ -114,8 +172,8 @@ describe('the Live Activity with the glance', () => {
     const everything = { look: 'detailed', show: Object.fromEntries(G.SHOW_KEYS.map(k => [k, true])), buttons: Object.fromEntries(G.BUTTON_KEYS.map(k => [k, true])), kinds: { lift: { d: G.KIND_DETAILS.lift, b: G.KIND_BUTTONS.lift } } }
     return S({ id: 'w', name: 'Day', start: 1, cur: 0, entries }, { liveWidget: everything, bands: [{ id: 'b-red', name: 'красная лента '.repeat(2), color: '#eb5757' }] })
   }
-  it('stays inside 4 KB with every tile and button on, and every number finite', () => {
-    const live = LA.buildLiveActivity(big(), { endsAt: 5000, total: 90 }, {}, { live: { bpm: 150 }, now: 1e6 })
+  it.each([false, true])('stays inside 4 KB with every tile and button on, hide reps %s, and every number finite', hide => {
+    const live = LA.buildLiveActivity({ ...big(), wc: { hideSuggestedRepsWidgets: hide } }, { endsAt: 5000, total: 90 }, {}, { live: { bpm: 150 }, now: 1e6 })
     expect(bytes(live)).toBeLessThanOrEqual(3600)
     expect(live.state.cur).toBeTruthy()
     finiteEverywhere(live)
@@ -179,6 +237,15 @@ describe('the buttons, from any surface', () => {
     expect(LA.applyLiveEvents([ev, ev], box.st)).toEqual(['n1', 'n1'])
     expect(box.S.active.entries[0].sets[0].w).toBe(82.5)
     expect(LA.applyLiveEvents([ev], box.st)).toEqual(['n1'])
+  })
+  it('does not add entry metadata when all hide preferences are off', () => {
+    const box = mk()
+    expect(LA.applyAdjust(box.S, 0, 0, 'r', 13)).toBe(true)
+    expect(box.S.active.entries[0].sets[0]).toMatchObject({ r: 13 })
+    expect(box.S.active.entries[0].sets[0]).not.toHaveProperty('repEntered')
+    box.S.wc = { hideSuggestedRepsWatches: true }
+    expect(LA.applyAdjust(box.S, 0, 0, 'r', 13)).toBe(true)
+    expect(box.S.active.entries[0].sets[0]).toMatchObject({ r: 13, repEntered: { set: true } })
   })
   it('leaves a logged set alone and refuses junk numbers', () => {
     const box = mk()

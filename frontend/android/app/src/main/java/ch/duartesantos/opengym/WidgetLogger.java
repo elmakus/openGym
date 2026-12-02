@@ -82,7 +82,14 @@ final class WidgetLogger {
     static int reps(JSONObject set, JSONObject state) {
         JSONObject r = set == null ? null : set.optJSONObject("r");
         if (r == null) return -1;
-        return Math.max(0, state != null && state.has("r") ? state.optInt("r") : r.optInt("v", 0));
+        if (state != null && state.has("r")) return Math.max(0, state.optInt("r"));
+        return blankReps(set, state) ? 0 : Math.max(0, r.optInt("open", r.optInt("v", 0)));
+    }
+
+    private static boolean blankReps(JSONObject set, JSONObject state) {
+        if (state != null && state.has("r")) return false;
+        JSONArray keys = set.optJSONArray("blankR");
+        return keys != null && keys.length() > 0;
     }
 
     static int seconds(JSONObject set, JSONObject state) {
@@ -123,7 +130,7 @@ final class WidgetLogger {
         int r = reps(set, state);
         if (r >= 0) {
             v.reps = true;
-            v.rText = Integer.toString(r);
+            v.rText = blankReps(set, state) ? "" : Integer.toString(r);
             v.rLabel = set.optString("rLabel", "");
         }
         int sec = seconds(set, state);
@@ -155,7 +162,9 @@ final class WidgetLogger {
                 case "r-": case "r+": {
                     int r = reps(set, st);
                     if (r < 0) break;
-                    int step = Math.max(1, set.optJSONObject("r").optInt("step", 1));
+                    JSONObject spec = set.optJSONObject("r");
+                    String sides = spec.optString("sides", "");
+                    int step = sides.isEmpty() ? Math.max(1, spec.optInt("step", 1)) : sides.length();
                     st.put("r", Math.max(0, r + ("r+".equals(op) ? step : -step)));
                     break;
                 }
@@ -175,10 +184,17 @@ final class WidgetLogger {
                     ev.put("exId", set.optString("exId", ""));
                     ev.put("entryIdx", set.optInt("entryIdx"));
                     ev.put("setIdx", set.optInt("setIdx"));
+                    if (set.has("sid")) ev.put("sid", set.optString("sid"));
+                    JSONObject spec = set.optJSONObject("r");
+                    String sides = spec == null ? "" : spec.optString("sides", "");
                     int wi = weightIndex(set, st);
-                    if (wi >= 0) ev.put("w", set.optJSONObject("w").optJSONArray("v").optDouble(wi));
+                    if (wi >= 0 && (sides.isEmpty() || st.has("wi"))) ev.put("w", set.optJSONObject("w").optJSONArray("v").optDouble(wi));
                     int r = reps(set, st);
-                    if (r >= 0) ev.put("r", r);
+                    if (r >= 0) {
+                        if (!sides.isEmpty()) ev.put("rSides", sides);
+                        if (sides.isEmpty() || st.has("r")) ev.put("r", r);
+                        if (blankReps(set, st)) ev.put("blankR", set.optJSONArray("blankR"));
+                    }
                     int sec = seconds(set, st);
                     if (sec >= 0) ev.put("sec", sec);
                     ev.put("at", now);

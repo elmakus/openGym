@@ -11,7 +11,7 @@
 // Instinct's 6-set outbox, drawing. The rest itself is in (protocol 2, docs/WATCH_SYNC.md "One
 // rest"): Core.tickRest, restEvent and followRest, Rest.add / skip and the rest running out.
 
-export const EV_KEYS = ['id', 'type', 'at', 'wid', 'exId', 'entryIdx', 'setIdx', 'w', 'r', 'sec', 'side', 'hr', 'rir', 'rpe', 'routineIds', 'sid', 'restEnd', 'endsAt', 'off']
+export const EV_KEYS = ['id', 'type', 'at', 'wid', 'exId', 'entryIdx', 'setIdx', 'w', 'r', 'sec', 'side', 'hr', 'rir', 'rpe', 'routineIds', 'sid', 'restEnd', 'endsAt', 'off', 'blankR']
 export const BATCH = 4            // Link.flush: events per message
 export const MAX = 60             // Link.MAX
 export const HARD = 90            // Link.HARD
@@ -349,6 +349,8 @@ export class GarminWatch {
     if (!wk || !e) return null
     const row = dictOf(arrOf(e.sets)[si])
     if (!row) return null
+    const blank = r == null && !row.done && row.hideR === true
+    if (blank) r = 0
     const o = this.off()
     const pat = at - o
     row.done = true
@@ -361,6 +363,7 @@ export class GarminWatch {
     if (o !== 0) ev.off = o
     if (w != null) ev.w = w
     if (r != null) ev.r = r
+    if (blank) ev.blankR = true
     if (hr != null) ev.hr = { avg: hr[0], max: hr[1] }
     if (eff != null) ev[eff[0]] = eff[1]
     if (rest != null) {

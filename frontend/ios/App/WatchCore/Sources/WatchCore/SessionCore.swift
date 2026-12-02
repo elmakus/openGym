@@ -230,21 +230,23 @@ enum SessionCore {
         let e = workout.entries[ei]
         let sid = e.sets[si].sid
         let oneSide = side.flatMap { e.sets[si].sides != nil ? $0 : nil }
+        let blank = r == nil && !e.isTimed && !e.isCardio && e.sets[si].hidesReps(oneSide)
+        let reps = blank ? 0 : r
         // The row keeps the phone's clock, as a snapshot's rows do.
         let rowAt = at - off
         if let side = oneSide {
-            workout.entries[ei].sets[si] = markSide(e.sets[si], side, w: w, r: r, at: rowAt)
+            workout.entries[ei].sets[si] = markSide(e.sets[si], side, w: w, r: reps, at: rowAt)
         } else {
             workout.entries[ei].sets[si].done = true
             if let w = w { workout.entries[ei].sets[si].w = w }
-            if let r = r { workout.entries[ei].sets[si].r = r }
+            if let r = reps { workout.entries[ei].sets[si].r = r }
             if let sec = sec { workout.entries[ei].sets[si].sec = sec }
             workout.entries[ei].sets[si].at = rowAt
         }
         s.workout = workout
         // One pending tick per set: an older key of the same set (a 1.4.4 build's) gives way.
         if let old = pendingKey(s, sid: sid, entry: ei, exId: e.id, set: si, side: oneSide) { s.pending[old] = nil }
-        s.pending[rowKey(sid: sid, entry: ei, exId: e.id, set: si, side: oneSide)] = PendingTick(w: w, r: r, at: at, sec: sec, id: id, off: off)
+        s.pending[rowKey(sid: sid, entry: ei, exId: e.id, set: si, side: oneSide)] = PendingTick(w: w, r: reps, at: at, sec: sec, id: id, off: off)
         var event: Event = [
             "id": id, "type": "setDone", "wid": workout.id ?? "", "exId": e.id,
             "entryIdx": ei, "setIdx": si, "at": at, "off": off,
@@ -252,7 +254,8 @@ enum SessionCore {
         if let sid = sid, !sid.isEmpty { event["sid"] = sid }
         if let restEnd = restEnd { event["restEnd"] = restEnd }
         if let w = w { event["w"] = w }
-        if let r = r { event["r"] = r }
+        if let r = reps { event["r"] = r }
+        if blank { event["blankR"] = true }
         if let sec = sec { event["sec"] = sec }
         if let side = oneSide { event["side"] = side }
         if let hr = hr { event["hr"] = hr }
