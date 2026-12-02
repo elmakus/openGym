@@ -163,7 +163,7 @@ export function AnimationQualitySheet({ close }) {
     <h3 onClick={tapTitle}>{t('Animation quality')}</h3>
     <Section footer={packs.available
       ? t('Sharper animations download once per figure. Until they’re here you see the built-in ones, so nothing ever goes blank.')
-      : channel === 'sideload'
+      : (channel === 'sideload' || channel === 'personal')
         ? t('Sharper animations come only through the app stores. This APK keeps the ones built into it.')
         : t('Sharper animations aren’t available on this device yet. The built-in ones work everywhere.')}>
       {packs.available && <Row title={choiceLabel('auto', packs, figure)} subtitle={t('A good size for this screen.')} accessory={choice === 'auto' ? 'check' : 'none'} onClick={() => pick('auto')} />}

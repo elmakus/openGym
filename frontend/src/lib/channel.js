@@ -1,5 +1,6 @@
 // Where this copy of the app came from, which decides who installs its updates:
 //   'sideload' the APK from GitHub or opengym.ch: it checks GitHub and installs updates itself
+//   'personal' the private-use fork APK, updated manually with the owner's signing key
 //   'play'     Google Play, which updates it (and does not allow an app to update itself)
 //   'fdroid'   F-Droid, which builds it from source and updates it. Nothing from Google Play
 //              services in it: no Wear OS link, and the check-in scanner is the browser's
@@ -13,7 +14,7 @@
 import { MOBILE } from './mobile.js'
 import { setOfflineBuild } from './build-caps.js'
 
-const NATIVE = new Set(['play', 'fdroid', 'offline'])
+const NATIVE = new Set(['play', 'fdroid', 'offline', 'personal'])
 
 // The Android answer also says whether this build may ask for background location: a Play build
 // made with -PplayWithoutBackgroundLocation (app/build.gradle, Google Play's plan B) can't, so it

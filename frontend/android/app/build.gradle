@@ -58,7 +58,12 @@ android {
         sideload {
             dimension = "channel"
             isDefault = true
-            buildConfigField "String", "CHANNEL", '"sideload"'
+            // The personal fork is a distinct release app, signed with its own permanent key.
+            if (project.hasProperty('personalFork')) {
+                applicationIdSuffix ".personal"
+                versionCode project.property('personalVersionCode').toString().toInteger()
+            }
+            buildConfigField "String", "CHANNEL", project.hasProperty('personalFork') ? '"personal"' : '"sideload"'
             buildConfigField "boolean", "BACKGROUND_LOCATION", "true"
         }
         play {
@@ -87,6 +92,9 @@ android {
     // WatchBridgePlugin answers "no Garmin" too (docs/GARMIN.md, "Licence and builds").
     sourceSets {
         sideload.java.srcDirs += ['src/gms/java', 'src/ciq/java']
+        if (project.hasProperty('personalFork')) {
+            sideload.res.srcDir 'src/personal/res'
+        }
         play.java.srcDirs += ['src/gms/java', 'src/ciq/java']
         // openGym Offline answers "no watch, no Garmin, no packs, no updater" like F-Droid.
         offline.java.srcDirs += ['src/fdroid/java']
