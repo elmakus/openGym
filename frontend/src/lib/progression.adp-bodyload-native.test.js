@@ -299,3 +299,16 @@ describe('ADP through the native session builder and finish', () => {
     expect(plain.sets.every(r => !r.adpZero)).toBe(true)
   })
 })
+
+it('drops unfinished zero intent on leaving ADP but preserves completed zero facts', () => {
+  const e = entry(assisted, [row(0, 6, { adpZero: true }), open(0, { adpZero: true })])
+  const s = active(e, 80)
+  apply(s)
+  expect(e.sets[1].adpWeight).toMatchObject({ before: 0, after: 7.5, beforeZero: true })
+  e.planned.policy = 'double'
+  apply(s)
+  expect(e.sets[0]).toMatchObject({ done: true, w: 0, adpZero: true })
+  expect(e.sets[1].w).toBe(0)
+  expect(e.sets[1]).not.toHaveProperty('adpZero')
+  expect(e.sets[1]).not.toHaveProperty('adpWeight')
+})

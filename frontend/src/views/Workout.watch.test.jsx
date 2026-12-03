@@ -11,6 +11,7 @@ import { DEF, useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { applyEvents, _resetWatchSync } from '../lib/watch-sync.js'
 import { applyLiveEvents, liveActionEvent } from '../lib/live-activity.js'
+import { applyWidgetEvents } from '../lib/widget-logger.js'
 
 vi.mock('../lib/sound.js', () => ({ prepareAudio: vi.fn(), beep: vi.fn(), chime: vi.fn(), vibrate: vi.fn(), alertBuzz: vi.fn(), unlock: vi.fn() }))
 vi.mock('../lib/api.js', () => ({ api: vi.fn(() => Promise.resolve({})), beacon: vi.fn(), appBase: () => '/' }))
@@ -222,5 +223,73 @@ describe('ADP load evidence in the mounted set list', () => {
     act(() => useStore.getState().update(s => { s.active.entries[0].planned.policy = 'double' }))
     type('0')
     expect(row()).not.toHaveProperty('adpZero')
+  })
+})
+
+
+describe('ADP intended zero through the real store', () => {
+  const rows = () => useStore.getState().S.active.entries[0].sets
+  const setup = () => act(() => useStore.getState().update(s => {
+    s.active.adpBw = 80
+    s.active.entries[0] = {
+      id: '0841',
+      target: { sets: 3, reps: 12, repsMin: 8, weight: 5, inc: 2.5 },
+      planned: { policy: 'adp', reps: 12, repsMin: 8, adpGoal: null },
+      sets: [{ w: 5, r: 6, done: true, at: 1000 }, { w: 5, r: 12, done: false }, { w: 5, r: 12, done: false }],
+    }
+  }))
+  const tick = (kind, extra) => {
+    const event = { id: 'adp-' + kind, type: 'setDone', wid: 'w-watch', exId: '0841', entryIdx: 0, setIdx: 1, r: 12, at: Date.now(), ...extra }
+    act(() => (kind === 'watch' ? applyEvents : applyWidgetEvents)([event], useStore.getState))
+  }
+  it.each(['watch', 'widget'])('does not turn an omitted native weight into factual zero (%s)', kind => {
+    setup()
+    expect(rows()[1]).toMatchObject({ w: 0, adpZero: true, done: false })
+    tick(kind, {})
+    expect(rows()[1].done).toBe(true)
+    expect(rows()[1]).not.toHaveProperty('adpZero')
+    expect(rows()[0].adpAnchor).toBe(true)
+  })
+  it.each(['watch', 'widget'])('accepts a numeric zero matching the deliberate recommendation (%s)', kind => {
+    setup()
+    expect(rows()[1]).toMatchObject({ w: 0, adpZero: true, done: false })
+    tick(kind, { w: 0 })
+    expect(rows()[1]).toMatchObject({ w: 0, r: 12, done: true, adpZero: true })
+  })
+  it.each(['watch', 'widget'])('a missing-weight tick cannot replace an undone anchor (%s)', kind => {
+    setup()
+    tick(kind, {})
+    act(() => useStore.getState().update(s => { s.active.entries[0].sets[0].done = false }))
+    expect(rows().some(row => row.adpAnchor)).toBe(false)
+    expect(rows()[2].w).toBe(5)
+  })
+  it.each(['watch', 'widget'])('a verified zero can replace an undone anchor (%s)', kind => {
+    setup()
+    tick(kind, { w: 0 })
+    act(() => useStore.getState().update(s => { s.active.entries[0].sets[0].done = false }))
+    expect(rows()[1]).toMatchObject({ done: true, w: 0, adpZero: true, adpAnchor: true })
+  })
+  it('a widget tick preserves the completed limb and does not confirm a missing load on the other', () => {
+    setup()
+    act(() => useStore.getState().update(s => {
+      s.active.entries[0].sets[1] = { w: 0, r: 12, done: false, sides: {
+        L: { w: 0, r: 6, done: true, adpZero: true, adpEffort: true },
+        R: { w: 0, r: 6, done: false, adpZero: true },
+      } }
+    }))
+    tick('widget', {})
+    expect(rows()[1].sides.L).toMatchObject({ w: 0, r: 6, done: true, adpZero: true, adpEffort: true })
+    expect(rows()[1].sides.R).toMatchObject({ done: true })
+    expect(rows()[1].sides.R).not.toHaveProperty('adpZero')
+    expect(rows()[1]).not.toHaveProperty('adpZero')
+  })
+  it('a native replacement of a phone tick must not inherit its logging-time effort', () => {
+    setup()
+    act(() => useStore.getState().update(s => {
+      Object.assign(s.active.entries[0].sets[0], { adpEffort: true, failure: true, at: 1000 })
+    }))
+    act(() => applyEvents([{ id: 'replace', type: 'setDone', wid: 'w-watch', exId: '0841', entryIdx: 0, setIdx: 0, w: 5, r: 8, at: 2000 }], useStore.getState))
+    expect(rows()[0]).toMatchObject({ done: true, w: 5, r: 8 })
+    expect(rows()[0]).not.toHaveProperty('adpEffort')
   })
 })

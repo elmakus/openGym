@@ -134,7 +134,7 @@ describe('applying the widget\'s taps', () => {
 describe('ADP zero evidence in widget replay', () => {
   it.each([false, true])('requires an explicit numeric zero on either tick path (open=%s)', open => {
     const st = store(S({ id: 'w1', entries: [entry('0017', [set(), set(), set({ w: 20, adpZero: true }), set()], { planned: { policy: 'adp' } })] }))
-    const unbind = open ? W.bindWidgetActions({ setDone: (i, j) => st.update(s => { s.active.entries[i].sets[j].done = true }) }) : null
+    const unbind = open ? W.bindWidgetActions({ setDone: (i, j, { beforeTick }) => st.update(s => { beforeTick?.(s); s.active.entries[i].sets[j].done = true }) }) : null
     try {
       const tick = (j, extra = {}) => W.applyWidgetEvents([{ id: 'z'+j, type: 'setDone', wid: 'w1', exId: '0017', entryIdx: 0, setIdx: j, w: 0, r: 8, ...extra }], () => st)
       tick(0)
@@ -161,4 +161,12 @@ it('keeps a completed ADP limb factual when the widget logs the other limb', () 
   expect(out.sides.R).toMatchObject({ w: 0, r: 8, done: true, adpZero: true })
   expect(out).toMatchObject({ w: 20, r: 16, done: true })
   expect(out).not.toHaveProperty('adpZero')
+})
+
+
+it('does not turn a missing widget weight into completed zero evidence', () => {
+  const s = S({ id: 'w1', entries: [entry('0841', [set({ w: 0, adpZero: true })], { planned: { policy: 'adp' } })] })
+  W.applyWidgetSet(s, { id: 'missing', wid: 'w1', exId: '0841', entryIdx: 0, setIdx: 0, r: 8 })
+  expect(s.active.entries[0].sets[0].done).toBe(true)
+  expect(s.active.entries[0].sets[0]).not.toHaveProperty('adpZero')
 })

@@ -1511,7 +1511,13 @@ export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid =
         stampAdpZero(one, cur.w, adp, explicitZero)
       }
       if (r != null) one.r = r
-      if (done) one.done = true
+      if (done) {
+        if (adp) {
+          if (!one.done && w == null) delete one.adpZero
+          delete one.adpEffort
+        }
+        one.done = true
+      }
       // a side's effort is that side's (the row's follows from both, as on the phone)
       if (rpe != null) one.rpe = rpe
       if (rir != null) one.rir = rir
@@ -1521,6 +1527,10 @@ export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid =
       Object.assign(set, agg, rest)
     } else {
       const prev = set.w
+      if (adp && f.done === true) {
+        if (!set.done && f.w == null) delete set.adpZero
+        delete set.adpEffort
+      }
       Object.assign(set, f)
       if (f.w != null) stampAdpZero(set, prev, adp, explicitZero)
     }

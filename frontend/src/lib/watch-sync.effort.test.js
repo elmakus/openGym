@@ -121,3 +121,38 @@ describe('ADP zero evidence in native watch messages', () => {
     expect(row(s)).toEqual({ w: 0, r: 8, done: true })
   })
 })
+
+
+describe('ADP direct watch tick evidence', () => {
+  const where = { wid: 'w', exId: '0841', entryIdx: 0, setIdx: 0 }
+  const state = row => ({ workouts: [{ id: 'w', entries: [{ id: '0841', planned: { policy: 'adp', adpGoal: null }, sets: [row] }] }] })
+  const read = s => s.workouts[0].entries[0].sets[0]
+  it('does not promote an unfinished zero intent on a tick with no numeric load', () => {
+    const s = state({ w: 0, r: 12, done: false, adpZero: true })
+    patchSetIn(s, where, { done: true, r: 12 })
+    expect(read(s).done).toBe(true)
+    expect(read(s)).not.toHaveProperty('adpZero')
+    expect(read(s)).not.toHaveProperty('adpAnchor')
+  })
+  it('does not invalidate a completed fact on a heart-rate-only update', () => {
+    const s = state({ w: 0, r: 12, done: true, adpZero: true, adpEffort: true, at: 1000 })
+    patchSetIn(s, where, { hr: { avg: 110 } })
+    expect(read(s)).toMatchObject({ w: 0, adpZero: true, adpEffort: true })
+  })
+  it('clears logging-time effort when a newer authoritative watch tick replaces a phone tick', () => {
+    const s = state({ w: 0, r: 12, done: true, adpZero: true, adpEffort: true, at: 1000 })
+    patchSetIn(s, where, { done: true, w: 0, r: 10, at: 2000 }, null, { ifNewer: 2000 })
+    expect(read(s)).toMatchObject({ w: 0, r: 10, adpZero: true })
+    expect(read(s)).not.toHaveProperty('adpEffort')
+  })
+  it('clears only the incomplete side on a missing-weight tick', () => {
+    const s = state({ w: 0, r: 16, done: false, sides: {
+      L: { w: 0, r: 8, done: true, adpZero: true, adpEffort: true },
+      R: { w: 0, r: 8, done: false, adpZero: true }
+    } })
+    patchSetIn(s, { ...where, side: 'R' }, { done: true, r: 8 })
+    expect(read(s).sides.L).toMatchObject({ done: true, adpZero: true, adpEffort: true })
+    expect(read(s).sides.R).not.toHaveProperty('adpZero')
+    expect(read(s)).not.toHaveProperty('adpZero')
+  })
+})

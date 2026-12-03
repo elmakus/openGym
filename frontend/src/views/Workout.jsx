@@ -2325,7 +2325,7 @@ function ActiveWorkout() {
     // Spoken cues (Settings → Timer alerts → Voice): the style's line for a record, or a clip.
     cues.record()
   }
-  const toggle = (idx, i, side, { quiet = false, onFocusProgress, logEffort } = {}) => {
+  const toggle = (idx, i, side, { quiet = false, onFocusProgress, logEffort, beforeTick, loggedAt } = {}) => {
     // Ticking a set ends the typing in that row: drop the keyboard before the rest timer, the
     // effort sheet or the next exercise moves in. WebKit keeps the input focused across the
     // button tap, and a focused input with its keyboard gone is what leaves the tab bar
@@ -2335,6 +2335,8 @@ function ActiveWorkout() {
     const cardioEntry = m === 'cardio'
     let exJustDone = false, workoutDone = false, checked = false
     update(s => {
+      // Native facts and their tick must reach ADP in the same update.
+      beforeTick?.(s, side)
       const e = s.active.entries[idx]
       // A per-side tick flips just that side; the row's own `done` (both sides) is then
       // recomputed by toggleSide, so every completion check below still reads a single boolean.
@@ -2349,7 +2351,7 @@ function ActiveWorkout() {
       }
       checked = e.sets[i].done
       // When the work happened, for the session's end (lib/finish-workout.js sessionEnd).
-      if (!editing && (side ? e.sets[i].sides[side].done : checked)) e.sets[i].at = Date.now()
+      if (!editing && (side ? e.sets[i].sides[side].done : checked)) e.sets[i].at = loggedAt || Date.now()
       // A finished row has no use for a plan set aside by a hold that did not finish.
       if (checked && e.sets[i].planSec != null) delete e.sets[i].planSec
       if (e.sets[i].done && !editing) {
@@ -2538,9 +2540,15 @@ function ActiveWorkout() {
         watchRest()
         return
       }
-      mutEntry(idx, en => {
+      const adp = useStore.getState().S.active?.entries?.[idx]?.planned?.policy === 'adp'
+      const writeNumbers = en => {
         const set = en.sets[i]
         if (!set) return
+        if (adp) {
+          const fact = oneSide ? set.sides[oneSide] : set
+          if (!fact.done && w == null) delete fact.adpZero
+          delete fact.adpEffort
+        }
         if (oneSide) {
           if (w != null) {
             const prev = set.sides[oneSide].w
@@ -2553,6 +2561,7 @@ function ActiveWorkout() {
             if (en.planned?.policy === 'adp') en.sets[i] = markAdpRepEdited(en.sets[i], oneSide)
           }
           if (eff) en.sets[i] = setSideField(en.sets[i], oneSide, eff[0], eff[1])
+          if (adp) en.sets[i] = syncSideAggregate(en.sets[i])
           return
         }
         if (w != null) {
@@ -2563,10 +2572,14 @@ function ActiveWorkout() {
         if (r != null) { set.r = r; if (en.planned?.policy === 'adp') set.adpReps = { manual: true } }
         if (sec != null) set.sec = sec   // a hold: the seconds it lasted on the watch
         if (eff) { delete set.rpe; delete set.rir; set[eff[0]] = eff[1] }
-      })
+      }
+      if (wasDone || !adp) mutEntry(idx, writeNumbers)
       if (!wasDone) {
         const before = useUI.getState().timer
-        toggleRef.current(idx, i, oneSide || undefined, { logEffort: null })
+        toggleRef.current(idx, i, oneSide || undefined, {
+          logEffort: null,
+          ...(adp ? { beforeTick: s => inEntryUnit(s, idx, writeNumbers), loggedAt: at } : {}),
+        })
         // The rest is the watch's: it ends when the one the watch started for this set ends (or
         // there is none when the watch started none), counted from the tick at the wrist for a
         // watch that does not say (restLagSec), so a set done long ago starts no rest here now.
@@ -2624,10 +2637,10 @@ function ActiveWorkout() {
   // Log set on the Home Screen widget: the same tick, once the widget's numbers are in the row
   // (lib/widget-logger.js puts them there first).
   useEffect(() => bindWidgetActions({
-    setDone: (idx, i, { at }) => {
+    setDone: (idx, i, { at, beforeTick }) => {
       const A = useStore.getState().S.active
       if (!A || A.editingWorkoutId || A.entries?.[idx]?.sets?.[i]?.done) return
-      tickRowRef.current(idx, i, { quiet: true, logEffort: null })
+      tickRowRef.current(idx, i, { quiet: true, logEffort: null, beforeTick, loggedAt: beforeTick ? at : undefined })
       if (at) mutEntry(idx, en => { const set = en.sets[i]; if (set?.done) set.at = at })
     },
   }), [])

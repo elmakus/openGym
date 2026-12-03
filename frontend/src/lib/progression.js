@@ -545,14 +545,17 @@ function adpOpenReps(row, hint) {
 // Clear only ADP-owned live provenance when an entry leaves the policy.
 function adpLeaveWeight(row) {
   if (!row) return row
+  const openEvidence = !row.done && (row.adpZero === true || typeof row.adpEffort === 'boolean')
   if (isSideSet(row)) {
     const L = adpLeaveWeight(row.sides.L), R = adpLeaveWeight(row.sides.R)
-    if (L === row.sides.L && R === row.sides.R && !row.adpWeight && !row.adpReps && !row.adpAnchor) return row
+    if (L === row.sides.L && R === row.sides.R && !row.adpWeight && !row.adpReps && !row.adpAnchor && !openEvidence) return row
     const { adpWeight, adpReps, adpAnchor, ...kept } = row
+    if (openEvidence) { delete kept.adpZero; delete kept.adpEffort }
     return syncSideAggregate({ ...kept, sides: { L, R } })
   }
-  if (!row.adpWeight && !row.adpReps && !row.adpAnchor) return row
+  if (!row.adpWeight && !row.adpReps && !row.adpAnchor && !openEvidence) return row
   const { adpWeight, adpReps, adpAnchor, ...kept } = adpOpenReps(adpOpenWeight(null, null, row, null), null)
+  if (!kept.done) { delete kept.adpZero; delete kept.adpEffort }
   return kept
 }
 

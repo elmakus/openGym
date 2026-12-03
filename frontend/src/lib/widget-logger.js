@@ -155,6 +155,12 @@ export function applyWidgetSet (s, ev) {
 function widgetNumbers(entry, row, nums, entered) {
   const adp = entry.planned?.policy === 'adp'
   let next = withNumbers(row, nums, { adp, entered })
+  if (adp && nums.w == null) {
+    if (isSideSet(next)) {
+      for (const side of ['L', 'R']) if (!next.sides[side].done) delete next.sides[side].adpZero
+      next = syncSideAggregate(next)
+    } else delete next.adpZero
+  }
   if (nums.r != null && adp && !isWarmupRow(row)) {
     if (!isSideSet(row)) return markAdpRepEdited(next)
     for (const side of ['L', 'R']) if (!row.sides[side].done) next = markAdpRepEdited(next, side)
@@ -176,13 +182,27 @@ export function applyWidgetEvents (events, getState) {
       const set = idx >= 0 ? A.entries[idx].sets?.[ev.setIdx] : null
       if (set && !set.done) {
         if (handlers) {
-          // The numbers first, then the screen's own tick (rest timer, the end-of-workout sheet).
-          st.update(s => {
-            const a = s.active
-            const nums = { w: num(ev.w), r: num(ev.r), sec: num(ev.sec) }
-            s.active = { ...a, entries: a.entries.map((x, k) => (k === idx ? { ...x, sets: x.sets.map((y, i) => (i === ev.setIdx ? widgetNumbers(x, y, nums, ev.w === 0 && ev.zeroEntered === true) : y)) } : x)) }
-          })
-          handlers.setDone(idx, ev.setIdx, { at: num(ev.at) })
+          const nums = { w: num(ev.w), r: num(ev.r), sec: num(ev.sec) }
+          const entered = ev.w === 0 && ev.zeroEntered === true
+          if (A.entries[idx].planned?.policy === 'adp') {
+            const logged = widgetNumbers(A.entries[idx], set, nums, entered)
+            // Apply each limb's captured facts in the same update as its tick.
+            const beforeTick = (s, side) => {
+              const e = s.active.entries[idx]
+              const row = e.sets[ev.setIdx]
+              e.sets[ev.setIdx] = side && isSideSet(row)
+                ? syncSideAggregate({ ...row, sides: { ...row.sides, [side]: logged.sides[side] } })
+                : logged
+            }
+            handlers.setDone(idx, ev.setIdx, { at: num(ev.at), beforeTick })
+          } else {
+            // The numbers first, then the screen's own tick (rest timer, the end-of-workout sheet).
+            st.update(s => {
+              const a = s.active
+              s.active = { ...a, entries: a.entries.map((x, k) => (k === idx ? { ...x, sets: x.sets.map((y, i) => (i === ev.setIdx ? widgetNumbers(x, y, nums, entered) : y)) } : x)) }
+            })
+            handlers.setDone(idx, ev.setIdx, { at: num(ev.at) })
+          }
         } else {
           st.update(s => { applyWidgetSet(s, ev) })
         }
