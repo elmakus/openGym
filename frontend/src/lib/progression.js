@@ -395,14 +395,14 @@ export function usesCompatibleHistory(S, cfg, policy) {
  * Nothing is written back to S or to a finished workout.
  */
 export function compatibleHistoryView(S, cfg, planned) {
-  if (typeof planned?.first !== 'boolean' || !usesCompatibleHistory(S, cfg, planned.policy)) return S
+  if (!usesCompatibleHistory(S, cfg, planned?.policy)) return S
   const bounds = compatibleBounds(planned, cfg)
   const goal = S.targetRirEnabled === true ? targetRirOf(planned) : null
   const source = gymSplitView(S, cfg.id)
   const workouts = (source.workouts || []).map(w => {
     const entries = w.entries || []
     const match = entries.find(e => {
-      if (!bounds || e?.id !== cfg.id || e.planned?.policy !== planned.policy
+      if (typeof planned.first !== 'boolean' || !bounds || e?.id !== cfg.id || e.planned?.policy !== planned.policy
         || e.planned?.first !== planned.first || entryExcluded(w, e)
         || !e.sets?.some(s => s.done && !isWarmupRow(s))) return false
       const target = { ...e.target, id: e.id }
@@ -422,7 +422,11 @@ export function compatibleHistoryView(S, cfg, planned) {
 
 // Last time on a planned entry uses the same history as its prescription.
 export function lastEntryForPlan(S, entry, rid = entry.rid) {
-  const view = entry.noProg || entry.plan?.kind === 'programme' ? S : compatibleHistoryView(S, { ...entry.target, id: entry.id }, entry.planned)
+  const cfg = { ...entry.target, id: entry.id }
+  const routine = S.routines?.find(r => r.id === entry.rid)
+  const planned = entry.rid && !entry.planned?.policy
+    ? { ...entry.planned, policy: entry.plan?.policy ?? policyFor(cfg, routine, modeOf(cfg), profileRule(S)) } : entry.planned
+  const view = entry.noProg || entry.plan?.kind === 'programme' ? S : compatibleHistoryView(S, cfg, planned)
   return lastEntryFor(view, entry.id, rid)
 }
 

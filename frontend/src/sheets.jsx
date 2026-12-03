@@ -2258,7 +2258,7 @@ export function swapActiveWorkoutExercise(index, { askCoach } = {}) {
   const asBackup = ex => {
     const cur = S().active?.entries?.[index]
     return cur && (cur.target?.subs || []).includes(ex.id)
-      ? backupSlotConfig({ ...plannedConfigOf(cur), id: cur.id }, ex.id, S(), cur.rid, id => !!EXIDX[id], index === 0 && !cur.sets.some(s => s.done === true))
+      ? backupSlotConfig({ ...plannedConfigOf(cur), id: cur.id }, ex.id, S(), cur.rid, id => !!EXIDX[id], cur.sets.some(s => s.done === true) ? false : cur.planned?.first)
       : null
   }
   const picker = exercisePicker((ex, quick) => quick ? swapTo(ex, asBackup(ex) || pickedExerciseConfig(ex.id, undefined, S())) : exConfigSheet(ex, null, cfg => swapTo(ex, cfg), null, null, asBackup(ex), null, t('Use in this workout'), { freestyle: (S().routines || []).some(r => r.id === active.entries[index].rid) ? false : 'add' }), { title: t('Swap exercise'), like: active.entries[index].id, backups: active.entries[index].target?.subs, askCoach })
@@ -2279,7 +2279,7 @@ export function swapActiveWorkoutToBackup(index, backupId) {
   const current = st.active?.entries?.[index]
   const ex = EXIDX[backupId]
   if (!current || !ex || backupId === current.id) return
-  const cfg = backupSlotConfig({ ...plannedConfigOf(current), id: current.id }, backupId, st, current.rid, id => !!EXIDX[id], index === 0 && !current.sets.some(s => s.done === true))
+  const cfg = backupSlotConfig({ ...plannedConfigOf(current), id: current.id }, backupId, st, current.rid, id => !!EXIDX[id], current.sets.some(s => s.done === true) ? false : current.planned?.first)
   commitActiveSwap(index, ex, cfg)
 }
 
@@ -2293,7 +2293,7 @@ function commitActiveSwap(index, ex, cfg) {
   const slotRoutine = current.rid ? st.routines.find(r => r.id === current.rid) : null
   // Same rows the add flow builds (buildSessionEntry).
   const logged = (current.sets || []).some(set => set.done === true)
-  const built = buildSessionEntry(st, ex.id, cfg, slotRoutine, current, !logged && index === 0)
+  const built = buildSessionEntry(st, ex.id, cfg, slotRoutine, current, logged ? false : current.planned?.first)
   const replacement = {
     id: ex.id,
     ...built,

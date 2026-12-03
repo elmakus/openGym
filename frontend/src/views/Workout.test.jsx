@@ -1270,6 +1270,21 @@ describe('progression settings rebuild the rows like a session start', () => {
     return mocks.S.active.entries[0]
   }
 
+  it.each(['compatible', 'routine', 'any'])('rebuilds a legacy active slot without inventing its position (%s)', async lastFrom => {
+    const target = { id: 'plain-bench', mode: 'reps', sets: 2, reps: 5, weight: 45, prog: 'linear' }
+    const entry = exercise('plain-bench', [false, false], { rid: 'r', target, plan: { policy: 'linear', kind: 'hold', weight: 45, why: ['Hold'] }, planned: { sets: 2, reps: 5, weight: 45 } })
+    const workouts = [{ d: '2026-08-27', routineIds: ['r'], entries: [{
+      id: entry.id, rid: 'r', target, planned: { ...entry.planned, first: true, policy: 'linear' }, sets: [{ w: 90, r: 5, done: true }, { w: 90, r: 5, done: true }]
+    }] }]
+    await mount([entry], 0, { lastFrom, workouts, routines: [{ id: 'r', ex: [target] }], exWeights: { 'plain-bench': { w: 90 } } })
+    await pressProgression()
+    const [, opened, save] = mocks.exConfigSheet.mock.calls.at(-1)
+    await act(async () => { save(opened) })
+    const saved = mocks.S.active.entries[0]
+    expect(saved.sets.map(s => s.w)).toEqual(lastFrom === 'compatible' ? [45, 45] : [92.5, 92.5])
+    expect(saved.planned).not.toHaveProperty('first')
+  })
+
   it('opens the plan\'s reps and stamps the prescription into the target', async () => {
     const saved = await saveTen({ workouts: history })
     expect(saved.sets.map(s => [s.w, s.r])).toEqual([[42.5, 10], [42.5, 10]])

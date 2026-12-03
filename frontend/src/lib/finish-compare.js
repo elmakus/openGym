@@ -72,6 +72,15 @@ export function finishCompare(st, w) {
     const routine = entry.rid ? (st.routines || []).find(r => r.id === entry.rid) : null
     const cfg = routine && !routine.excludeFromProgression && !entry.noProg && !w.noProg
       ? (routine.ex || []).find(c => c?.id === entry.id) : null
+    const scoped = cfg && usesCompatibleHistory(st, cfg, policyFor(cfg, routine, modeOf(cfg), profileRule(st)))
+    let first = entry.planned?.first
+    if (scoped && typeof first === 'boolean') {
+      // Predict a repeat of the saved combination in its current routine order.
+      const ids = [].concat(w.routineIds ?? (w.routineId ? [w.routineId] : []))
+      const routines = ids.map(id => st.routines.find(r => r.id === id))
+      const lead = routines.every(Boolean) ? routines.find(r => r.ex?.length) : null
+      first = lead && ids.includes(routine.id) ? lead.id === routine.id && routine.ex[0] === cfg : undefined
+    }
     if (cfg && modeOf(cfg) === 'time') {
       // What Start will put in the first hold's row, and whether the plan moved it.
       try {
@@ -87,10 +96,9 @@ export function finishCompare(st, w) {
           nextHold = { sec, w: nw > 0 ? nw : null, kind, ...(first?.side ? { side: true } : {}) }
         }
       } catch { /* a routine the builder cannot read keeps its row without a "next" */ }
-    } else if (cfg && today.length && (typeof entry.planned?.first === 'boolean'
-      || !usesCompatibleHistory(st, cfg, policyFor(cfg, routine, modeOf(cfg), profileRule(st))))) {
+    } else if (cfg && today.length && (!scoped || typeof first === 'boolean')) {
       try {
-        const built = buildPlannedEntry(st, cfg, routine, { first: entry.planned?.first })
+        const built = buildPlannedEntry(st, cfg, routine, { first })
         let nw = built.target?.weight, nr = built.target?.reps
         // No progression (switched off, or pyramid sets, which never progress): the target's
         // weight says nothing (a pyramid keeps it at 0, its weights are per set), so the next

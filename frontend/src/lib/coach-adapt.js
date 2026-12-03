@@ -87,7 +87,7 @@ const HANDLERS = {
     const cfg = { ...planned, id: c.to, sets: Math.max(1, open), ...(c.reps ? { reps: c.reps } : {}), ...(c.weight > 0 ? { weight: c.weight } : {}) }
     // A slot swapped means the sets you wanted to do of one exercise go to another; the routine
     // slot it stands in for stays the same (swapActiveExercise keeps `rid` and the superset).
-    const replacement = newEntry(s, c.to, cfg, entry, !hasLogged(entry) && idx === 0)
+    const replacement = newEntry(s, c.to, cfg, entry, hasLogged(entry) ? false : entry.planned?.first)
     if (!hasLogged(entry)) { swapActiveExercise(s.active, idx, replacement); return }
     // Under way: the logged rows stay where they are, the open ones go to the replacement.
     entry.sets = entry.sets.filter(row => hasCompletedWork(row))

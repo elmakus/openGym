@@ -65,6 +65,17 @@ afterEach(() => {
 })
 
 describe('active exercise swap sheet flow', () => {
+  it('preserves the planned position of a reordered slot', () => {
+    const S = useStore.getState().S
+    S.routines = [{ id: 'r', ex: [] }]
+    S.active.entries[0].rid = 'r'
+    S.active.entries[0].planned = { sets: 1, reps: 5, weight: 40, first: false, policy: 'linear' }
+    S.active.entries[1].rid = 'r'
+    S.active.entries[1].planned = { sets: 1, reps: 5, weight: 40, first: true, policy: 'linear' }
+    submitSwap(0, EXDB[2], { mode: 'reps', sets: 1, reps: 5, weight: 30, prog: 'linear' })
+    expect(useStore.getState().S.active.entries.slice(0,2).map(e => e.planned.first)).toEqual([false, true])
+  })
+
   it('invalidates a timed callback and replaces only the selected duplicate', () => {
     const callback = vi.fn()
     useUI.getState().startWork(5, 'Hold', callback)

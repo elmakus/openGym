@@ -101,6 +101,17 @@ describe('applying the Coach’s changes to the workout in progress', () => {
     expect(S.active.entries.find(e => e.id === ROW).planned).not.toHaveProperty('rirMin')
   })
 
+  it('keeps the planned position when swapping a reordered unstarted slot', () => {
+    const S = session()
+    const [a, b] = S.active.entries
+    a.planned = { ...a.target, policy: 'linear', first: true }
+    b.planned = { ...b.target, policy: 'linear', first: false }
+    S.active.entries = [b, a, S.active.entries[2]]
+    const p = proposal([{ type: 'swap', entry: 0, exId: CURL, to: ROW }])
+    expect(applyAdapt(S, p, ids(p)).applied).toEqual(['a0'])
+    expect(S.active.entries.slice(0,2).map(e => e.planned.first)).toEqual([false, true])
+  })
+
   it('a swap of an exercise not started replaces it in place', () => {
     const S = session()
     const p = proposal([{ type: 'swap', entry: 2, exId: SQUAT, to: ROW, reps: 8 }])

@@ -115,7 +115,8 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   // policy's prescription: the weight from the %1RM, the reps from the routine, so neither the
   // policy nor "Your last session" moves numbers the programme set.
   const slot = noProg ? null : programmeSlot(stored, routine?.id, cfg.id, stored?.active?.d || todayISO())
-  const st = noProg || slot ? native : compatibleHistoryView(native, cfg, planned)
+  const scope = routine && !planned.policy ? { ...planned, policy: policyFor(cfg, routine, modeOf(cfg), profileRule(stored)) } : planned
+  const st = noProg || slot ? native : compatibleHistoryView(native, cfg, scope)
   // `plan` is kept on the entry purely so the workout can explain the number it chose.
   let plan = noProg ? { policy: 'off', kind: 'off' } : nextPrescription(st, cfg, routine, { compareBorrowedPlan: st !== native })
   // The warm-up ramp and the prescription snap to the exercise's own increment (1.25 kg
