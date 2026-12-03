@@ -30,7 +30,7 @@ import { usesBands, setBandsOf } from './bands.js'
 import { plateLoadsAround } from './plates.js'
 import { bodyLoadOf } from './bw-load.js'
 import { exView, viewTarget, viewRow, storedWeight } from './ex-unit.js'
-import { ownedWeightsFor, ownedKindFor, ownedUp, ownedDeload, ownedAround } from './dumbbells.js'
+import { dbLoadFor, historyAs, ownedWeightsFor, ownedKindFor, ownedUp, ownedDeload, ownedAround } from './dumbbells.js'
 
 export const POLICIES = ['off', 'linear', 'greyskull', 'double', 'steady', 'triple', 'undulating', 'density', 'ladder', 'time']
 
@@ -298,6 +298,157 @@ export function adpForSet(S, cfg, row, goal, effortEnabled, bodyweight = null, c
   return L && R ? { sides: { L, R } } : null
 }
 
+const ADP_DEFAULT_GOAL = { rirMin: 0, rirMax: 2 }
+const ADP_GOAL_UNKNOWN = Symbol('adp goal unknown')
+const sameAdpGoal = (a, b) => (a == null || b == null
+  ? a === b : a.rirMin === b.rirMin && a.rirMax === b.rirMax)
+
+// Full mode starts at the implicit 0–2 when the slot has no explicit pair. Simplified mode
+// is null. A recorded pair is authoritative even when today's Effort setting differs.
+function adpGoalNow(S, cfg) {
+  return S?.targetRirEnabled === true ? targetRirOf(cfg) || ADP_DEFAULT_GOAL : null
+}
+function adpGoalThen(planned) {
+  if (!planned || !Object.hasOwn(planned, 'adpGoal')) return { known: false }
+  if (planned.adpGoal == null) return { known: true, goal: null }
+  const goal = targetRirOf(planned.adpGoal)
+  return goal ? { known: true, goal } : { known: false }
+}
+
+function adpGoalIn(planned) {
+  const goal = adpGoalThen(planned)
+  return goal.known ? goal.goal : ADP_GOAL_UNKNOWN
+}
+
+function adpFirstRow(rows) {
+  if (!rows.length) return null
+  if (!rows.every(row => Number.isFinite(row.at) && row.at > 0)) return rows[0]
+  return rows.reduce((a, b) => (!a || b.at < a.at ? b : a), null)
+}
+
+// Mirrors stampAdpAnchor: the retained marked row wins even when its facts became invalid, so
+// an invalid edit is never promoted to a later set. Only removing/undoing the mark lets the
+// earliest valid unmarked row replace it.
+function adpHistoryAnchor(entry, goal, perSide) {
+  const rows = entry?.sets || []
+  const ordinary = row => row?.done === true && !isWarmupRow(row) && setType(row) === 'straight'
+  const marked = adpFirstRow(rows.filter(row => row.adpAnchor === true && ordinary(row)))
+  if (marked) {
+    const facts = adpFirstSetFacts(marked, goal, false, perSide)
+    return facts ? { row: marked, facts } : null
+  }
+  const row = adpFirstRow(rows.filter(row => ordinary(row)
+    && adpFirstSetFacts(row, goal, false, perSide)))
+  return row ? { row, facts: adpFirstSetFacts(row, goal, false, perSide) } : null
+}
+
+function adpOverridden(entry) {
+  return entry?.planned?.sessionTarget === true || entry?.planned?.programme === true || entry?.plan?.kind === 'programme' || !!entry?.sessionTarget
+}
+
+function adpPlanMatches(session, S, cfg) {
+  const planned = session?.planned
+  if (planned?.policy !== 'adp') return false
+  const goal = adpGoalThen(planned)
+  if (!goal.known || !sameAdpGoal(goal.goal, adpGoalNow(S, cfg))) return false
+  const old = Number(planned.reps) > 0
+    ? normalizeRepRange(planned.reps, planned.repsMin, repStep(cfg)) : null
+  const now = normalizeRepRange(cfg.reps, cfg.repsMin, repStep(cfg))
+  if (!old || old.reps !== now.reps || old.repsMin !== now.repsMin) return false
+  const entryTarget = session.entry?.target || session.target || {}
+  return isPerSide({ ...entryTarget, id: cfg.id }) === isPerSide(cfg)
+}
+
+function adpNextResult(decision, facts) {
+  if (decision?.sides) {
+    const sides = {}
+    let up = false
+    for (const side of ['L', 'R']) {
+      const d = decision.sides[side]
+      if (!d) return null
+      sides[side] = { weight: d.next, ...(d.limited ? { limited: true } : {}) }
+      if (d.next > facts.sides[side].weight + 1e-9) up = true
+    }
+    return { policy: 'adp', kind: up ? 'up' : 'hold', sides }
+  }
+  return decision ? {
+    policy: 'adp',
+    kind: decision.next > facts.weight + 1e-9 ? 'up' : 'hold',
+    weight: decision.next,
+    ...(decision.limited ? { limited: true } : {}),
+  } : null
+}
+
+// No compatible ADP exposure can advance: use the last actual first-set load, without borrowing
+// a raise that belonged to another target or mode. Explicit new plan loads are handled before
+// this line is reached.
+function adpBaseline(sessions, cfg) {
+  for (let i = sessions.length - 1; i >= 0; i--) {
+    const session = sessions[i]
+    const perSide = isPerSide({ ...(session.entry?.target || session.target), id: cfg.id })
+    const anchor = adpHistoryAnchor(session.entry, null, perSide)
+    if (!anchor) continue
+    if (anchor.facts.sides) {
+      return { policy: 'adp', kind: 'first', sides: {
+        L: { weight: anchor.facts.sides.L.weight },
+        R: { weight: anchor.facts.sides.R.weight },
+      } }
+    }
+    return { policy: 'adp', kind: 'first', weight: anchor.facts.weight }
+  }
+  const cfgWeight = Number(cfg.weight) > 0 ? Number(cfg.weight) : null
+  return cfgWeight != null ? { policy: 'adp', kind: 'first', weight: cfgWeight } : null
+}
+
+/**
+ * The ordinary ADP starting load for the next exposure. `S` and `cfg` may be stored or already
+ * in the exercise's view; the result is in the exercise's unit, like nextPrescription. The
+ * newest exposure is read from its first completed valid work row. Unchanged rep/RIR targets
+ * continue; a changed target/mode, a strategy switch or a changed item starts from the plan's
+ * explicit load or the last actual first-set load. Set-count edits alone continue.
+ */
+export function nextAdpPrescription(S, cfg, routine, planned = null) {
+  if (!S || !cfg?.id || modeOf(cfg) !== 'reps') return null
+  const viewCfg = viewTarget(S, cfg.id, cfg)
+  // Assisted and weighted history need the frozen body-weight evidence reviewed separately.
+  const assisted = isAssisted(viewCfg)
+  const weighted = !assisted && (EXIDX[viewCfg.id]?.eq === 'weighted'
+    || (isBodyweightEq(viewCfg.id) && viewCfg.bodyweight === false))
+  if (assisted || weighted) return null
+  const view = exView(S, cfg.id)
+  const scoped = historyAs(gymSplitView(view, cfg.id), cfg.id, dbLoadFor(view, viewCfg))
+  const scope = {
+    ...(planned || {}),
+    ...plannedOf(viewCfg),
+    policy: 'adp',
+    adpGoal: adpGoalNow(scoped, viewCfg),
+    first: planned?.first,
+  }
+  // Compatible history is filtered by the native first/later membership before it is read.
+  const history = compatibleHistoryView(scoped, viewCfg, scope)
+  const sessions = sessionsFor(history, cfg.id, viewCfg, routine?.id, { withEntry: true })
+    .filter(s => s.mode === 'reps' && !adpOverridden(s.entry))
+  const cfgWeight = Number(viewCfg.weight) > 0 ? Number(viewCfg.weight) : null
+  const last = sessions.at(-1)
+  const plannedWeight = Number(last?.planned?.weight)
+  // A changed starting load is an explicit baseline, even if it matches the last actual load.
+  if (cfgWeight != null && (!last || !last.planned || !(plannedWeight > 0) || plannedWeight !== cfgWeight)) {
+    return { policy: 'adp', kind: 'first', weight: cfgWeight }
+  }
+  for (let i = sessions.length - 1; i >= 0; i--) {
+    const session = sessions[i]
+    // The first exposure that is not this exact ADP plan ends the line. Looking past it would
+    // borrow a raise from another target, mode or strategy.
+    if (!adpPlanMatches(session, history, viewCfg)) break
+    const goal = adpGoalThen(session.planned).goal
+    const anchor = adpHistoryAnchor(session.entry, goal, isPerSide(viewCfg))
+    if (!anchor) continue
+    const decision = adpForSet(history, viewCfg, anchor.row, goal, false)
+    if (decision) return adpNextResult(decision, anchor.facts)
+  }
+  return adpBaseline(sessions, viewCfg)
+}
+
 // Reversible recommendations belong only to untouched open rows, in the stored unit.
 function adpOpenWeight(S, id, row, recommendation) {
   if (row.done) return row
@@ -495,14 +646,14 @@ export function plannedOf(cfg) {
 // Compare the prescription, not the reps a policy moved today's target to.
 function compatibleBounds(planned, cfg) {
   if (!(Number.isFinite(planned?.reps) && planned.reps > 0)) return null
-  return ['double', 'steady', 'triple'].includes(planned.policy)
+  return ['double', 'steady', 'triple', 'adp'].includes(planned.policy)
     ? normalizeRepRange(planned.reps, planned.repsMin, repStep(cfg))
     : { reps: planned.reps, repsMin: planned.reps }
 }
 
 export function usesCompatibleHistory(S, cfg, policy) {
   return S?.lastFrom === 'compatible' && modeOf(cfg) === 'reps' && !isPyramid(cfg)
-    && POLICIES_FOR.reps.includes(policy) && !['undulating', 'ladder'].includes(policy)
+    && (policy === 'adp' || POLICIES_FOR.reps.includes(policy)) && !['undulating', 'ladder'].includes(policy)
 }
 
 /**
@@ -512,21 +663,23 @@ export function usesCompatibleHistory(S, cfg, policy) {
  */
 export function compatibleHistoryView(S, cfg, planned) {
   if (!usesCompatibleHistory(S, cfg, planned?.policy)) return S
+  const adp = planned?.policy === 'adp'
   const bounds = compatibleBounds(planned, cfg)
-  const goal = S.targetRirEnabled === true ? targetRirOf(planned) : null
+  const goal = adp ? adpGoalIn(planned) : S.targetRirEnabled === true ? targetRirOf(planned) : null
   const source = gymSplitView(S, cfg.id)
   const workouts = (source.workouts || []).map(w => {
     const entries = w.entries || []
     const match = entries.find(e => {
       if (typeof planned.first !== 'boolean' || !bounds || e?.id !== cfg.id || e.planned?.policy !== planned.policy
-        || e.planned?.first !== planned.first || entryExcluded(w, e)
+        || e.planned?.first !== planned.first || entryExcluded(w, e) || (adp && adpOverridden(e))
         || !e.sets?.some(s => s.done && !isWarmupRow(s))) return false
       const target = { ...e.target, id: e.id }
       if (modeOf(target) !== 'reps' || isPyramid(target)) return false
       const old = compatibleBounds(e.planned, target)
-      const rir = S.targetRirEnabled === true ? targetRirOf(e.planned) : null
+      const rir = adp ? adpGoalIn(e.planned) : S.targetRirEnabled === true ? targetRirOf(e.planned) : null
       return old?.reps === bounds.reps && old?.repsMin === bounds.repsMin
-        && rir?.rirMin === goal?.rirMin && rir?.rirMax === goal?.rirMax
+        && (adp ? goal !== ADP_GOAL_UNKNOWN && sameAdpGoal(rir, goal)
+          : rir?.rirMin === goal?.rirMin && rir?.rirMax === goal?.rirMax)
     })
     const kept = entries.filter(e => e?.id !== cfg.id || e === match)
     return kept.length === entries.length ? w : { ...w, entries: kept }
@@ -684,15 +837,15 @@ export function readSession(entry, fallback) {
  * plan it was built from (`planned`), so the caller can tell a borrowed or outdated baseline.
  * "Last time means → Any workout" (#770) reads the whole history as one line, routine or not.
  */
-export function sessionsFor(S, exId, fallback, rid) {
+export function sessionsFor(S, exId, fallback, rid, { withEntry = false } = {}) {
   if (rid && !lastAcrossRoutines(S)) {
-    const own = sessionsIn(S, exId, fallback, rid)
+    const own = sessionsIn(S, exId, fallback, rid, withEntry)
     if (own.length) return own
   }
-  return sessionsIn(S, exId, fallback, null)
+  return sessionsIn(S, exId, fallback, null, withEntry)
 }
 
-function sessionsIn(S, exId, fallback, rid) {
+function sessionsIn(S, exId, fallback, rid, withEntry = false) {
   const out = []
   ;(S.workouts || []).forEach(w => {
     const entry = (w.entries || []).find(e => e && e.id === exId && (!rid || entryRoutineId(w, e) === rid))
@@ -705,7 +858,7 @@ function sessionsIn(S, exId, fallback, rid) {
     if (entryExcluded(w, entry)) return
     if (!entry.sets.some(s => s.done && !isWarmupRow(s))) return
     const slot = entryRoutineId(w, entry)
-    out.push({ d: w.d, ...(slot ? { rid: slot } : {}), ...(entry.planned ? { planned: entry.planned } : {}), ...readSession(entry, fallback) })
+    out.push({ d: w.d, ...(withEntry ? { entry } : {}), ...(slot ? { rid: slot } : {}), ...(entry.planned ? { planned: entry.planned } : {}), ...readSession(entry, fallback) })
   })
   return out
 }
@@ -1319,11 +1472,14 @@ function undulatingPrescription(S, cfg, { policy, inc, unit, owned, assisted }) 
  * Apply a prescription to freshly built sets. Only the fields the policy actually decided
  * are touched, and only on sets that have not been logged yet. `floor` is the lift's bar
  * (history.js barFloor), which the re-ramped warm-ups never go under. `assisted` (exercises.js
- * isAssisted): an assistance machine, whose warm-ups ramp down from more help instead.
+ * isAssisted): an assistance machine, whose warm-ups ramp down from more help instead. A
+ * `p.sides` entry sets an open per-side row's own next load; `p.weight` still covers the rest.
  */
 export function applyPrescription(sets, p, step = 2.5, floor = 0, assisted = false) {
-  // A first session has nothing to prescribe from, except triple progression's start of a cycle.
-  if (!p || p.kind === 'off' || (p.kind === 'first' && !p.rowReps)) return sets
+  // A first session has nothing to prescribe from, except triple progression's start of a cycle
+  // and an ADP baseline's explicit starting load (including per-side actual loads).
+  if (!p || p.kind === 'off'
+    || (p.kind === 'first' && !p.rowReps && !(p.policy === 'adp' && (p.weight != null || p.sides)))) return sets
   const out = sets.map(s => {
     // Never rewrite a logged set (a ticked warm-up falling through here would be the data-loss
     // the cascade fix removed, two files over). The prescription speaks to the work rows; an
@@ -1338,8 +1494,9 @@ export function applyPrescription(sets, p, step = 2.5, floor = 0, assisted = fal
     if (isSideSet(s)) {
       const sides = Object.fromEntries(['L', 'R'].map(side => {
         const row = s.sides[side]
+        const w = p.sides?.[side]?.weight ?? p.weight
         return [side, row.done ? row : { ...row,
-          ...(p.weight != null ? { w: p.weight } : {}),
+          ...(w != null ? { w } : {}),
           ...(p.reps != null ? { r: p.reps / 2 } : {}),
         }]
       }))

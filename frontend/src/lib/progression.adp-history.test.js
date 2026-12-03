@@ -1,0 +1,338 @@
+import { describe, it, expect } from 'vitest'
+import { nextAdpPrescription, applyPrescription, nextPrescription, sessionsFor, POLICIES, POLICIES_FOR } from './progression.js'
+import { EXDB, isAssisted } from './exercises.js'
+import { storedWeight, viewRow } from './ex-unit.js'
+import { makeSideSet } from './workout-model.js'
+
+// An ordinary externally loaded lift: the ADP formula's primary scope.
+const LIFT = EXDB.find(e => e.eq === 'barbell' && !isAssisted(e.id)).id
+const BELL = EXDB.find(e => e.eq === 'dumbbell' && !isAssisted(e.id) && !/\b(one|single)[- ]?(arm|hand)\b/i.test(e.n)).id
+const CABLE = EXDB.find(e => e.eq === 'cable' && !isAssisted(e.id)).id
+
+const GOAL = { rirMin: 0, rirMax: 2 }
+const adp = (patch = {}) => ({ id: LIFT, prog: 'adp', sets: 3, reps: 12, repsMin: 8, weight: 50, ...patch })
+const plan = (patch = {}) => ({ policy: 'adp', sets: 3, reps: 12, repsMin: 8, weight: 50, adpGoal: GOAL, ...patch })
+const target = (patch = {}) => ({ sets: 3, reps: 12, repsMin: 8, weight: 50, ...patch })
+const row = (w, r, patch = {}) => ({ w, r, done: true, rir: 2, ...patch })
+
+function entry(rows, { planned = plan(), target: t = target(), id = LIFT, rid, noProg } = {}) {
+  return { id, target: t, planned, sets: rows, ...(rid ? { rid } : {}), ...(noProg ? { noProg: true } : {}) }
+}
+function workout(d, entries, patch = {}) {
+  return { d, entries, ...patch }
+}
+function state(workouts, patch = {}) {
+  return { unit: 'kg', targetRirEnabled: true, workouts, ...patch }
+}
+const routine = (id, patch = {}) => ({ id, ex: [adp(patch)] })
+
+describe('ADP next-exposure history identity', () => {
+  it('T23/T24: carries the first-set result once and does not compound an unevaluated history', () => {
+    const S = state([workout('2026-01-01', [entry([row(50, 14)])])])
+    const before = structuredClone(S)
+    expect(nextAdpPrescription(S, adp(), null)).toMatchObject({ policy: 'adp', kind: 'up', weight: 55 })
+    expect(nextAdpPrescription(S, adp(), null).weight).toBe(55)
+    expect(S).toEqual(before)
+
+    const low = state([workout('2026-01-01', [entry([row(50, 6)])])])
+    expect(nextAdpPrescription(low, adp(), null).weight).toBe(45)
+    expect(nextAdpPrescription(low, adp(), null).weight).toBe(45)
+  })
+
+  it('T25/T26: one planned set and a partial exposure still prescribe from their first completed set', () => {
+    const one = state([workout('2026-01-01', [entry([row(50, 14)], { planned: plan({ sets: 1 }), target: target({ sets: 1 }) })])])
+    expect(nextAdpPrescription(one, adp({ sets: 1 }), null).weight).toBe(55)
+    expect(one.workouts[0].entries[0].sets).toHaveLength(1)
+
+    const partial = state([workout('2026-01-01', [entry([row(50, 12)])])])
+    expect(nextAdpPrescription(partial, adp(), null).weight).toBe(52.5)
+    expect(partial.workouts[0].entries[0].sets).toHaveLength(1)
+  })
+
+  it('T27: warm-ups, excluded entries and discarded sessions do not advance the valid baseline', () => {
+    const prior = workout('2026-01-01', [entry([row(50, 12)])])
+    const warm = workout('2026-01-02', [entry([{ w: 25, r: 10, done: true, warmup: true }])])
+    expect(nextAdpPrescription(state([prior, warm]), adp(), null).weight).toBe(52.5)
+    const excluded = workout('2026-01-02', [entry([row(60, 12)], { noProg: true })])
+    expect(nextAdpPrescription(state([prior, excluded]), adp(), null).weight).toBe(52.5)
+    expect(nextAdpPrescription(state([prior]), adp(), null).weight).toBe(52.5)
+  })
+
+  it('T28: zero or invalid first-set facts produce no automatic correction', () => {
+    const prior = workout('2026-01-01', [entry([row(50, 12)])])
+    const zero = workout('2026-01-02', [entry([row(0, 0)])])
+    expect(nextAdpPrescription(state([prior, zero]), adp(), null).weight).toBe(52.5)
+    const bad = workout('2026-01-02', [entry([row(null, 12)])])
+    expect(nextAdpPrescription(state([prior, bad]), adp(), null).weight).toBe(52.5)
+    expect(nextAdpPrescription(state([zero]), adp(), null).weight).toBe(50)
+  })
+
+  it('T29: a first exposure uses the plan load, or asks for manual input', () => {
+    expect(nextAdpPrescription(state([]), adp({ weight: 50 }), null)).toMatchObject({ kind: 'first', weight: 50 })
+    expect(nextAdpPrescription(state([]), adp({ weight: 0 }), null)).toBeNull()
+  })
+
+  it('T30: switching strategy starts from the actual load or an explicit new load, never an old ADP raise', () => {
+    const oldAdp = workout('2026-01-01', [entry([row(50, 12)])])
+    const linear = workout('2026-01-02', [entry([row(60, 5)], {
+      planned: { policy: 'linear', sets: 3, reps: 5, weight: 60 },
+      target: target({ sets: 3, reps: 5, weight: 60 }),
+    })])
+    const S = state([oldAdp, linear])
+    expect(nextAdpPrescription(S, adp({ weight: 60 }), null).weight).toBe(60)
+    expect(nextAdpPrescription(S, adp({ weight: 65 }), null).weight).toBe(65)
+  })
+})
+
+describe('ADP scoped history identity', () => {
+  it('T39: routine targets keep distinct lines, and a gym split reads only its own loads', () => {
+    const a = adp({ reps: 12, repsMin: 8 })
+    const b = adp({ reps: 15, repsMin: 10, weight: 40 })
+    const wa = workout('2026-01-01', [entry([row(50, 12)], { rid: 'A', planned: plan(), target: target() })], { routineIds: ['A'] })
+    const wb = workout('2026-01-02', [entry([row(40, 15)], {
+      rid: 'B', planned: plan({ reps: 15, repsMin: 10, weight: 40 }), target: target({ reps: 15, repsMin: 10, weight: 40 }),
+    })], { routineIds: ['B'] })
+    const S = state([wa, wb])
+    expect(nextAdpPrescription(S, a, routine('A')).weight).toBe(52.5)
+    expect(nextAdpPrescription(S, b, routine('B', { reps: 15, repsMin: 10, weight: 40 })).weight).toBe(42.5)
+
+    const gymA = workout('2026-01-01', [entry([row(50, 12)])], { gym: { id: 'gym-a', name: 'A' } })
+    const gymB = workout('2026-01-02', [entry([row(40, 12)], { planned: plan({ weight: 40 }), target: target({ weight: 40 }) })], { gym: { id: 'gym-b', name: 'B' } })
+    const split = state([gymA, gymB], { exGym: { [LIFT]: { split: true, brands: {} } }, activeEquipId: 'gym-a' })
+    expect(nextAdpPrescription(split, adp(), null).weight).toBe(52.5)
+    split.activeEquipId = 'gym-b'
+    expect(nextAdpPrescription(split, adp({ weight: 40 }), null).weight).toBe(42.5)
+  })
+
+  it('T40: a set-count edit continues, a target edit resets, and an explicit new load wins', () => {
+    const old = workout('2026-01-01', [entry([row(50, 12)])])
+    const S = state([old])
+    expect(nextAdpPrescription(S, adp({ sets: 5 }), null).weight).toBe(52.5)
+    expect(nextAdpPrescription(S, adp({ reps: 15, repsMin: 10 }), null).weight).toBe(50)
+    expect(nextAdpPrescription(S, adp({ reps: 15, repsMin: 10, weight: 65 }), null).weight).toBe(65)
+    expect(nextAdpPrescription(S, adp({ rirMin: 1, rirMax: 4 }), null).weight).toBe(50)
+  })
+
+  it('T44: computes in the pinned exercise unit and reads dumbbell meaning natively', () => {
+    const pin = { [LIFT]: { unit: 'lb' } }
+    const S = state([], { exUnit: pin })
+    const stored = storedWeight(S, LIFT, 100)
+    S.workouts = [workout('2026-01-01', [entry([row(stored, 12)], {
+      planned: plan({ weight: stored }), target: target({ weight: stored }),
+    })])]
+    const p = nextAdpPrescription(S, adp({ weight: stored }), null)
+    expect(p.weight).toBe(105)
+    expect(viewRow(S, LIFT, { w: storedWeight(S, LIFT, p.weight) }).w).toBe(105)
+    expect(S.workouts[0].entries[0].sets[0].w).toBe(stored)
+
+    const bells = { unit: 'kg', targetRirEnabled: true, workouts: [workout('2026-01-01', [entry([row(40, 12)], {
+      id: BELL,
+      planned: plan({ weight: 40 }),
+      target: target({ weight: 40, dbLoad: 'total' }),
+    })])] }
+    const perBell = { ...adp({ id: BELL, weight: 20 }), dbLoad: 'each' }
+    expect(nextAdpPrescription(bells, perBell, null).weight).toBe(22.5)
+    expect(bells.workouts[0].entries[0].sets[0].w).toBe(40)
+  })
+})
+
+describe('ADP effort and equipment identity', () => {
+  const old = (goal, patch = {}) => state([workout('2026-01-01', [entry([row(50, 12)], { planned: plan({ ...patch, adpGoal: goal }) })])])
+
+  it('T65: implicit and explicit 0–2 match; another target, mode or an unknown history does not', () => {
+    expect(nextAdpPrescription(old({ rirMin: 0, rirMax: 2 }), adp(), null).weight).toBe(52.5)
+    expect(nextAdpPrescription(old({ rirMin: 0, rirMax: 2 }), adp({ rirMin: 0, rirMax: 2 }), null).weight).toBe(52.5)
+    expect(nextAdpPrescription(old({ rirMin: 1, rirMax: 4 }), adp(), null).weight).toBe(50)
+    expect(nextAdpPrescription(old({ rirMin: 1, rirMax: 4 }), adp({ rirMin: 1, rirMax: 4 }), null).weight).toBe(50)
+    expect(nextAdpPrescription(old(null), adp(), null).weight).toBe(50)
+    const simple = old(null)
+    simple.targetRirEnabled = false
+    expect(nextAdpPrescription(simple, adp(), null).weight).toBe(52.5)
+    const simplified = old({ rirMin: 0, rirMax: 2 })
+    simplified.targetRirEnabled = false
+    expect(nextAdpPrescription(simplified, adp(), null).weight).toBe(50)
+    const unknown = old({ rirMin: 0, rirMax: 2 })
+    delete unknown.workouts[0].entries[0].planned.adpGoal
+    expect(nextAdpPrescription(unknown, adp(), null).weight).toBe(50)
+  })
+
+  it('T65: the recorded numeric rating still decides a matching full-mode exposure', () => {
+    const S = old({ rirMin: 0, rirMax: 2 })
+    S.workouts[0].entries[0].sets[0].rir = 0
+    expect(nextAdpPrescription(S, adp(), null).weight).toBe(50)
+  })
+
+  it('T66: re-rounds the same factual anchor on the current legal grid, never a stored recommendation', () => {
+    const rows = [entry([row(25, 12)], {
+      id: CABLE, planned: plan({ weight: 25 }), target: target({ weight: 25 }),
+    })]
+    const narrow = state([workout('2026-01-01', rows)], { stackWeights: { [CABLE]: { unit: 'kg', weights: [25, 27.5] } } })
+    const broad = state([workout('2026-01-01', rows)], { stackWeights: { [CABLE]: { unit: 'kg', weights: [25, 30] } } })
+    const cfg = adp({ id: CABLE, weight: 25 })
+    expect(nextAdpPrescription(narrow, cfg, null).weight).toBe(27.5)
+    expect(nextAdpPrescription(broad, cfg, null).weight).toBe(30)
+    expect(narrow.workouts[0].entries[0].sets[0].w).toBe(25)
+  })
+})
+
+describe('ADP unequal-side next weights', () => {
+  const side = (w, r, patch = {}) => ({ w, r, done: true, rir: 2, ...patch })
+  const pair = (l, r) => ({ w: Math.max(l.w, r.w), r: l.r + r.r, done: true, sides: { L: l, R: r } })
+  const cfg = adp({ side: true, reps: 24, repsMin: 16, weight: 20 })
+  const planned = plan({ reps: 24, repsMin: 16, weight: 20 })
+  const target = { sets: 3, reps: 24, repsMin: 16, weight: 20, side: true }
+
+  it('keeps independent decisions for unequal actual loads', () => {
+    const S = state([workout('2026-01-01', [entry([pair(side(20, 10), side(25, 12))], { planned, target })])])
+    expect(nextAdpPrescription(S, cfg, null)).toMatchObject({ policy: 'adp', sides: {
+      L: { weight: 20 }, R: { weight: 27.5 },
+    } })
+  })
+
+  it('applies each next side load to open rows only', () => {
+    const rows = [makeSideSet({ w: 20, r: 20 }), makeSideSet({ w: 20, r: 20 })]
+    rows[0].sides.L.done = true
+    const out = applyPrescription(rows, { kind: 'hold', sides: { L: { weight: 17.5 }, R: { weight: 27.5 } } }, 2.5)
+    expect(out[0].sides.L).toMatchObject({ w: 20, done: true })
+    expect(out[0].sides.R.w).toBe(27.5)
+    expect(out[1].sides.L.w).toBe(17.5)
+    expect(out[1].sides.R.w).toBe(27.5)
+    expect(out[1].w).toBe(27.5)
+  })
+})
+
+describe('ADP history native boundaries', () => {
+  it('lets an explicit changed starting load win over an otherwise identical plan', () => {
+    const S = state([workout('2026-01-01', [entry([row(50, 12)])])])
+    const p = nextAdpPrescription(S, adp({ weight: 65 }), null)
+    expect(p).toMatchObject({ policy: 'adp', kind: 'first', weight: 65 })
+    const rows = [{ w: 50, r: 8, done: false }, { w: 50, r: 8, done: false }]
+    expect(applyPrescription(rows, p).map(s => s.w)).toEqual([65, 65])
+  })
+
+  it('matches compatible history by planned first/later membership', () => {
+    const cfg = adp()
+    const r = { id: 'B', ex: [adp({ weight: 45 }), cfg] }
+    const older = workout('2026-01-01', [entry([row(50, 12)], {
+      planned: plan({ first: false, weight: 50 }), target: target({ weight: 50 }),
+    })], { routineIds: ['A'] })
+    const newer = workout('2026-01-02', [entry([row(60, 12)], {
+      planned: plan({ first: true, weight: 60 }), target: target({ weight: 60 }),
+    })], { routineIds: ['C'] })
+    const S = state([older, newer], { lastFrom: 'compatible' })
+    expect(nextAdpPrescription(S, cfg, r, { first: false }).weight).toBe(52.5)
+  })
+
+  it('takes the native first eligible matching duplicate, not an excluded earlier entry', () => {
+    const bad = entry([row(50, 12)], { noProg: true, planned: plan({ first: true }), target: target() })
+    const good = entry([row(40, 12)], {
+      planned: plan({ first: true, weight: 40 }), target: target({ weight: 40 }),
+    })
+    const S = state([workout('2026-01-01', [bad, good], { routineIds: ['A'] })], { lastFrom: 'compatible' })
+    expect(nextAdpPrescription(S, adp({ weight: 40 }), routine('B'), { first: true }).weight).toBe(42.5)
+  })
+
+  it('ignores programme and scheduled exposures instead of advancing ADP from them', () => {
+    const prior = workout('2026-01-01', [entry([row(50, 12)])])
+    const programme = workout('2026-01-02', [entry([row(60, 12)], { planned: plan({ programme: true }) })])
+    expect(nextAdpPrescription(state([prior, programme]), adp(), null).weight).toBe(52.5)
+    const planKind = workout('2026-01-03', [entry([row(60, 12)])])
+    planKind.entries[0].plan = { kind: 'programme' }
+    expect(nextAdpPrescription(state([prior, planKind]), adp(), null).weight).toBe(52.5)
+    const scheduled = workout('2026-01-04', [entry([row(60, 12)])])
+    scheduled.entries[0].sessionTarget = { id: 'target' }
+    expect(nextAdpPrescription(state([prior, scheduled]), adp(), null).weight).toBe(52.5)
+    const duplicate = workout('2026-01-05', [
+      entry([row(60, 12)], { planned: plan({ first: true, programme: true }) }),
+      entry([row(40, 12)], { planned: plan({ first: true, weight: 40 }), target: target({ weight: 40 }) }),
+    ], { routineIds: ['A'] })
+    expect(nextAdpPrescription(state([duplicate], { lastFrom: 'compatible' }), adp({ weight: 40 }), routine('B'), { first: true }).weight)
+      .toBe(42.5)
+  })
+
+  it('replaces a removed anchor with the earliest valid unmarked row, without promoting a marked invalid one', () => {
+    const removed = workout('2026-01-01', [entry([row(0, 12), row(50, 12)])])
+    expect(nextAdpPrescription(state([removed]), adp(), null).weight).toBe(52.5)
+    const marked = workout('2026-01-02', [entry([row(0, 12, { adpAnchor: true }), row(50, 12)])])
+    expect(nextAdpPrescription(state([marked]), adp(), null).weight).toBe(50)
+  })
+
+  it('applies a side baseline through the session-start prescription instead of dropping it', () => {
+    const side = (w, r) => ({ w, r, done: true, rir: 2 })
+    const pair = (l, r) => ({ w: Math.max(l.w, r.w), r: l.r + r.r, done: true, sides: { L: l, R: r } })
+    const oldPlan = { policy: 'linear', sets: 3, reps: 24, repsMin: 16, weight: 20 }
+    const oldTarget = { sets: 3, reps: 24, repsMin: 16, weight: 20, side: true }
+    const old = workout('2026-01-01', [entry([pair(side(20, 10), side(25, 12))], {
+      planned: oldPlan, target: oldTarget,
+    })])
+    const cfg = adp({ side: true, reps: 24, repsMin: 16, weight: 20 })
+    const p = nextAdpPrescription(state([old]), cfg, null)
+    expect(p).toMatchObject({ policy: 'adp', kind: 'first', sides: {
+      L: { weight: 20 }, R: { weight: 25 },
+    } })
+    const rows = [makeSideSet({ w: 20, r: 24 }), makeSideSet({ w: 20, r: 24 })]
+    const out = applyPrescription(rows, p, 2.5)
+    expect(out.map(r => [r.sides.L.w, r.sides.R.w])).toEqual([[20, 25], [20, 25]])
+  })
+
+  it('leaves assisted and weighted history to the separately reviewed evidence slice', () => {
+    const assisted = '0017'
+    const assistedCfg = adp({ id: assisted, weight: 30 })
+    const assistedS = state([workout('2026-01-01', [entry([row(30, 12)], {
+      id: assisted, planned: plan({ weight: 30 }), target: target({ weight: 30 }),
+    })])])
+    expect(nextAdpPrescription(assistedS, assistedCfg, null)).toBeNull()
+    const weighted = '0841'
+    const weightedCfg = adp({ id: weighted, weight: 20 })
+    const weightedS = state([workout('2026-01-01', [entry([row(20, 12)], {
+      id: weighted, planned: plan({ weight: 20 }), target: target({ weight: 20 }),
+    })])])
+    expect(nextAdpPrescription(weightedS, weightedCfg, null)).toBeNull()
+  })
+
+  it('does not carry an old raise across a target or mode transition', () => {
+    const old = state([workout('2026-01-01', [entry([row(50, 14)])])])
+    expect(nextAdpPrescription(old, adp(), null).weight).toBe(55)
+    expect(nextAdpPrescription(old, adp({ reps: 15, repsMin: 10 }), null).weight).toBe(50)
+    old.targetRirEnabled = false
+    expect(nextAdpPrescription(old, adp(), null).weight).toBe(50)
+  })
+
+  it('leaves the shared native session records free of ADP entry handles', () => {
+    const S = state([workout('2026-01-01', [entry([row(50, 12)])])])
+    expect(sessionsFor(S, LIFT, adp(), null)[0]).not.toHaveProperty('entry')
+  })
+})
+
+describe('ADP history integration boundaries', () => {
+  it('is not registered as a public policy and leaves other policies alone', () => {
+    expect(POLICIES).not.toContain('adp')
+    expect(POLICIES_FOR.reps).not.toContain('adp')
+    const S = state([workout('2026-01-01', [entry([row(50, 5)], {
+      planned: { policy: 'linear', sets: 1, reps: 5, weight: 50 },
+      target: target({ sets: 1, reps: 5, weight: 50 }),
+    })])])
+    expect(nextPrescription(S, { id: LIFT, sets: 1, reps: 5, weight: 50, prog: 'linear' }, null))
+      .toMatchObject({ policy: 'linear', kind: 'up', weight: 52.5 })
+  })
+})
+
+describe('ADP explicit history boundaries', () => {
+  it('does not advance a finished scheduled override', () => {
+    const S = state([workout('2026-01-01', [entry([row(50, 12)])]),
+      workout('2026-01-02', [entry([row(70, 12)], { planned: plan({ sessionTarget: true }) })])])
+    expect(nextAdpPrescription(S, adp(), null).weight).toBe(52.5)
+  })
+  it('does not infer a missing slot position from routine order', () => {
+    const S = state([workout('2026-01-01', [entry([row(50, 12)], { planned: plan({ first: true }) })])], { lastFrom: 'compatible' })
+    expect(nextAdpPrescription(S, adp(), routine('B')).weight).toBe(50)
+  })
+  it('honours an explicit plan edit even if it equals the actual last load', () => {
+    const S = state([workout('2026-01-01', [entry([row(55, 12)])])])
+    expect(nextAdpPrescription(S, adp({ weight: 55 }), null)).toMatchObject({kind:'first',weight:55})
+  })
+  it('does not broaden another policy first-session application', () => {
+    const rows = [{w:50,r:8,done:false}]
+    expect(applyPrescription(rows, {policy:'linear',kind:'first',weight:65})).toEqual(rows)
+  })
+})

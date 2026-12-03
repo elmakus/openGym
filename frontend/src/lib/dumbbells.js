@@ -122,6 +122,10 @@ export function entryAs(entry, to) {
   const f = meaningFactor(from, to, cfgOfEntry(entry))
   if (f === 1) return entry
   const out = { ...entry, target: { ...(entry.target || {}), dbLoad: to }, sets: (entry.sets || []).map(s => scaleRow(s, f)) }
+  // ADP compares the stamped starting load with today's explicit plan, in the same meaning.
+  if (entry.planned?.policy === 'adp' && Number.isFinite(entry.planned.weight)) {
+    out.planned = { ...entry.planned, weight: tidy(entry.planned.weight * f) }
+  }
   if (Number(entry.topW) > 0) out.topW = tidy(entry.topW * f)
   return out
 }
