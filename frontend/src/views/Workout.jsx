@@ -2646,14 +2646,14 @@ function ActiveWorkout() {
     },
   }), [])
   useEffect(() => bindLiveActions({
-    setDone: (idx, i, { at, effort }) => {
+    setDone: (idx, i, { at, effort, beforeTick }) => {
       const A = useStore.getState().S.active
       if (!A || A.editingWorkoutId || A.entries?.[idx]?.sets?.[i]?.done) return
       const restBefore = useUI.getState().timer
       // Log set on a hold that is running: the hold ends there, with what was held up to the tap.
       const wk = useUI.getState().work
       if (wk?.owner && wk.owner.idx === idx && wk.owner.i === i && useUI.getState().finishWorkEarly) { useUI.getState().finishWorkEarly(at || Date.now()); return }
-      tickRowRef.current(idx, i, { logEffort: typeof effort === 'boolean' ? effort : null })
+      tickRowRef.current(idx, i, { logEffort: typeof effort === 'boolean' ? effort : null, ...(beforeTick ? { beforeTick, loggedAt: at } : {}) })
       if (!at) return
       mutEntry(idx, en => { const set = en.sets[i]; if (set?.done) set.at = at })
       // The rest this tick started began at the tap, which the Lock Screen has been counting

@@ -289,6 +289,27 @@ describe('what Settings says about a locked phone', () => {
   })
 })
 
+it('native live producers carry the ADP facts and stable sid with the tap', () => {
+  const setInfo = between(activity, 'struct SetInfo', '    /// A list − and + walks along')
+  expect(setInfo).toMatch(/var sid: String\?/)
+  expect(setInfo).toMatch(/var adp: Adp\?/)
+  expect(setInfo).toMatch(/struct Adp: Codable, Hashable/)
+  const tick = between(activity, 'static func tick', 'static func nextExercise')
+  expect(tick).toMatch(/ev\["sid"\] = sid/)
+  expect(tick).toMatch(/ev\["adp"\] = object/)
+  expect(tick).toMatch(/ev\["effort"\] = e/)
+  const adjust = between(activity, 'static func adjust', 'static func addRest')
+  expect(adjust).toMatch(/ev\["sid"\] = sid/)
+  expect(adjust).toMatch(/limb\.z = value == 0 \? true : nil/)
+  // Android keeps the same snapshot on its card and sends it with Log set.
+  const log = between(card, 'static Move logSet', 'static Move nextExercise')
+  expect(log).toMatch(/ev\.put\("sid", cur\.optString\("sid"\)\)/)
+  expect(log).toMatch(/ev\.put\("adp", new JSONObject\(adp\.toString\(\)\)\)/)
+  const androidAdjust = between(card, 'static Move adjust', 'static Move addRest')
+  expect(androidAdjust).toMatch(/adp\.optString\("side"/)
+  expect(androidAdjust).toMatch(/if \(value == 0\) limb\.put\("z", true\)/)
+})
+
 it('widget producers attach zero evidence from a changed weight step or captured zero intent', () => {
   const android = read('../../android/app/src/main/java/ch/duartesantos/opengym/WidgetLogger.java')
   const swift = activity.slice(activity.indexOf('enum WidgetLogger'))

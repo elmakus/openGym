@@ -1,0 +1,172 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, beforeEach } from 'vitest'
+import { convertWeight } from './units.js'
+
+// ADP facts captured by the phone's own live surfaces (the Lock Screen, Android's notification):
+// the card carries the numbers it shows and the set's stable id, and a late tap applies those
+// facts, never today's recommendation. A legacy tap with no evidence stays conservative.
+const L = await import('./live-activity.js')
+
+const set = (over = {}) => ({ w: 60, r: 8, done: false, ...over })
+const entry = (id, sets, over = {}) => ({ id, target: { mode: 'reps', restSec: 120 }, planned: { policy: 'adp' }, sets, ...over })
+const S = (active, over = {}) => ({ unit: 'kg', restSec: 90, accent: 'lime', effort: 'rir', active, ...over })
+
+describe('ADP live snapshot', () => {
+  it('carries the stored numbers, explicit zero and stable sid only for ADP sets', () => {
+    const A = { id: 'w1', cur: 0, entries: [entry('0017', [
+      set({ sid: 's1', w: 30 }),
+      set({ sid: 's2', w: 0, r: 8, adpZero: true, weightOrigin: 'manual' }),
+      set({ sid: 's3', w: 20 }),
+    ])] }
+    const live = L.buildLiveActivity(S(A))
+    expect(live.state.cur).toMatchObject({ sid: 's1', adp: { w: 30, r: 8, u: 'kg', e: true } })
+    expect(live.state.cur.adp).not.toHaveProperty('z')
+    expect(live.state.ahead[0]).toMatchObject({ sid: 's2', adp: { w: 0, r: 8, u: 'kg', e: true, z: true } })
+    // The third carried set has no − + list, but still has the numbers Log set needs.
+    expect(live.state.ahead[1]).toMatchObject({ sid: 's3', adp: { w: 20, r: 8 } })
+    expect(live.state.ahead[1].adj).toBeUndefined()
+
+    const plain = { ...A, entries: [{ ...A.entries[0], planned: { policy: 'double' } }] }
+    expect(L.buildLiveActivity(S(plain)).state.cur.adp).toBeUndefined()
+  })
+
+  it('does not invent the other limb of a per-side set', () => {
+    const side = (over = {}) => ({ w: 20, r: 4, done: false, ...over })
+    const paired = set({ sid: 'p', w: 20, r: 8, sides: { L: side(), R: side() } })
+    const A = { id: 'w1', cur: 0, entries: [entry('0190', [paired], { target: { mode: 'reps', side: true } })] }
+    expect(L.buildLiveActivity(S(A)).state.cur.adp).toMatchObject({
+      u: 'kg', e: true, side: 'L',
+      L: { w: 20, r: 4 }, R: { w: 20, r: 4 },
+    })
+    const missing = { ...paired, sides: { L: side(), R: { w: 20, done: false } } }
+    const B = { ...A, entries: [entry('0190', [missing], { target: { mode: 'reps', side: true } })] }
+    expect(L.buildLiveActivity(S(B)).state.cur.adp).toBeUndefined()
+  })
+
+  it('stays inside the 4 KB budget with a full ADP card', () => {
+    const long = 'ท่าบริหารกล้ามเนื้อที่ยาวมากเป็นพิเศษ'.repeat(3)
+    const A = { id: 'w3', cur: 0, entries: Array.from({ length: 10 }, (_, k) => entry('x' + k, Array.from({ length: 4 }, (_, i) => set({ sid: `s${k}-${i}`, w: 123.4567, r: 12 })), { target: { name: long + k, mode: 'reps' } })) }
+    const live = L.buildLiveActivity(S(A))
+    expect(new TextEncoder().encode(JSON.stringify(live)).length).toBeLessThanOrEqual(3600)
+  })
+})
+
+describe('ADP live event identity', () => {
+  const A = () => ({ id: 'w1', cur: 0, entries: [entry('0025', [
+    set({ sid: 'a', w: 60 }), set({ sid: 'b', w: 62.5 }),
+  ])] })
+  let state, calls, unbind
+  const getState = () => ({ S: state })
+  beforeEach(() => {
+    localStorage.clear(); L._resetLiveActivity(); state = S(A()); calls = []
+    unbind = L.bindLiveActions({ setDone: (idx, i, opts) => { calls.push([idx, i, opts]) } })
+  })
+
+  it('finds a set by sid after the rows moved, not by the old position', () => {
+    state.active.entries[0].sets.reverse()
+    L.applyLiveEvents([{ id: 'e1', type: 'setDone', wid: 'w1', sid: 'b', entryIdx: 0, setIdx: 1, at: 5 }], getState)
+    expect(calls).toHaveLength(1)
+    expect(calls[0].slice(0, 2)).toEqual([0, 0])
+    expect(calls[0][2].at).toBe(5)
+  })
+
+  it('drops a removed sid instead of ticking the row now at that position', () => {
+    L.applyLiveEvents([{ id: 'e1', type: 'setDone', wid: 'w1', sid: 'gone', entryIdx: 0, setIdx: 0, at: 5 }], getState)
+    expect(calls).toEqual([])
+  })
+
+  it('finds the set to adjust by sid after the rows moved', () => {
+    state.active.entries[0].sets.reverse()
+    const withStore = () => ({ S: state, update: fn => fn(state) })
+    L.applyLiveEvents([{ id: 'e1', type: 'adjust', wid: 'w1', sid: 'a', entryIdx: 0, setIdx: 0, field: 'w', value: 70 }], withStore)
+    expect(state.active.entries[0].sets[1]).toMatchObject({ w: 70, weightOrigin: 'manual' })
+    expect(state.active.entries[0].sets[0]).toMatchObject({ w: 62.5 })
+  })
+
+  it('still takes a legacy event with no sid at its position', () => {
+    L.applyLiveEvents([{ id: 'e1', type: 'setDone', wid: 'w1', exId: '0025', entryIdx: 0, setIdx: 1, at: 5 }], getState)
+    expect(calls.map(c => c.slice(0, 2))).toEqual([[0, 1]])
+  })
+
+  it('the in-app card log carries the same stable facts', () => {
+    expect(L.liveActionEvent('log', state)).toMatchObject({
+      type: 'setDone', sid: 'a', effort: true, adp: { w: 60, r: 8, u: 'kg', e: true },
+    })
+  })
+
+  it('hands a captured snapshot to the screen atomically, with logging-time Effort', () => {
+    const adp = { w: 62.5, r: 8, u: 'kg', e: false }
+    L.applyLiveEvents([{ id: 'e1', type: 'setDone', wid: 'w1', sid: 'b', at: 5, effort: false, adp }], getState)
+    expect(calls[0][2].effort).toBe(false)
+    expect(calls[0][2].beforeTick).toBeTypeOf('function')
+    calls[0][2].beforeTick(state, undefined)
+    expect(state.active.entries[0].sets[1]).toMatchObject({ w: 62.5, r: 8, adpReps: { manual: true } })
+  })
+})
+
+describe('applying ADP live facts', () => {
+  const active = (row, over = {}) => ({ active: { id: 'w1', entries: [entry('0017', [row], over)] } })
+
+  it('writes the captured zero as proof only when it was explicit', () => {
+    const s = active({ sid: 's', w: 20, r: 8, done: false, adpWeight: { before: 20, after: 0 } })
+    L.applyLiveSnapshot(s, 0, 0, { w: 0, r: 8, u: 'kg', e: true, z: true })
+    expect(s.active.entries[0].sets[0]).toMatchObject({ w: 0, r: 8, adpZero: true })
+    const t = active({ sid: 's', w: 20, r: 8, done: false, adpWeight: { before: 20, after: 0 } })
+    L.applyLiveSnapshot(t, 0, 0, { w: 0, r: 8, u: 'kg', e: true })
+    expect(t.active.entries[0].sets[0]).toMatchObject({ w: 0, r: 8 })
+    expect(t.active.entries[0].sets[0]).not.toHaveProperty('adpZero')
+  })
+
+  it('a missing weight proves nothing and invents no reps or effort', () => {
+    const s = active({ sid: 's', w: 0, r: 8, done: false, adpZero: true })
+    L.applyLiveSnapshot(s, 0, 0, null)
+    const row = s.active.entries[0].sets[0]
+    expect(row).toMatchObject({ w: 0, r: 8, adpUnverified: true })
+    expect(row).not.toHaveProperty('adpZero')
+    expect(row).not.toHaveProperty('adpReps')
+    expect(row).not.toHaveProperty('adpEffort')
+  })
+
+  it('writes each factual side separately and leaves a completed limb alone', () => {
+    const s = active({
+      sid: 'p', w: 20, r: 8, done: false,
+      sides: { L: { w: 20, r: 4, done: true }, R: { w: 20, r: 4, done: false, adpZero: true } },
+    }, { target: { mode: 'reps', side: true } })
+    L.applyLiveSnapshot(s, 0, 0, { u: 'kg', e: true, side: 'R', L: { w: 20, r: 4 }, R: { w: 0, r: 4, z: true } }, 'R')
+    const row = s.active.entries[0].sets[0]
+    expect(row.sides.L).toEqual({ w: 20, r: 4, done: true })
+    expect(row.sides.R).toMatchObject({ w: 0, r: 4, adpZero: true })
+    expect(row).toMatchObject({ w: 20, r: 8 })
+  })
+
+  it('converts a captured profile-unit weight if the profile switched meanwhile', () => {
+    const s = { unit: 'lb', active: { id: 'w1', entries: [entry('0017', [{ sid: 's', w: 220.5, r: 8, done: false }])] } }
+    L.applyLiveSnapshot(s, 0, 0, { w: 100, r: 8, u: 'kg' })
+    expect(s.active.entries[0].sets[0].w).toBe(convertWeight(100, 'kg', 'lb'))
+  })
+
+  it('converts a per-side limb from the snapshot root unit', () => {
+    const side = w => ({ w, r: 4, done: false })
+    const s = { unit: 'lb', active: { id: 'w1', entries: [entry('0017', [{ sid: 'p', w: 100, r: 8, done: false, sides: { L: side(100), R: side(100) } }], { target: { mode: 'reps', side: true } })] } }
+    L.applyLiveSnapshot(s, 0, 0, { u: 'kg', e: true, side: 'R', L: { w: 100, r: 4 }, R: { w: 100, r: 4 } }, 'R')
+    expect(s.active.entries[0].sets[0].sides.L.w).toBe(100)
+    expect(s.active.entries[0].sets[0].sides.R.w).toBe(convertWeight(100, 'kg', 'lb'))
+  })
+
+  it('leaves a completed row untouched', () => {
+    const done = { sid: 's', w: 60, r: 8, done: true, adpZero: false }
+    const s = active(done)
+    L.applyLiveSnapshot(s, 0, 0, { w: 0, r: 10, u: 'kg', z: true })
+    expect(s.active.entries[0].sets[0]).toEqual(done)
+  })
+})
+
+it('captures deliberate zero prescriptions and excludes incomplete positive legacy facts', () => {
+  const a = { id: 'w', entries: [entry('0017', [set({sid: 'z', w: 0, adpZero: true})])] }
+  expect(L.adpLiveSnapshot(S(a), a, 0, 0)).toMatchObject({ w: 0, z: true })
+  const s = S({ id: 'w', entries: [entry('0017', [set({sid: 'p', w: 30})])] })
+  L.applyLiveSnapshot(s, 0, 0, null)
+  expect(s.active.entries[0].sets[0]).toMatchObject({w: 30, adpUnverified: true})
+  L.applyLiveSnapshot(s, 0, 0, {w: 25, r: 8, u: 'kg'})
+  expect(s.active.entries[0].sets[0]).not.toHaveProperty('adpUnverified')
+})

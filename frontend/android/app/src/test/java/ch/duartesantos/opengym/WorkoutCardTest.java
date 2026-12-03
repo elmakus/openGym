@@ -58,6 +58,58 @@ public class WorkoutCardTest {
     }
 
     @Test
+    public void logSetCarriesTheStableIdAndTheAdpSnapshotItShowed() throws Exception {
+        JSONObject st = laid();
+        JSONObject cur = st.getJSONObject("cur");
+        cur.put("sid", "s1");
+        cur.put("adp", new JSONObject("{\"w\":80,\"r\":8,\"u\":\"kg\",\"e\":false}"));
+        WorkoutCard.Move m = WorkoutCard.logSet(st, "w1", "0:1", NOW);
+        assertNotNull(m);
+        assertEquals("s1", m.event.getString("sid"));
+        assertEquals(false, m.event.getBoolean("effort"));
+        assertEquals(80, m.event.getJSONObject("adp").getDouble("w"), 0.0001);
+        assertEquals(8, m.event.getJSONObject("adp").getInt("r"));
+        assertEquals("kg", m.event.getJSONObject("adp").getString("u"));
+    }
+
+    @Test
+    public void aWeightStepToZeroIsExplicitAndTravelsWithLogSet() throws Exception {
+        JSONObject st = laid();
+        JSONObject cur = st.getJSONObject("cur");
+        cur.put("sid", "s1");
+        cur.put("adp", new JSONObject("{\"w\":80,\"r\":8,\"u\":\"kg\",\"e\":true}"));
+        cur.put("adj", new JSONObject("{\"w\":{\"v\":[0,80],\"t\":[\"0 kg\",\"80 kg\"],\"i\":1}}"));
+        WorkoutCard.Move down = WorkoutCard.adjust(st, "w1", "0:1", "w", -1, NOW);
+        assertNotNull(down);
+        assertEquals(0, down.event.getDouble("value"), 0.0001);
+        assertEquals("s1", down.event.getString("sid"));
+        assertEquals(true, down.state.getJSONObject("cur").getJSONObject("adp").getBoolean("z"));
+        WorkoutCard.Move log = WorkoutCard.logSet(down.state, "w1", "0:1", NOW + 1);
+        assertNotNull(log);
+        assertTrue(log.event.getJSONObject("adp").getBoolean("z"));
+        // Stepping back up is no zero intent any more.
+        WorkoutCard.Move up = WorkoutCard.adjust(down.state, "w1", "0:1", "w", 1, NOW + 2);
+        assertFalse(up.state.getJSONObject("cur").getJSONObject("adp").has("z"));
+    }
+
+    @Test
+    public void aPerSideWeightStepOnlyChangesTheSnapshotLimbItShowed() throws Exception {
+        JSONObject st = laid();
+        JSONObject cur = st.getJSONObject("cur");
+        cur.put("sid", "p1");
+        cur.put("adp", new JSONObject("{\"u\":\"kg\",\"e\":true,\"side\":\"R\","
+                + "\"L\":{\"w\":20,\"r\":4},\"R\":{\"w\":20,\"r\":4}}"));
+        cur.put("adj", new JSONObject("{\"w\":{\"v\":[0,20],\"t\":[\"0 kg\",\"20 kg\"],\"i\":1}}"));
+        WorkoutCard.Move m = WorkoutCard.adjust(st, "w1", "0:1", "w", -1, NOW);
+        assertNotNull(m);
+        JSONObject adp = m.state.getJSONObject("cur").getJSONObject("adp");
+        assertEquals(20, adp.getJSONObject("L").getDouble("w"), 0.0001);
+        assertEquals(0, adp.getJSONObject("R").getDouble("w"), 0.0001);
+        assertTrue(adp.getJSONObject("R").getBoolean("z"));
+        assertFalse(adp.getJSONObject("L").has("z"));
+    }
+
+    @Test
     public void aButtonFromACardThatMovedOnDoesNothing() throws Exception {
         assertNull(WorkoutCard.logSet(state(), "w1", "0:0", NOW));
         assertNull(WorkoutCard.nextExercise(state(), "w1", "1:0", NOW));

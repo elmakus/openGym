@@ -44,9 +44,30 @@ struct WorkoutActivityAttributes: ActivityAttributes {
 
     /// One set as the activity shows it, with the rest that follows it.
     struct SetInfo: Codable, Hashable {
+        /// ADP's logging-time facts (lib/live-activity.js adpLiveSnapshot): the stored numbers the
+        /// card showed, the explicit zero a hand entered, the profile unit they were captured in,
+        /// whether Effort was on then, and each per-side limb when both are factual.
+        struct AdpSide: Codable, Hashable {
+            var w: Double?
+            var r: Double?
+            var z: Bool?
+        }
+        struct Adp: Codable, Hashable {
+            var w: Double?
+            var r: Double?
+            var z: Bool?
+            var u: String?
+            var e: Bool?
+            var side: String?
+            var L: AdpSide?
+            var R: AdpSide?
+        }
         var exId: String
         var entryIdx: Int
         var setIdx: Int
+        /// The running workout's stable row id (#1162), so a late tap finds this set wherever it moved.
+        var sid: String?
+        var adp: Adp?
         var exName: String
         var setLine: String
         var target: String
@@ -593,10 +614,19 @@ enum LiveActivityTick {
         let state = activity.content.state
         // A button from a state already moved on (two quick taps): that set is ticked already.
         guard let cur = state.cur, cur.exId == exId, cur.entryIdx == entryIdx, cur.setIdx == setIdx else { return }
-        if queue { enqueue(activity, [
-            "id": UUID().uuidString, "type": "setDone", "wid": wid, "exId": exId,
-            "entryIdx": entryIdx, "setIdx": setIdx, "at": (now.timeIntervalSince1970 * 1000).rounded(),
-        ]) }
+        if queue {
+            var ev: [String: Any] = [
+                "id": UUID().uuidString, "type": "setDone", "wid": wid, "exId": exId,
+                "entryIdx": entryIdx, "setIdx": setIdx, "at": (now.timeIntervalSince1970 * 1000).rounded(),
+            ]
+            if let sid = cur.sid, !sid.isEmpty { ev["sid"] = sid }
+            if let adp = cur.adp {
+                if let data = try? JSONEncoder().encode(adp),
+                   let object = try? JSONSerialization.jsonObject(with: data) { ev["adp"] = object }
+                if let e = adp.e { ev["effort"] = e }
+            }
+            enqueue(activity, ev)
+        }
         var next = state
         next.cur = state.ahead.first
         next.ahead = Array(state.ahead.dropFirst())
@@ -739,11 +769,23 @@ enum LiveActivityTick {
         }
         let value = list.v[j]
         guard value.isFinite else { return }
-        enqueue(activity, [
+        var ev: [String: Any] = [
             "id": UUID().uuidString, "type": "adjust", "wid": wid, "exId": cur.exId,
             "entryIdx": entryIdx, "setIdx": setIdx, "field": field, "value": value,
             "at": (now.timeIntervalSince1970 * 1000).rounded(),
-        ])
+        ]
+        if let sid = cur.sid, !sid.isEmpty { ev["sid"] = sid }
+        if field == "w" || field == "r", var adp = cur.adp {
+            if let side = adp.side, side == "L" || side == "R" {
+                var limb = (side == "L" ? adp.L : adp.R) ?? SetInfo.AdpSide(w: nil, r: nil, z: nil)
+                if field == "w" { limb.w = value; limb.z = value == 0 ? true : nil }
+                else { limb.r = value }
+                if side == "L" { adp.L = limb } else { adp.R = limb }
+            } else if field == "w" { adp.w = value; adp.z = value == 0 ? true : nil }
+            else { adp.r = value }
+            cur.adp = adp
+        }
+        enqueue(activity, ev)
         list.i = j
         var adj = cur.adj ?? [:]
         adj[field] = list
@@ -822,7 +864,9 @@ enum LiveActivityTick {
         var ev: [String: Any] = ["id": id, "type": kind, "wid": wid, "at": (now.timeIntervalSince1970 * 1000).rounded()]
         switch kind {
         case "prev": ev["fromEntryIdx"] = entryIdx
-        case "warm": ev["exId"] = exId; ev["entryIdx"] = entryIdx; ev["setIdx"] = setIdx
+        case "warm":
+            ev["exId"] = exId; ev["entryIdx"] = entryIdx; ev["setIdx"] = setIdx
+            if let cur = state.cur, cur.entryIdx == entryIdx, cur.setIdx == setIdx, let sid = cur.sid { ev["sid"] = sid }
         case "addSet": ev["exId"] = exId; ev["entryIdx"] = entryIdx
         default: ev["on"] = !(state.paused ?? false)
         }

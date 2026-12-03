@@ -135,6 +135,12 @@ final class WorkoutCard {
             ev.put("exId", cur.optString("exId"));
             ev.put("entryIdx", cur.optInt("entryIdx"));
             ev.put("setIdx", cur.optInt("setIdx"));
+            if (cur.has("sid") && !cur.isNull("sid")) ev.put("sid", cur.optString("sid"));
+            JSONObject adp = cur.optJSONObject("adp");
+            if (adp != null) {
+                ev.put("adp", new JSONObject(adp.toString()));
+                if (adp.has("e") && !adp.isNull("e")) ev.put("effort", adp.optBoolean("e"));
+            }
             JSONObject next = copy(state);
             JSONArray ahead = state.optJSONArray("ahead");
             JSONObject nextCur = ahead != null && ahead.length() > 0 ? ahead.optJSONObject(0) : null;
@@ -421,9 +427,22 @@ final class WorkoutCard {
             ev.put("setIdx", cur.optInt("setIdx"));
             ev.put("field", field);
             ev.put("value", value);
+            if (cur.has("sid") && !cur.isNull("sid")) ev.put("sid", cur.optString("sid"));
             JSONObject next = copy(state);
             JSONObject c = next.getJSONObject("cur");
             c.getJSONObject("adj").getJSONObject(field).put("i", j);
+            JSONObject adp = c.optJSONObject("adp");
+            if (adp != null && ("w".equals(field) || "r".equals(field))) {
+                String side = adp.optString("side", "");
+                JSONObject limb = "L".equals(side) || "R".equals(side) ? adp.optJSONObject(side) : null;
+                if (limb != null) {
+                    limb.put(field, value);
+                    if ("w".equals(field)) { if (value == 0) limb.put("z", true); else limb.remove("z"); }
+                } else if (!adp.has("L") && !adp.has("R")) {
+                    adp.put(field, value);
+                    if ("w".equals(field)) { if (value == 0) adp.put("z", true); else adp.remove("z"); }
+                }
+            }
             JSONObject tv = c.optJSONObject("tv");
             if (tv == null) { tv = new JSONObject(); c.put("tv", tv); }
             tv.put(tileKey(field), t.optString(j, ""));
@@ -464,7 +483,10 @@ final class WorkoutCard {
             JSONObject next = copy(state);
             switch (kind) {
                 case "prev": ev.put("fromEntryIdx", cur.optInt("entryIdx")); break;
-                case "warm": ev.put("exId", cur.optString("exId")); ev.put("entryIdx", cur.optInt("entryIdx")); ev.put("setIdx", cur.optInt("setIdx")); break;
+                case "warm":
+                    ev.put("exId", cur.optString("exId")); ev.put("entryIdx", cur.optInt("entryIdx")); ev.put("setIdx", cur.optInt("setIdx"));
+                    if (cur.has("sid") && !cur.isNull("sid")) ev.put("sid", cur.optString("sid"));
+                    break;
                 case "addSet": ev.put("exId", cur.optString("exId")); ev.put("entryIdx", cur.optInt("entryIdx")); break;
                 default:
                     boolean on = !state.optBoolean("paused", false);
