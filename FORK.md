@@ -31,11 +31,7 @@ Candidates only, not implementation commitments. Compare against the current ups
 
 | Idea | Reference |
 | --- | --- |
-| Preview the next workout's working sets and optionally override them for that session only | [Go Hevier — Routines, D128](https://github.com/lodepav/openGym-Hevier/blob/hevier/main/hevier/FEATURES.md#routines) |
-| Suggest exercise substitutions from previous swaps and the current gym's history | [Go Hevier — Workout, D129](https://github.com/lodepav/openGym-Hevier/blob/hevier/main/hevier/FEATURES.md#workout) |
 | Strength trends grouped by exercise and muscle | [Go Hevier — D140–141](https://github.com/lodepav/openGym-Hevier/blob/hevier/main/hevier/FEATURES.md#home-navigation-and-look) |
-| Compare machine-brand histories side by side and track cable ratios | [Go Hevier — D96, D43](https://github.com/lodepav/openGym-Hevier/blob/hevier/main/hevier/FEATURES.md#gyms-machines-and-labels) |
-| Move already logged sets to the correct exercise | [faekz0r/openGym](https://github.com/faekz0r/openGym/commit/49ecf487) |
 
 ## Merged upstream
 
