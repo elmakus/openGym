@@ -4143,11 +4143,11 @@ function dailyCheckinSheet(routineIds, opts) {
 // so the sets ticked on it find it, and its start time, however late the phone hears of it.
 export function beginWorkout(routineIds, bw, { id = null, start = null, lead = null, lighter = null } = {}) {
   const st = S()
-  const built = buildCombinedEntries(st, routineIds)
-  const { routineIds: rids, routines } = built
   // The leftovers keep their own routine's `rid`, so the history reads them back per routine;
   // the session stays today's (routineIds), so the plan and the queue count today only.
   const first = leadEntries(st, lead)
+  const built = buildCombinedEntries(st, routineIds, first.length)
+  const { routineIds: rids, routines } = built
   const entries = first.length ? [...first, ...built.entries] : built.entries
   const startAt = Number.isFinite(start) && start > 0 ? start : Date.now()
   update(s => {

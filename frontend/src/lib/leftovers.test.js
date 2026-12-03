@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { leftoversOf, leftoversBefore, leadEntries, LEFTOVER_DAYS } from './leftovers.js'
+import { buildCombinedEntries } from './session-merge.js'
 
 const TODAY = '2026-11-06'
 const base = (over = {}) => ({
@@ -36,6 +37,19 @@ describe('leftovers', () => {
     expect(leftoversBefore(base(), TODAY, ['core']).ex).toEqual([{ rid: 'legs', id: '0032' }, { rid: 'legs', id: '0585' }])
     expect(leftoversBefore(base(), TODAY, ['core']).routines).toEqual([{ id: 'legs', name: 'Legs' }])
     expect(leftoversBefore(base(), TODAY, ['legs', 'core'])).toBeNull()
+  })
+  it('starts the remaining exercises in their new whole-session position, then the planned routine', () => {
+    const S = base({ lastFrom: 'compatible' })
+    S.routines[0].ex[1] = { id: '0032', sets: 3, reps: 8, weight: 20, prog: 'linear' }
+    S.workouts.push({ id: 'w0', d: '2026-11-04', start: 1, entries: [{
+      id: '0032', rid: 'legs', planned: { sets: 3, reps: 8, policy: 'linear', first: true },
+      target: { sets: 3, reps: 8 }, sets: Array.from({ length: 3 }, () => ({ w: 50, r: 8, done: true }))
+    }] })
+    const lead = leadEntries(S, leftoversBefore(S, TODAY, ['core']))
+    expect(lead.map(e => e.planned.first)).toEqual([true, false])
+    expect(lead[0].sets[0].w).toBe(52.5)
+    const next = buildCombinedEntries(S, ['core'], lead.length).entries
+    expect(next[0].planned.first).toBe(false)
   })
   it('builds their session entries like Start does, stamped with their routine', () => {
     const S = base()

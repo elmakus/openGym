@@ -19,7 +19,7 @@ import { buildSessionEntries } from './session-start.js'
  * Returns `{ entries, routineIds, routines }` — `routineIds` / `routines` are the resolved,
  * de-duplicated list, so a caller stores exactly what was built.
  */
-export function buildCombinedEntries(st, routineIds) {
+export function buildCombinedEntries(st, routineIds, offset = 0, include) {
   const seen = new Set()
   const routines = [].concat(routineIds ?? [])
     .filter(id => id && !seen.has(id) && seen.add(id))
@@ -27,7 +27,8 @@ export function buildCombinedEntries(st, routineIds) {
     .filter(Boolean)
   const entries = []
   for (const r of routines) {
-    entries.push(...buildSessionEntries(st, r, entries.length).map(e => ({ ...e, rid: r.id })))
+    const includeId = include ? id => include(r.id, id) : undefined
+    entries.push(...buildSessionEntries(st, r, offset + entries.length, includeId).map(e => ({ ...e, rid: r.id })))
   }
   return { entries, routineIds: routines.map(r => r.id), routines }
 }

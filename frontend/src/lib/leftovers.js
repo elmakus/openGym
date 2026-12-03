@@ -62,5 +62,5 @@ export function leadEntries(S, lead) {
   if (!lead?.ex?.length) return []
   const want = new Set(lead.ex.map(x => `${x.rid}|${x.id}`))
   const rids = [...new Set(lead.ex.map(x => x.rid))]
-  return buildCombinedEntries(S, rids).entries.filter(e => want.has(`${e.rid}|${e.id}`))
+  return buildCombinedEntries(S, rids, 0, (rid, id) => want.has(`${rid}|${id}`)).entries
 }

@@ -316,17 +316,20 @@ function freestyleEntry(st, id, cfg) {
 // into real work must exclude only its own exercises. The merge helper (lib/session-merge.js)
 // stamps `entry.rid`, so the single-routine and combined paths share this builder unchanged; it
 // only reads the routine's id, to start each exercise from that routine's own history (#216).
-export function buildSessionEntries(st, r, offset = 0) {
+export function buildSessionEntries(st, r, offset = 0, includeId) {
   // The prescription is applied as the session is built, so you walk up to the bar with the
   // right weight already on the screen instead of being told about it afterwards.
   const noProg = r?.excludeFromProgression === true
+  const first = offset === 0 ? (includeId ? r?.ex.findIndex(cfg => includeId(cfg.id)) : 0) : -1
   const entries = (r ? r.ex : []).map((cfg, i) => {
-    const { deload, ...built } = buildPlannedEntry(st, cfg, r, { noProg, first: offset + i === 0 })
+    const { deload, ...built } = buildPlannedEntry(st, cfg, r, { noProg, first: i === first })
     // A programme's deload week stays out of progression, as a deload routine does.
     return { id: cfg.id, sg: cfg.sg, ...built, ...(noProg || deload ? { noProg: true } : {}) }
   })
   // The rows a coach or planner set for this routine on this day (#972, lib/session-targets.js),
   // in place of the prescription's; the routine and its targets stay what they built.
-  return withSessionTarget(st, r, entries, st?.active?.d || todayISO(), TARGET_HELPERS)
+  const targeted = withSessionTarget(st, r, entries, st?.active?.d || todayISO(), TARGET_HELPERS)
+  // Keep original slot indices until scheduled targets have been applied.
+  return includeId ? targeted.filter(e => includeId(e.id)) : targeted
 }
 const TARGET_HELPERS = { modeOf, isPerSide }
