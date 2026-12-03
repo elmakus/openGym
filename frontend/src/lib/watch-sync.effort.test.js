@@ -156,3 +156,15 @@ describe('ADP direct watch tick evidence', () => {
     expect(read(s)).not.toHaveProperty('adpZero')
   })
 })
+
+it('a late native tick with a removed sid never consumes another row zero intent', () => {
+  const e = { id: '0841', planned: { policy: 'adp', adpGoal: null }, sets: [
+    { sid: 'replacement', w: 0, r: 12, done: false, adpZero: true },
+  ] }
+  const s = { workouts: [{ id: 'w', entries: [e] }] }
+  patchSetIn(s, { wid: 'w', exId: '0841', entryIdx: 0, setIdx: 0, sid: 'removed' }, { done: true, r: 8, at: 2000 })
+  expect(e.sets[0]).toEqual({ sid: 'replacement', w: 0, r: 12, done: false, adpZero: true })
+  expect(e.sets[1]).toMatchObject({ sid: 'removed', w: null, r: 8, done: true })
+  expect(e.sets[1]).not.toHaveProperty('adpZero')
+  expect(e.sets[1]).not.toHaveProperty('adpAnchor')
+})

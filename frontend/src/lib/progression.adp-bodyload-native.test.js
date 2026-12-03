@@ -5,6 +5,7 @@ import { buildSessionEntries } from './session-start.js'
 import { buildCompletedWorkout } from './finish-workout.js'
 import { EXDB } from './exercises.js'
 import { storedWeight, viewRow } from './ex-unit.js'
+import { convertStateUnit } from './units.js'
 
 const assisted = '0017'
 const weighted = '0841'
@@ -311,4 +312,22 @@ it('drops unfinished zero intent on leaving ADP but preserves completed zero fac
   expect(e.sets[1].w).toBe(0)
   expect(e.sets[1]).not.toHaveProperty('adpZero')
   expect(e.sets[1]).not.toHaveProperty('adpWeight')
+})
+
+it('keeps verified and unknown zero baselines distinct across a kg/lb switch and undo', () => {
+  const e = entry(assisted, [row(0, 6, { adpZero: true }), open(0, { adpZero: true }), open(0)])
+  const s = active(e, 80)
+  apply(s)
+  const lb = convertStateUnit(s, 'lb')
+  const rows = lb.active.entries[0].sets
+  expect(rows[1].adpWeight).toMatchObject({ before: 0, after: rows[1].w, beforeZero: true })
+  expect(rows[2].adpWeight).not.toHaveProperty('beforeZero')
+  expect(rows[2].adpWeight.before).toBe(0)
+  rows[0].done = false
+  apply(lb)
+  expect(rows[0].w).toBe(0)
+  const restored = lb.active.entries[0].sets
+  expect(restored[1]).toMatchObject({ w: 0, adpZero: true })
+  expect(restored[2].w).toBe(0)
+  expect(restored[2]).not.toHaveProperty('adpZero')
 })
