@@ -87,3 +87,7 @@ describe('insertRowAt (undo of a removed set)', () => {
     expect(removeRowAt(rows, 0)).toEqual(rows)
   })
 })
+
+it('does not copy logging-time ADP effort evidence to an unticked set', () => {
+  expect(copyRowAt([{ w: 60, r: 8, done: true, adpEffort: true }], 0)[1]).not.toHaveProperty('adpEffort')
+})

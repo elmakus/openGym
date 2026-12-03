@@ -491,7 +491,7 @@ export function applyLiveEvents (events, getState) {
       if (!handlers) break
       const idx = entryIndexOf(A, ev)
       const set = idx >= 0 ? A.entries[idx].sets?.[ev.setIdx] : null
-      if (set && !set.done) handlers.setDone(idx, ev.setIdx, { at: num(ev.at) })
+      if (set && !set.done) handlers.setDone(idx, ev.setIdx, { at: num(ev.at), ...(typeof ev.effort === 'boolean' ? { effort: ev.effort } : {}) })
     } else if (ev.type === 'next' && ours) {
       if (!handlers) break
       const to = nextExerciseTarget(A, ev.fromEntryIdx)
@@ -652,7 +652,7 @@ export function liveActionEvent (k, S, { timer = null, now = Date.now() } = {}) 
   const at = cur ? { exId: String(A.entries[cur.entryIdx].id), entryIdx: cur.entryIdx, setIdx: cur.setIdx } : null
   const resting = !!(timer && !timer.ready && timer.kind !== 'switch')
   switch (k) {
-    case 'log': return at ? { ...base, type: 'setDone', ...at } : null
+    case 'log': return at ? { ...base, type: 'setDone', ...at, ...(A.entries[cur.entryIdx].planned?.policy === 'adp' ? { effort: effortOf(S) !== 'none' } : {}) } : null
     case 'next': return cur ? { ...base, type: 'next', fromEntryIdx: A.cur || 0 } : null
     case 'prev': return { ...base, type: 'prev', fromEntryIdx: A.cur || 0 }
     case 'restSkip': return resting ? { ...base, type: 'restSkip' } : null

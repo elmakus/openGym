@@ -169,7 +169,7 @@ export function adpEffectiveReps(row, goal, effortEnabled) {
   if (!target) return null
   const rating = Number.isFinite(row.rir) || (row.rir == null && Number.isFinite(row.rpe)) ? rirOf(row) : null
   const rir = Number.isFinite(rating) && rating >= 0 && rating <= 10 ? rating
-    : effortEnabled && isFailureSet(row) ? 0 : target.rirMax
+    : (typeof row.adpEffort === 'boolean' ? row.adpEffort : effortEnabled) === true && isFailureSet(row) ? 0 : target.rirMax
   return row.r + rir - target.rirMax
 }
 

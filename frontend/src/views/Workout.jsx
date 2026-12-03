@@ -2323,7 +2323,7 @@ function ActiveWorkout() {
     // Spoken cues (Settings → Timer alerts → Voice): the style's line for a record, or a clip.
     cues.record()
   }
-  const toggle = (idx, i, side, { quiet = false, onFocusProgress } = {}) => {
+  const toggle = (idx, i, side, { quiet = false, onFocusProgress, logEffort } = {}) => {
     // Ticking a set ends the typing in that row: drop the keyboard before the rest timer, the
     // effort sheet or the next exercise moves in. WebKit keeps the input focused across the
     // button tap, and a focused input with its keyboard gone is what leaves the tab bar
@@ -2338,6 +2338,13 @@ function ActiveWorkout() {
       // recomputed by toggleSide, so every completion check below still reads a single boolean.
       if (side) e.sets[i] = toggleSide(e.sets[i], side)
       else e.sets[i].done = !e.sets[i].done
+      if (e.planned?.policy === 'adp') {
+        const fact = side ? e.sets[i].sides[side] : e.sets[i]
+        // Native delayed ticks have no logging-time setting; never infer it from today.
+        const logged = logEffort === undefined ? effortOf(s) !== 'none' : logEffort
+        if (fact.done && typeof logged === 'boolean') fact.adpEffort = logged
+        else delete fact.adpEffort
+      }
       checked = e.sets[i].done
       // When the work happened, for the session's end (lib/finish-workout.js sessionEnd).
       if (!editing && (side ? e.sets[i].sides[side].done : checked)) e.sets[i].at = Date.now()
@@ -2548,7 +2555,7 @@ function ActiveWorkout() {
       })
       if (!wasDone) {
         const before = useUI.getState().timer
-        toggleRef.current(idx, i, oneSide || undefined)
+        toggleRef.current(idx, i, oneSide || undefined, { logEffort: null })
         // The rest is the watch's: it ends when the one the watch started for this set ends (or
         // there is none when the watch started none), counted from the tick at the wrist for a
         // watch that does not say (restLagSec), so a set done long ago starts no rest here now.
@@ -2609,19 +2616,19 @@ function ActiveWorkout() {
     setDone: (idx, i, { at }) => {
       const A = useStore.getState().S.active
       if (!A || A.editingWorkoutId || A.entries?.[idx]?.sets?.[i]?.done) return
-      tickRowRef.current(idx, i, { quiet: true })
+      tickRowRef.current(idx, i, { quiet: true, logEffort: null })
       if (at) mutEntry(idx, en => { const set = en.sets[i]; if (set?.done) set.at = at })
     },
   }), [])
   useEffect(() => bindLiveActions({
-    setDone: (idx, i, { at }) => {
+    setDone: (idx, i, { at, effort }) => {
       const A = useStore.getState().S.active
       if (!A || A.editingWorkoutId || A.entries?.[idx]?.sets?.[i]?.done) return
       const restBefore = useUI.getState().timer
       // Log set on a hold that is running: the hold ends there, with what was held up to the tap.
       const wk = useUI.getState().work
       if (wk?.owner && wk.owner.idx === idx && wk.owner.i === i && useUI.getState().finishWorkEarly) { useUI.getState().finishWorkEarly(at || Date.now()); return }
-      tickRowRef.current(idx, i)
+      tickRowRef.current(idx, i, { logEffort: typeof effort === 'boolean' ? effort : null })
       if (!at) return
       mutEntry(idx, en => { const set = en.sets[i]; if (set?.done) set.at = at })
       // The rest this tick started began at the tap, which the Lock Screen has been counting

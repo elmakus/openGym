@@ -10,6 +10,7 @@ import Workout, { _resetHintQuiet } from './Workout.jsx'
 import { DEF, useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { applyEvents, _resetWatchSync } from '../lib/watch-sync.js'
+import { applyLiveEvents, liveActionEvent } from '../lib/live-activity.js'
 
 vi.mock('../lib/sound.js', () => ({ prepareAudio: vi.fn(), beep: vi.fn(), chime: vi.fn(), vibrate: vi.fn(), alertBuzz: vi.fn(), unlock: vi.fn() }))
 vi.mock('../lib/api.js', () => ({ api: vi.fn(() => Promise.resolve({})), beacon: vi.fn(), appBase: () => '/' }))
@@ -157,5 +158,29 @@ describe('sets of every kind from the watch', () => {
     load([{ id: 'plank', target: { sets: 1, sec: 45, mode: 'time' }, sets: [{ sec: 45, done: false }] }])
     act(() => { applyEvents([{ id: 'h', type: 'setDone', wid: 'w-watch', exId: 'plank', entryIdx: 0, setIdx: 0, sec: 52, at: 30 }], () => useStore.getState()) })
     expect(useStore.getState().S.active.entries[0].sets[0]).toMatchObject({ sec: 52, done: true })
+  })
+})
+
+describe('ADP logging-time effort through the mounted workout', () => {
+  const configure = () => act(() => useStore.getState().update(s => {
+    s.targetRirEnabled = true
+    s.effort = 'rir'
+    s.active.entries[0].planned = { policy: 'adp', reps: 8, repsMin: 6, adpGoal: { rirMin: 0, rirMax: 2 } }
+  }))
+  const row = () => useStore.getState().S.active.entries[0].sets[0]
+
+  it('records the in-app live action setting at the tap, not when delivered', () => {
+    configure()
+    const ev = liveActionEvent('log', useStore.getState().S)
+    act(() => useStore.getState().update(s => { s.effort = 'none' }))
+    act(() => applyLiveEvents([ev], useStore.getState))
+    expect(row()).toMatchObject({ done: true, adpEffort: true })
+  })
+
+  it('does not infer an offline watch setting from the enabled phone setting', () => {
+    configure()
+    act(() => applyEvents([{ id: 'adp-offline', type: 'setDone', wid: 'w-watch', exId: '0025', entryIdx: 0, setIdx: 0, w: 60, r: 8 }], useStore.getState))
+    expect(row().done).toBe(true)
+    expect(row()).not.toHaveProperty('adpEffort')
   })
 })
