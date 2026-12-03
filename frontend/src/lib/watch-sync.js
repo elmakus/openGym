@@ -1252,7 +1252,7 @@ async function runLink (p, { useStore, useUI }, { health = true, clips: withClip
   // The ready sessions only change with the plan, the log or the day: built again only then.
   let readyKey = null, ready = null
   const readyFor = S => {
-    const key = [S.routines, S.week, S.dayPlan, S.workouts, S.exWeights, S.unit, todayISO()]
+    const key = [S.routines, S.week, S.dayPlan, S.workouts, S.exWeights, S.unit, S.lastFrom, S.targetRirEnabled, todayISO()]
     if (!readyKey || key.some((v, i) => v !== readyKey[i])) {
       readyKey = key
       try { ready = buildReady(S) } catch { ready = null }

@@ -390,6 +390,13 @@ describe('compatible workouts', () => {
       expect(loads(start(st, ['B']).at(-1))).toEqual([45, 45, 45])
     }
   })
+  it('keeps an absent RIR distinct from an explicitly configured pair', () => {
+    const st = compatible([routine('A'), routine('B', { rirMin: undefined, rirMax: undefined })])
+    train(st, ['A'], { w: 50, r: 12 })
+    expect(loads(start(st, ['B'])[0])).toEqual([45,45,45])
+    st.targetRirEnabled = false
+    expect(loads(start(st, ['B'])[0])).toEqual([52.5,52.5,52.5])
+  })
   it('ignores stored targets when Target RIR is off, without deleting them', () => {
     const st = compatible([routine('A'), routine('B', { rirMax: 3 })], { targetRirEnabled: false })
     train(st, ['A'], { w: 50, r: 12 })

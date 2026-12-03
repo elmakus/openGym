@@ -6,6 +6,7 @@ import { isWarmupRow, isFailureSet } from './workout-model.js'
 import { buildPlannedEntry } from './session-start.js'
 import { workoutAt, modeOf } from './history.js'
 import { setBandsOf } from './bands.js'
+import { usesCompatibleHistory, policyFor, profileRule } from './progression.js'
 
 const workSets = entry => (Array.isArray(entry?.sets) ? entry.sets : [])
   .filter(s => s && s.done && !isWarmupRow(s) && Number(s.r) > 0)
@@ -74,7 +75,7 @@ export function finishCompare(st, w) {
     if (cfg && modeOf(cfg) === 'time') {
       // What Start will put in the first hold's row, and whether the plan moved it.
       try {
-        const built = buildPlannedEntry(st, cfg, routine, { first: entry.planned?.first ?? (routine.ex[0] === cfg) })
+        const built = buildPlannedEntry(st, cfg, routine)
         const first = (Array.isArray(built.sets) ? built.sets : []).find(s => s && !isWarmupRow(s))
         const sec = Math.round(Number(first?.sec ?? built.target?.sec)) || 0
         if (sec > 0 && holds.length) {
@@ -86,9 +87,10 @@ export function finishCompare(st, w) {
           nextHold = { sec, w: nw > 0 ? nw : null, kind, ...(first?.side ? { side: true } : {}) }
         }
       } catch { /* a routine the builder cannot read keeps its row without a "next" */ }
-    } else if (cfg && today.length) {
+    } else if (cfg && today.length && (typeof entry.planned?.first === 'boolean'
+      || !usesCompatibleHistory(st, cfg, policyFor(cfg, routine, modeOf(cfg), profileRule(st))))) {
       try {
-        const built = buildPlannedEntry(st, cfg, routine, { first: entry.planned?.first ?? (routine.ex[0] === cfg) })
+        const built = buildPlannedEntry(st, cfg, routine, { first: entry.planned?.first })
         let nw = built.target?.weight, nr = built.target?.reps
         // No progression (switched off, or pyramid sets, which never progress): the target's
         // weight says nothing (a pyramid keeps it at 0, its weights are per set), so the next

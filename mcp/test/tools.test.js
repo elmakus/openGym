@@ -1097,6 +1097,27 @@ describe('preview_session', () => {
     expect(call('preview_session').overridden_count).toBe(0)
   })
 
+  test('compatible preview does not credit incompatible history or a global confirmed weight', () => {
+    const cfg = { id: '0025', sets: 2, reps: 8, weight: 45 }
+    S.lastFrom = 'compatible'
+    S.startFrom = 'last'
+    try {
+      only(cfg, { workouts: [{ id: 'old', d: '2026-07-20', entries: [{
+        id: cfg.id, rid: 'r-preview', target: { ...cfg, reps: 5 },
+        planned: { sets: 2, reps: 5, first: true, policy: 'linear' },
+        sets: [{ w: 90, r: 5, done: true }]
+      }] }], exWeights: { [cfg.id]: { w: 100 } } })
+      const e = call('preview_session').exercises[0]
+      expect(e.opening_sets.map(s => [s.w, s.r])).toEqual([[45, 8], [45, 8]])
+      expect(e.weight_source).toBe('routine_plan')
+      expect(e.reps_source).toBe('routine_plan')
+    } finally {
+      delete S.lastFrom
+      delete S.startFrom
+      _seedStateForTests(S)
+    }
+  })
+
   test('a confirmed working weight beats the routine\'s number', () => {
     only({ id: '0025', sets: 2, reps: 8, weight: 50 }, { exWeights: { '0025': { w: 72.5, d: '2026-07-20' } } })
     const e = call('preview_session').exercises[0]

@@ -265,16 +265,18 @@ function compatibleBounds(planned, cfg) {
     : { reps: planned.reps, repsMin: planned.reps }
 }
 
+export function usesCompatibleHistory(S, cfg, policy) {
+  return S?.lastFrom === 'compatible' && modeOf(cfg) === 'reps' && !isPyramid(cfg)
+    && POLICIES_FOR.reps.includes(policy) && !['undulating', 'ladder'].includes(policy)
+}
+
 /**
  * The native history readers as seen by one compatible plan. Only the first eligible
  * matching occurrence per workout counts; the other exercise entries stay available.
  * Nothing is written back to S or to a finished workout.
  */
 export function compatibleHistoryView(S, cfg, planned) {
-  if (S?.lastFrom !== 'compatible' || typeof planned?.first !== 'boolean'
-    || modeOf(cfg) !== 'reps' || isPyramid(cfg)
-    || !POLICIES_FOR.reps.includes(planned.policy)
-    || ['undulating', 'ladder'].includes(planned.policy)) return S
+  if (typeof planned?.first !== 'boolean' || !usesCompatibleHistory(S, cfg, planned.policy)) return S
   const bounds = compatibleBounds(planned, cfg)
   const goal = S.targetRirEnabled === true ? targetRirOf(planned) : null
   const source = gymSplitView(S, cfg.id)
