@@ -62,12 +62,16 @@ class ZeroEvidenceTest {
         val plan = SetFix.Numbers(0.0, 8.0, 30.0)
         val kept = Draft(key = key, w = 0.0, r = 8.0, sec = 30.0, from = plan, zeroEntered = true)
         assertEquals(kept, Drafts.next(kept, key, 0.0, 8.0, 30.0))
+        assertEquals(kept, Drafts.next(kept, key, 5.0, 8.0, 30.0))
+        assertFalse(Drafts.next(kept, Drafts.key("w", "adp", 0, 0, null, "replacement"), 0.0, 8.0, 30.0).zeroEntered)
         assertFalse(Drafts.next(kept, Drafts.key("w", "adp", 0, 1, null), 0.0, 8.0, 30.0).zeroEntered)
         assertFalse(Drafts.next(kept, key, 0.0, 8.0, 30.0, force = true).zeroEntered)
 
         val fix = Fix(SetRef(0, 0), null, 20.0, 8.0, 0.0, SetFix.Numbers(20.0, 8.0, null))
         assertTrue(fix.withWeight(0.0).zeroEntered)
         assertFalse(fix.withWeight(5.0).zeroEntered)
+        val zeroFix = Fix(SetRef(0, 0), null, 0.0, 8.0, 0.0, SetFix.Numbers(0.0, 8.0, null))
+        assertTrue(zeroFix.withWeight(0.0, explicit = true).changed)
     }
 
     @Test fun correctingACompletedSetCarriesTheProof() {

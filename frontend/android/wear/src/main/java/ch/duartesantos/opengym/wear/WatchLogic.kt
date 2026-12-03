@@ -176,14 +176,14 @@ data class Draft(val key: String = "", val w: Double = 0.0, val r: Double = 0.0,
                  val from: SetFix.Numbers? = null,
                  /** The lifter moved this load to zero, or typed it: the tick carries the proof. */
                  val zeroEntered: Boolean = false) {
-    val touched: Boolean get() = from != null && (w != (from.w ?: 0.0) || r != (from.r ?: 0.0) || sec != (from.sec ?: 0.0))
+    val touched: Boolean get() = zeroEntered || (from != null && (w != (from.w ?: 0.0) || r != (from.r ?: 0.0) || sec != (from.sec ?: 0.0)))
     fun withWeight(v: Double, explicit: Boolean = false): Draft =
         copy(w = v, zeroEntered = weightZeroEntered(w, v, explicit, zeroEntered))
 }
 
 object Drafts {
     /** Which set a draft belongs to: the workout, the exercise (not only its row: the phone may move it), the set, the side. */
-    fun key(wid: String?, exId: String?, ei: Int, si: Int?, side: String?) = "$wid#$exId#$ei#$si#$side"
+    fun key(wid: String?, exId: String?, ei: Int, si: Int?, side: String?, sid: String? = null) = "$wid#$exId#$ei#$si#$side#$sid"
 
     /**
      * The draft after the state changed: another set (or `force`) loads the plan's numbers; the

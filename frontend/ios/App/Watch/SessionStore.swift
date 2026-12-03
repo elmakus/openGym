@@ -475,7 +475,7 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
     /// Whether the numbers on a set being fixed differ from what was logged.
     var fixChanged: Bool {
         guard let f = fixFrom, viewing != nil else { return false }
-        return fixW != (f.w ?? 0) || fixR != (f.r ?? 0) || fixSec != (f.sec ?? 0) || fixEffort != nil
+        return fixZeroEntered || fixW != (f.w ?? 0) || fixR != (f.r ?? 0) || fixSec != (f.sec ?? 0) || fixEffort != nil
     }
 
     /// Save on a set being fixed: the phone gets it as the set done again (SetFix.correct).
@@ -717,7 +717,7 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
     /// The set the draft's weight belongs to: the workout, the exercise, the set and the side.
     private var weightKey: String? {
         guard let w = workout, let e = entry, let si = setIndex else { return nil }
-        return "\(w.id ?? "")#\(e.id)#\(entryIndex)#\(si)#\(e.sets[si].sideUp ?? "")"
+        return "\(w.id ?? "")#\(e.id)#\(entryIndex)#\(si)#\(e.sets[si].sid ?? "")#\(e.sets[si].sideUp ?? "")"
     }
 
     /// A weight typed or turned on the set up next: only a real edit to zero proves a failed load.
@@ -734,7 +734,11 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
     func loadTargets(resetZero: Bool = false) {
         // A set being fixed that is no longer done (unticked on the phone): nothing left to fix.
         if let v = viewing, fixRow(v) == nil { viewing = nil }
-        guard let e = entry else { return }
+        guard let e = entry else {
+            weightZeroEntered = false
+            weightZeroKey = nil
+            return
+        }
         let key = weightKey
         let s = setIndex.map { e.sets[$0] } ?? e.sets.last
         if let row = s, let side = row.sideUp, let one = row.sides?[side] {
@@ -781,7 +785,7 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
         let nowMs = now.timeIntervalSince1970 * 1000
         let (next, event0) = SessionCore.tick(state, entry: ei, set: si, side: side, w: tw, r: tr, sec: tsec,
                                               at: nowMs, id: UUID().uuidString, hr: hr, off: off,
-                                              zeroEntered: weightZeroEntered)
+                                              zeroEntered: weightZeroEntered && weightZeroKey == weightKey)
         let (to, rest) = SessionCore.next(after: next, entry: ei, set: si)
         let restFor = e.restSec ?? w.restSec
         let rests = rest && restFor > 0 && to < (next.workout?.entries.count ?? 0)

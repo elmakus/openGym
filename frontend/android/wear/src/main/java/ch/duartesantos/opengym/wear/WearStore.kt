@@ -40,7 +40,7 @@ data class Fix(val ref: SetRef, val side: String?, val w: Double, val r: Double,
                val from: SetFix.Numbers, val effort: Double? = null,
                /** The lifter moved this logged load to zero, or typed it: the correction carries the proof. */
                val zeroEntered: Boolean = false) {
-    val changed get() = w != (from.w ?: 0.0) || r != (from.r ?: 0.0) || sec != (from.sec ?: 0.0) || effort != null
+    val changed get() = zeroEntered || w != (from.w ?: 0.0) || r != (from.r ?: 0.0) || sec != (from.sec ?: 0.0) || effort != null
     fun withWeight(v: Double, explicit: Boolean = false): Fix =
         copy(w = v, zeroEntered = weightZeroEntered(w, v, explicit, zeroEntered))
 }
@@ -367,7 +367,7 @@ object WearStore {
         val si = setIndex()
         val row = si?.let { e.sets[it] } ?: e.sets.lastOrNull() ?: return
         val side = row.sideUp
-        val key = Drafts.key(s.workout?.id, e.id, entryIndex, si, side)
+        val key = Drafts.key(s.workout?.id, e.id, entryIndex, si, side, row.sid)
         val one = side?.let { row.sides?.get(it) }
         // The same set keeps what the crown made of it; a plan changed on the phone under numbers
         // nobody touched here comes through (Drafts.next).

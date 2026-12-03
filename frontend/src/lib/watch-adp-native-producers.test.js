@@ -74,7 +74,7 @@ describe('native watch ADP zero evidence producers', () => {
     expect(setPage).toContain('if fixing { store.editFixWeight(clean, explicit: explicit) } else { store.editWeight(clean, explicit: explicit) }')
     expect(sessionStore).toMatch(/func editFixWeight\(_ v: Double, explicit: Bool = false\) \{[\s\S]*?SessionCore\.weightZeroEntered\(previous: was, next: v, explicit: explicit, kept: kept\)/)
     expect(sessionCoreSwift).toContain('if let w = w, w == 0, zeroEntered { event["zeroEntered"] = true }')
-    expect(sessionStore).toMatch(/SessionCore\.tick\(state,[\s\S]*?zeroEntered: weightZeroEntered\)/)
+    expect(sessionStore).toMatch(/SessionCore\.tick\(state,[\s\S]*?zeroEntered: weightZeroEntered && weightZeroKey == weightKey\)/)
     expect(sessionStore).toMatch(/SetFix\.correct\(state,[\s\S]*?zeroEntered: fixZeroEntered\)/)
     expect(setNav).toMatch(/zeroEntered: Bool = false[\s\S]*?SessionCore\.tick\([\s\S]*?zeroEntered: zeroEntered\)/)
   })
@@ -83,4 +83,13 @@ describe('native watch ADP zero evidence producers', () => {
     expect(modelKt).not.toContain('zeroEntered')
     expect(modelSwift).not.toContain('zeroEntered')
   })
+})
+
+it('retains explicit typed-zero intent and does not reuse it on replacement sets', () => {
+  expect(watchLogic).toContain('val touched: Boolean get() = zeroEntered ||')
+  expect(wearStore).toContain('val changed get() = zeroEntered ||')
+  expect(wearStore).toContain('Drafts.key(s.workout?.id, e.id, entryIndex, si, side, row.sid)')
+  expect(sessionStore).toContain('return fixZeroEntered || fixW')
+  expect(sessionStore).toContain('e.sets[si].sid')
+  expect(sessionStore).toContain('zeroEntered: weightZeroEntered && weightZeroKey == weightKey')
 })
