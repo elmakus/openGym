@@ -130,20 +130,52 @@ describe('ADP direct watch tick evidence', () => {
   it('does not promote an unfinished zero intent on a tick with no numeric load', () => {
     const s = state({ w: 0, r: 12, done: false, adpZero: true })
     patchSetIn(s, where, { done: true, r: 12 })
-    expect(read(s).done).toBe(true)
+    expect(read(s)).toMatchObject({ done: true, w: 0, r: 12, adpUnverified: true })
     expect(read(s)).not.toHaveProperty('adpZero')
     expect(read(s)).not.toHaveProperty('adpAnchor')
+  })
+  it('keeps a delayed tick with a missing rep out of ADP until a complete log', () => {
+    const s = state({ w: 20, r: 8, done: false })
+    patchSetIn(s, where, { done: true, w: 20, at: 1 })
+    expect(read(s)).toMatchObject({ done: true, w: 20, r: 8, adpUnverified: true })
+    expect(read(s).adpAnchor).not.toBe(true)
+    patchSetIn(s, where, { done: true, w: 20, r: 6, at: 2 }, null, { ifNewer: 2 })
+    expect(read(s)).toMatchObject({ done: true, w: 20, r: 6 })
+    expect(read(s)).not.toHaveProperty('adpUnverified')
+    expect(read(s).adpAnchor).toBe(true)
+  })
+  it('keeps a delayed tick with a missing load out of ADP on a positive plan', () => {
+    const s = state({ w: 20, r: 8, done: false })
+    patchSetIn(s, where, { done: true, r: 8, at: 1 })
+    expect(read(s)).toMatchObject({ done: true, w: 20, r: 8, adpUnverified: true })
+    expect(read(s).adpAnchor).not.toBe(true)
+  })
+  it('marks only a limb completed with a missing number, then recovers on a complete log', () => {
+    const s = state({ w: 20, r: 16, done: false, sides: {
+      L: { w: 20, r: 8, done: true },
+      R: { w: 20, r: 8, done: false },
+    } })
+    patchSetIn(s, { ...where, side: 'R' }, { done: true, w: 20, at: 1 })
+    expect(read(s).sides.L).toEqual({ w: 20, r: 8, done: true })
+    expect(read(s).sides.R).toMatchObject({ done: true, w: 20, r: 8, adpUnverified: true })
+    expect(read(s).adpAnchor).not.toBe(true)
+    patchSetIn(s, { ...where, side: 'R' }, { done: true, w: 20, r: 7, at: 2 }, null, { ifNewer: 2 })
+    expect(read(s).sides.R).toMatchObject({ done: true, w: 20, r: 7 })
+    expect(read(s).sides.R).not.toHaveProperty('adpUnverified')
+    expect(read(s).adpAnchor).toBe(true)
   })
   it('does not invalidate a completed fact on a heart-rate-only update', () => {
     const s = state({ w: 0, r: 12, done: true, adpZero: true, adpEffort: true, at: 1000 })
     patchSetIn(s, where, { hr: { avg: 110 } })
     expect(read(s)).toMatchObject({ w: 0, adpZero: true, adpEffort: true })
+    expect(read(s)).not.toHaveProperty('adpUnverified')
   })
   it('clears logging-time effort when a newer authoritative watch tick replaces a phone tick', () => {
     const s = state({ w: 0, r: 12, done: true, adpZero: true, adpEffort: true, at: 1000 })
     patchSetIn(s, where, { done: true, w: 0, r: 10, at: 2000 }, null, { ifNewer: 2000 })
     expect(read(s)).toMatchObject({ w: 0, r: 10, adpZero: true })
     expect(read(s)).not.toHaveProperty('adpEffort')
+    expect(read(s)).not.toHaveProperty('adpUnverified')
   })
   it('clears only the incomplete side on a missing-weight tick', () => {
     const s = state({ w: 0, r: 16, done: false, sides: {
@@ -152,8 +184,11 @@ describe('ADP direct watch tick evidence', () => {
     } })
     patchSetIn(s, { ...where, side: 'R' }, { done: true, r: 8 })
     expect(read(s).sides.L).toMatchObject({ done: true, adpZero: true, adpEffort: true })
+    expect(read(s).sides.L).not.toHaveProperty('adpUnverified')
+    expect(read(s).sides.R).toMatchObject({ done: true, adpUnverified: true })
     expect(read(s).sides.R).not.toHaveProperty('adpZero')
     expect(read(s)).not.toHaveProperty('adpZero')
+    expect(read(s).adpAnchor).not.toBe(true)
   })
 })
 

@@ -293,3 +293,85 @@ describe('ADP intended zero through the real store', () => {
     expect(rows()[0]).not.toHaveProperty('adpEffort')
   })
 })
+
+describe('ADP watch facts with a missing number', () => {
+  const rows = () => useStore.getState().S.active.entries[0].sets
+  const setup = () => act(() => useStore.getState().update(s => {
+    s.active.entries[0] = {
+      id: '0841',
+      target: { sets: 2, reps: 12, repsMin: 8, weight: 5, inc: 2.5 },
+      planned: { policy: 'adp', reps: 12, repsMin: 8, adpGoal: null },
+      sets: [{ w: 5, r: 12, done: false }, { w: 5, r: 12, done: false }],
+    }
+  }))
+  const tick = (id, extra) => act(() => applyEvents([{
+    id, type: 'setDone', wid: 'w-watch', exId: '0841', entryIdx: 0, setIdx: 0, ...extra,
+  }], useStore.getState))
+
+  it('keeps the delayed row but does not make it an ADP anchor without the watch reps', () => {
+    setup()
+    tick('missing-reps', { w: 5, at: 1000 })
+    expect(rows()[0]).toMatchObject({ done: true, w: 5, r: 12, adpUnverified: true })
+    expect(rows()[0].adpAnchor).not.toBe(true)
+    expect(rows()[1].w).toBe(5)
+  })
+
+  it('does not treat an omitted load on a positive plan as the planned weight', () => {
+    setup()
+    tick('missing-load', { r: 12, at: 1000 })
+    expect(rows()[0]).toMatchObject({ done: true, w: 5, r: 12, adpUnverified: true })
+    expect(rows()[0].adpAnchor).not.toBe(true)
+  })
+
+  it('undoes the anchor without letting the incomplete row take its place', () => {
+    setup()
+    tick('anchor', { w: 5, r: 12, at: 1000 })
+    expect(rows()[0].adpAnchor).toBe(true)
+    tick('missing-reps', { setIdx: 1, w: 5, at: 2000 })
+    act(() => useStore.getState().update(s => { s.active.entries[0].sets[0].done = false }))
+    expect(rows().some(row => row.adpAnchor)).toBe(false)
+    expect(rows()[1]).toMatchObject({ done: true, adpUnverified: true })
+  })
+
+  it('lets a later complete watch log establish the fact', () => {
+    setup()
+    tick('missing-reps', { w: 5, at: 1000 })
+    expect(rows()[0]).toMatchObject({ done: true, w: 5, adpUnverified: true })
+    tick('complete', { w: 7.5, r: 10, at: 2000 })
+    expect(rows()[0]).toMatchObject({ done: true, w: 7.5, r: 10 })
+    expect(rows()[0]).not.toHaveProperty('adpUnverified')
+    expect(rows()[0].adpAnchor).toBe(true)
+  })
+
+  it('keeps the unverified fact in the saved history', () => {
+    setup()
+    tick('missing-reps', { w: 5, at: 1000 })
+    tick('second', { setIdx: 1, w: 5, r: 12, at: 2000 })
+    act(() => applyEvents([{ id: 'finish', type: 'finish', wid: 'w-watch', at: 3000 }], useStore.getState))
+    const saved = useStore.getState().S.workouts.at(-1)
+    expect(saved.entries[0].sets[0]).toMatchObject({ done: true, w: 5, adpUnverified: true })
+  })
+
+  it('marks only the limb the watch completed without a number', () => {
+    act(() => useStore.getState().update(s => {
+      s.active.entries[0] = {
+        id: '0190',
+        target: { sets: 1, reps: 16, repsMin: 12, weight: 20, inc: 2.5, side: true },
+        planned: { policy: 'adp', reps: 16, repsMin: 12, adpGoal: null },
+        sets: [{ w: 20, r: 16, done: false, sides: { L: { w: 20, r: 8, done: false }, R: { w: 20, r: 8, done: false } } }],
+      }
+    }))
+    tick('left', { exId: '0190', side: 'L', w: 20, r: 8, at: 1000 })
+    tick('right-missing-reps', { exId: '0190', side: 'R', w: 20, at: 2000 })
+    let row = rows()[0]
+    expect(row.sides.L).toMatchObject({ done: true, w: 20, r: 8 })
+    expect(row.sides.L).not.toHaveProperty('adpUnverified')
+    expect(row.sides.R).toMatchObject({ done: true, w: 20, r: 8, adpUnverified: true })
+    expect(row.adpAnchor).not.toBe(true)
+    tick('right-complete', { exId: '0190', side: 'R', w: 20, r: 7, at: 3000 })
+    row = rows()[0]
+    expect(row.sides.R).toMatchObject({ done: true, w: 20, r: 7 })
+    expect(row.sides.R).not.toHaveProperty('adpUnverified')
+    expect(row.adpAnchor).toBe(true)
+  })
+})

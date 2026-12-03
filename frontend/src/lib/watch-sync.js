@@ -42,7 +42,7 @@ import { getState as animPacks } from './anim-packs.js'
 import { getLang, baseLang, onLangChange, t } from './i18n.js'
 import { loadOf, MUSCLES, MUSCLE_NAME } from './muscles.js'
 import { modeOf, setLabel, effectiveRoutineIds, isBw, isPerSide, EFFORT, effortOf } from './history.js'
-import { isWarmupRow, isSideSet, syncSideAggregate, stampAdpZero, sidOk, needsSetIds, ensureSetIds, rowBySid } from './workout-model.js'
+import { isWarmupRow, isSideSet, syncSideAggregate, stampAdpZero, stampAdpUnverified, sidOk, needsSetIds, ensureSetIds, rowBySid } from './workout-model.js'
 import { bestSetFor } from './exercise-history.js'
 import { weightIncrement, lastEntryForPlan, stampAdpAnchor } from './progression.js'
 import { sessionHistory } from './backfill.js'
@@ -1467,6 +1467,7 @@ export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid =
       if (r != null) one.r = r
       if (done) {
         if (adp) {
+          stampAdpUnverified(one, w, r)
           if (!one.done && w == null) delete one.adpZero
           delete one.adpEffort
         }
@@ -1482,6 +1483,7 @@ export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid =
     } else {
       const prev = set.w
       if (adp && f.done === true) {
+        stampAdpUnverified(set, f.w, f.r)
         if (!set.done && f.w == null) delete set.adpZero
         delete set.adpEffort
       }

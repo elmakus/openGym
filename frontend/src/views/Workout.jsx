@@ -72,7 +72,7 @@ import { bindWatchActions, markDiscarded, watchTickRest, applyRestStep, restAtFo
 import { bestSetFor } from '../lib/exercise-history.js'
 import { bindLiveActions } from '../lib/live-activity.js'
 import { bindWidgetActions } from '../lib/widget-logger.js'
-import { isWarmupRow, isFailureSet, toggleFailure, isDropSet, isRestPauseSet, isClusterSet, dropsOf, clustersOf, addDrop, addCluster, removeDropAt, removeClusterAt, setDropAt, setClusterAt, nextDropWeight, nextBurstReps, isSideSet, setSideField, toggleSide, addSideDrop, removeSideDropAt, setSideDropAt, addSideCluster, removeSideClusterAt, setSideClusterAt, WEIGHT_ORIGIN_MANUAL, markWarmupEdited, markAdpRepEdited, stampAdpZero, syncSideAggregate } from '../lib/workout-model.js'
+import { isWarmupRow, isFailureSet, toggleFailure, isDropSet, isRestPauseSet, isClusterSet, dropsOf, clustersOf, addDrop, addCluster, removeDropAt, removeClusterAt, setDropAt, setClusterAt, nextDropWeight, nextBurstReps, isSideSet, setSideField, toggleSide, addSideDrop, removeSideDropAt, setSideDropAt, addSideCluster, removeSideClusterAt, setSideClusterAt, WEIGHT_ORIGIN_MANUAL, markWarmupEdited, markAdpRepEdited, stampAdpZero, stampAdpUnverified, syncSideAggregate } from '../lib/workout-model.js'
 import { canMoveActiveWorkoutUnit, moveActiveWorkoutUnit, canMoveActiveWorkoutEntry, moveActiveWorkoutEntry, moveActiveWorkoutUnitTo } from '../lib/active-workout-order.js'
 import { useListReorder } from '../lib/use-list-reorder.js'
 import { nextOpenSet, workoutKeyAction } from '../lib/workout-keys.js'
@@ -2562,7 +2562,10 @@ function ActiveWorkout() {
             if (en.planned?.policy === 'adp') en.sets[i] = markAdpRepEdited(en.sets[i], oneSide)
           }
           if (eff) en.sets[i] = setSideField(en.sets[i], oneSide, eff[0], eff[1])
-          if (adp) en.sets[i] = syncSideAggregate(en.sets[i])
+          if (adp) {
+            en.sets[i] = syncSideAggregate(en.sets[i])
+            stampAdpUnverified(en.sets[i].sides[oneSide], w, r)
+          }
           return
         }
         if (w != null) {
@@ -2573,6 +2576,7 @@ function ActiveWorkout() {
         if (r != null) { set.r = r; if (en.planned?.policy === 'adp') set.adpReps = { manual: true } }
         if (sec != null) set.sec = sec   // a hold: the seconds it lasted on the watch
         if (eff) { delete set.rpe; delete set.rir; set[eff[0]] = eff[1] }
+        if (adp) stampAdpUnverified(set, w, r)
       }
       if (wasDone || !adp) mutEntry(idx, writeNumbers)
       if (!wasDone) {
