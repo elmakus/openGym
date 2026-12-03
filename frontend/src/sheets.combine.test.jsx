@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { act } from 'react'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { beginWorkout } from './sheets.jsx'
+import { createRoot } from 'react-dom/client'
+import { beginWorkout, addRoutineToSessionSheet } from './sheets.jsx'
 import { EXDB } from './lib/exercises.js'
 import { DEF, useStore } from './store/useStore.js'
 import { useUI } from './store/useUI.js'
@@ -84,5 +85,50 @@ describe('beginWorkout with leftovers first (#985)', () => {
     expect(a.name).toBe('Core')
     expect(a.routineIds).toEqual([])
     expect(a.entries.map(e => e.id)).toEqual([ids[1]])
+  })
+})
+
+describe('ADP across combined sessions and a routine added during a workout', () => {
+  it('uses one frozen mode and bodyweight but independent per-slot targets', () => {
+    const config = (id, rirMin, rirMax) => ({ id, sets: 3, reps: 12, repsMin: 8, weight: 30, inc: 2.5, prog: 'adp', rirMin, rirMax })
+    install([
+      { id: 'a', name: 'First', ex: [config('0017', 1, 3)] },
+      { id: 'b', name: 'Second', ex: [config('0841', 2, 4)] },
+      { id: 'c', name: 'Added', ex: [config('0025', 0, 1)] },
+    ])
+    const update = fn => useStore.getState().update(fn)
+    const active = () => useStore.getState().S.active
+    act(() => update(s => { s.targetRirEnabled = true }))
+    act(() => beginWorkout(['a', 'b'], 80))
+    expect(active().adpTargetRirEnabled).toBe(true)
+    expect(active().adpBw).toBe(80)
+    expect(active().entries.map(e => e.planned.adpGoal)).toEqual([
+      { rirMin: 1, rirMax: 3 }, { rirMin: 2, rirMax: 4 },
+    ])
+    const original = active().entries.flatMap(e => e.sets.map(r => r.sid))
+    act(() => update(s => { s.targetRirEnabled = false; s.bodyweight = [{ d: s.active.d, w: 99 }] }))
+    act(() => addRoutineToSessionSheet())
+    const sheet = useUI.getState().sheets.at(-1)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    try {
+      act(() => root.render(sheet.render(() => useUI.getState().closeSheet(sheet.id))))
+      const added = [...host.querySelectorAll('.item')].find(el => el.querySelector('.tt')?.textContent === 'Added')
+      expect(added).toBeTruthy()
+      act(() => added.click())
+      expect(active().routineIds).toEqual(['a', 'b', 'c'])
+      expect(active().entries[2].planned.adpGoal).toEqual({ rirMin: 0, rirMax: 1 })
+      expect(active().adpBw).toBe(80)
+      expect(active().entries.slice(0, 2).flatMap(e => e.sets.map(r => r.sid))).toEqual(original)
+      act(() => update(s => { s.active = null }))
+      act(() => beginWorkout(['a', 'b'], 99))
+      expect(active().adpTargetRirEnabled).toBe(false)
+      expect(active().adpBw).toBe(99)
+      expect(active().entries.map(e => e.planned.adpGoal)).toEqual([null, null])
+    } finally {
+      act(() => root.unmount())
+      host.remove()
+    }
   })
 })
