@@ -355,6 +355,29 @@ describe('ADP watch facts with a missing number', () => {
     expect(rows()[0].adpAnchor).toBe(true)
   })
 
+  it('keeps an incomplete fact unverified after a single manual edit, until an explicit retick', () => {
+    setup()
+    tick('missing-reps', { w: 5, at: 1000 })
+    act(() => {
+      const input = container.querySelector('input[aria-label^="Set 1: Weight"]')
+      expect(input).toBeTruthy()
+      Object.getOwnPropertyDescriptor(input.constructor.prototype, 'value').set.call(input, '7.5')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(rows()[0]).toMatchObject({ done: true, w: 7.5, adpUnverified: true })
+    expect(rows()[0].adpAnchor).not.toBe(true)
+    const click = () => act(() => {
+      const check = container.querySelector('[aria-label="Set 1 done"]')
+      expect(check).toBeTruthy()
+      check.click()
+    })
+    click()
+    expect(rows()[0].done).toBe(false)
+    click()
+    expect(rows()[0]).toMatchObject({ done: true, w: 7.5, adpAnchor: true })
+    expect(rows()[0]).not.toHaveProperty('adpUnverified')
+  })
+
   it('keeps the unverified fact in the saved history', () => {
     setup()
     tick('missing-reps', { w: 5, at: 1000 })
