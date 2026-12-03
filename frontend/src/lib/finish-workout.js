@@ -26,7 +26,7 @@ import { cleanBrand } from './gym-split.js'
 // carry the intended zero of its recommendation, but none of it is a fact yet; kept, a later
 // tick with no weight would read as a completed zero. Completed rows (and completed sides)
 // keep their evidence.
-const ADP_PROOF = ['adpZero', 'adpEffort', 'adpAnchor']
+const ADP_PROOF = ['adpZero', 'adpEffort', 'adpAnchor', 'adpUnverified']
 const staleProof = row => !!row && row.done !== true && ADP_PROOF.some(key => key in row)
 const clearStaleProof = row => {
   if (!staleProof(row)) return row

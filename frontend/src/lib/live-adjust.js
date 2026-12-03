@@ -97,7 +97,7 @@ export function stepped (adj, f, dir) {
 // The numbers the widget logged, onto a set row (each side of a per-side one: half the reps each).
 export function withNumbers (row, { w, r, sec }, zero = null) {
   const marked = (next, previous) => zero && w != null
-    ? stampAdpZero(next, previous.w, zero.adp, zero.entered === true ? true : undefined) : next
+    ? stampAdpZero(next, previous.w, zero.adp, zero.entered) : next
   if (isSideSet(row)) {
     const side = (x, half) => zero?.adp && x.done ? x : marked({ ...x, ...(w != null ? { w } : {}), ...(r != null ? { r: half } : {}) }, x)
     const L = r != null ? Math.ceil(r / 2) : null, R = r != null ? Math.floor(r / 2) : null

@@ -157,6 +157,22 @@ public class WidgetLoggerTest {
     }
 
     @Test
+    public void capturedZeroIntentAndChangedRevision() throws Exception {
+        JSONObject lg = zeroLogger();
+        JSONObject row = lg.getJSONArray("sets").getJSONObject(0);
+        row.getJSONObject("w").put("i", 0);
+        row.put("zeroIntent", true);
+        lg.put("revision", "first");
+        JSONObject[] out = new JSONObject[1];
+        WidgetLogger.press(lg, null, "log", "ev", 1, out);
+        assertTrue(out[0].getBoolean("zeroEntered"));
+        JSONObject st = WidgetLogger.press(lg, null, "w+", "x", 0, null);
+        JSONObject changed = new JSONObject(lg.toString());
+        changed.put("revision", "changed");
+        assertFalse(WidgetLogger.stateFor(changed, st).has("wi"));
+    }
+
+    @Test
     public void aNewSnapshotStartsOver() throws Exception {
         JSONObject lg = logger();
         JSONObject st = WidgetLogger.press(lg, null, "log", "e", 0, new JSONObject[1]);

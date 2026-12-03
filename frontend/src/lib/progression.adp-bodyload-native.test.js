@@ -345,3 +345,14 @@ it('keeps verified and unknown zero baselines distinct across a kg/lb switch and
   expect(restored[2].w).toBe(0)
   expect(restored[2]).not.toHaveProperty('adpZero')
 })
+
+it('a completed row with unknown native numbers is not an anchor, even with positive load', () => {
+  const e = entry(assisted, [row(30, 15, { adpUnverified: true }), open(30)])
+  const s = active(e, 80)
+  apply(s)
+  expect(e.sets[0].adpAnchor).not.toBe(true)
+  expect(e.sets[1].w).toBe(30)
+  expect(next(e, 80)).toMatchObject({ kind: 'first', weight: 30 })
+  const saved = buildCompletedWorkout({ ...s.active, d: '2026-12-03', start: 1 })
+  expect(saved.entries[0].sets[0].adpUnverified).toBe(true)
+})

@@ -52,7 +52,8 @@ final class WidgetLogger {
                 + "|" + (first == null ? "" : first.optString("sid", ""))
                 + "|" + (lg == null ? "" : lg.optString("unit", ""))
                 + "|" + (first == null ? "" : first.optString("mode", ""))
-                + "|" + (first != null && first.optBoolean("bw", false) ? "1" : "0");
+                + "|" + (first != null && first.optBoolean("bw", false) ? "1" : "0")
+                + "|" + (lg == null ? "" : lg.optString("revision", ""));
     }
 
     /** The state for this logger: the stored one while it was made from the same snapshot, else a fresh one. */
@@ -208,7 +209,7 @@ final class WidgetLogger {
                     if (wi >= 0) {
                         double w = set.optJSONObject("w").optJSONArray("v").optDouble(wi);
                         ev.put("w", w);
-                        if (w == 0 && st.optBoolean("ze", false)) ev.put("zeroEntered", true);
+                        if (w == 0 && (st.optBoolean("ze", false) || set.optBoolean("zeroIntent", false))) ev.put("zeroEntered", true);
                     }
                     int r = reps(set, st);
                     if (r >= 0) ev.put("r", r);

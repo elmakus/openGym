@@ -30,7 +30,7 @@ export const ADAPT_TYPES = ['swap', 'sets', 'reps', 'weight', 'add', 'skip', 'mo
 const openWorkIdx = entry => (entry?.sets || []).map((s, i) => (!isWarmupRow(s) && !hasCompletedWork(s) ? i : -1)).filter(i => i >= 0)
 const hasLogged = entry => (entry?.sets || []).some(s => hasCompletedWork(s))
 const strip = row => {
-  const { done, rir, rpe, effort, at, drops, clusters, video, weightOrigin, adpZero, adpEffort, adpAnchor, ...rest } = row || {}
+  const { done, rir, rpe, effort, at, drops, clusters, video, weightOrigin, adpZero, adpEffort, adpAnchor, adpUnverified, ...rest } = row || {}
   return { ...rest, done: false }
 }
 

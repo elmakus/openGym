@@ -235,3 +235,25 @@ it('does not turn a missing widget weight into completed zero evidence', () => {
   expect(s.active.entries[0].sets[0].done).toBe(true)
   expect(s.active.entries[0].sets[0]).not.toHaveProperty('adpZero')
 })
+
+it('ADP snapshots wait for a stable id and invalidate the local ladder on recommendation changes', () => {
+  const A = { id: 'w', cur: 0, entries: [entry('0017', [set({ w: 0, adpZero: true })], { planned: { policy: 'adp' } })] }
+  expect(W.buildLogger(S(A)).sets).toHaveLength(0)
+  A.entries[0].sets[0].sid = 'stable'
+  const first = W.buildLogger(S(A))
+  expect(first.sets[0]).toMatchObject({ sid: 'stable', zeroIntent: true })
+  A.entries[0].sets[0].w = 20
+  delete A.entries[0].sets[0].adpZero
+  expect(W.buildLogger(S(A)).revision).not.toBe(first.revision)
+})
+it('does not use a legacy missing-number tick as an ADP fact', () => {
+  const s = S({ id: 'w', entries: [entry('0017', [set({ sid: 'stable', w: 30, r: 12 })], { planned: { policy: 'adp' } })] })
+  W.applyWidgetSet(s, { id: 'tick', wid: 'w', sid: 'stable', r: 8, at: 1 })
+  expect(s.active.entries[0].sets[0]).toMatchObject({ done: true, w: 30, r: 8, adpUnverified: true })
+})
+
+it('a captured unknown zero does not borrow proof from a newer recommendation', () => {
+  const s = S({ id: 'w', entries: [entry('0017', [set({ sid: 'stable', w: 0, adpZero: true })], { planned: { policy: 'adp' } })] })
+  W.applyWidgetSet(s, { id: 'tick', wid: 'w', sid: 'stable', w: 0, r: 8, unit: 'kg', at: 1 })
+  expect(s.active.entries[0].sets[0].adpZero).toBeUndefined()
+})

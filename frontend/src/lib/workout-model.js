@@ -251,6 +251,14 @@ export function stampAdpZero(row, previousWeight, adp, zeroEntered) {
   return row
 }
 
+// A delayed completion without both captured numbers keeps the native history row, but
+// cannot establish a factual ADP anchor. A complete later log can establish it.
+export function stampAdpUnverified(row, w, r) {
+  if (Number.isFinite(w) && Number.isFinite(r)) delete row.adpUnverified
+  else if (!row.done) row.adpUnverified = true
+  return row
+}
+
 const sideOf = value => {
   const v = objectOf(value)
   const out = { w: Number(v.w) || 0, r: Number(v.r) || 0, done: v.done === true }
@@ -259,6 +267,7 @@ const sideOf = value => {
   if (v.weightOrigin === WEIGHT_ORIGIN_MANUAL) out.weightOrigin = WEIGHT_ORIGIN_MANUAL
   if (v.adpWeight) out.adpWeight = v.adpWeight
   if (v.adpReps) out.adpReps = v.adpReps
+  if (v.adpUnverified === true) out.adpUnverified = true
   if (typeof v.adpEffort === 'boolean') out.adpEffort = v.adpEffort
   if (v.w === 0 && v.adpZero === true) out.adpZero = true
   // A side can carry its own intensifier (issue #60): drop-sets and rest-pause bursts are logged

@@ -2344,6 +2344,7 @@ function ActiveWorkout() {
       else e.sets[i].done = !e.sets[i].done
       if (e.planned?.policy === 'adp') {
         const fact = side ? e.sets[i].sides[side] : e.sets[i]
+        if (!fact.done || !beforeTick) delete fact.adpUnverified
         // Native delayed ticks have no logging-time setting; never infer it from today.
         const logged = logEffort === undefined ? effortOf(s) !== 'none' : logEffort
         if (fact.done && typeof logged === 'boolean') fact.adpEffort = logged

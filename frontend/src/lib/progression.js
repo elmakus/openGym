@@ -179,7 +179,7 @@ export function adpEffectiveReps(row, goal, effortEnabled) {
 // Equal loads share the weaker-side result; unequal loads keep both factual inputs.
 export function adpFirstSetFacts(row, goal, effortEnabled, perSide = false, allowZero = false) {
   if (!row?.done || isWarmupRow(row) || setType(row) !== 'straight') return null
-  const validLoad = r => Number.isFinite(r.w) && (r.w > 0 || (allowZero && r.w === 0 && r.adpZero === true))
+  const validLoad = r => r.adpUnverified !== true && Number.isFinite(r.w) && (r.w > 0 || (allowZero && r.w === 0 && r.adpZero === true))
   if (isSideSet(row)) {
     const { L, R } = row.sides
     if (!L.done || !R.done || setType(L) !== 'straight' || setType(R) !== 'straight'
@@ -474,7 +474,7 @@ export function nextAdpPrescription(S, cfg, routine, planned = null) {
     if (!decision) continue
     if (assisted && decision.next === 0 && !anchor.facts.sides) {
       const rows = session.entry.sets.filter(r => !isWarmupRow(r)).slice(0, session.target.sets || session.entry.sets.length)
-      const zero = r => r.done === true && setType(r) === 'straight' && r.w === 0 && r.adpZero === true
+      const zero = r => r.done === true && r.adpUnverified !== true && setType(r) === 'straight' && r.w === 0 && r.adpZero === true
       const allAtZero = rows.every(r => zero(r) && (!isSideSet(r) || ['L', 'R'].every(side =>
         zero(r.sides[side]) && r.sides[side].r >= session.goal / repStep(viewCfg))))
       // Any renewed positive help ends the old zero-help climb, even if this exposure
@@ -1583,7 +1583,7 @@ export function applyPrescription(sets, p, step = 2.5, floor = 0, assisted = fal
     // logged drops/clusters — that would invent extra work the row never actually did. Its
     // `type` is kept: that's the exercise's plan (every set is a drop-set/rest-pause), not
     // something this particular row logged.
-    const { drops, clusters, adpZero, adpEffort, adpAnchor, ...plainSeed } = seed
+    const { drops, clusters, adpZero, adpEffort, adpAnchor, adpUnverified, ...plainSeed } = seed
     while (out.filter(s => !isWarmupRow(s)).length < p.sets) {
       if (isSideSet(seed)) {
         const row = makeSideSet({ w: p.weight ?? seed.w, r: p.reps ?? seed.r })

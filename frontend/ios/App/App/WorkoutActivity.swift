@@ -940,7 +940,7 @@ enum WidgetLogger {
 
     private static func base(_ lg: [String: Any]) -> String {
         let first = sets(lg).first
-        return "\((lg["wid"] as? String) ?? "")|\((first?["k"] as? String) ?? "")|\((first?["sid"] as? String) ?? "")|\((lg["unit"] as? String) ?? "")|\((first?["mode"] as? String) ?? "")|\(((first?["bw"] as? Bool) == true) ? "1" : "0")"
+        return "\((lg["wid"] as? String) ?? "")|\((first?["k"] as? String) ?? "")|\((first?["sid"] as? String) ?? "")|\((lg["unit"] as? String) ?? "")|\((first?["mode"] as? String) ?? "")|\(((first?["bw"] as? Bool) == true) ? "1" : "0")|\((lg["revision"] as? String) ?? "")"
     }
 
     static func state(for lg: [String: Any], stored: [String: Any]?) -> [String: Any] {
@@ -1051,7 +1051,7 @@ enum WidgetLogger {
             if let rpe = set["rpe"] as? NSNumber { ev["rpe"] = rpe }
             if let i = weightIndex(set, st), let v = (set["w"] as? [String: Any])?["v"] as? [NSNumber], i < v.count {
                 ev["w"] = v[i]
-                if v[i].doubleValue == 0, (st["ze"] as? Bool) == true { ev["zeroEntered"] = true }
+                if v[i].doubleValue == 0, ((st["ze"] as? Bool) == true || (set["zeroIntent"] as? Bool) == true) { ev["zeroEntered"] = true }
             }
             if let r = reps(set, st) { ev["r"] = r }
             if let s = seconds(set, st) { ev["sec"] = s }
