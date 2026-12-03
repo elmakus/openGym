@@ -50,6 +50,12 @@ describe('Target RIR exercise settings', () => {
     expect(saved.mock.calls[0][0]).toMatchObject(goal)
     expect(useStore.getState().S.effort).toBe('none')
   })
+  it('keeps the existing explicit Done save when the live draft was not edited', () => {
+    const saved = open(slot, { keepOnClose: true, freestyle: 'edit' })
+    save()
+    expect(saved).toHaveBeenCalledTimes(1)
+    expect(saved).toHaveBeenCalledWith(expect.objectContaining(slot))
+  })
   it('identifies an effort-only edit in the active settings sheet', () => {
     useStore.setState(s => ({ S: { ...s.S, targetRirEnabled: true } }))
     const saved = open(slot, { keepOnClose: true, freestyle: 'edit' })

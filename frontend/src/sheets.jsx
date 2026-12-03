@@ -2726,7 +2726,7 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
     const saved = storedTarget(useStore.getState().S, ex.id, out, seedStored)
     const before = JSON.parse(opened.current)
     const withoutRir = ({ rirMin, rirMax, ...rest }) => rest
-    if (keepOnClose && JSON.stringify(withoutRir(before)) === JSON.stringify(withoutRir(c))) {
+    if (keepOnClose && dirty.current && JSON.stringify(withoutRir(before)) === JSON.stringify(withoutRir(c))) {
       if (JSON.stringify(targetRirOf(before)) !== JSON.stringify(targetRirOf(c))) onSave(saved, { targetRirOnly: true })
       return
     }
