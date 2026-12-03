@@ -1,5 +1,6 @@
 // Portuguese UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Target RIR": "Meta RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Novidades da {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Abane o telemóvel em dezembro e a neve fica louca, como num globo de neve.",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { targetRirOf } from './target-rir.ts'
+import { targetRirOf, targetRirLabel } from './target-rir.ts'
 import { plannedOf, planChanged } from './progression.js'
 import { plannedConfigOf, buildSessionEntries } from './session-start.js'
 import { buildCompletedWorkout } from './finish-workout.js'
@@ -17,6 +17,12 @@ describe('target RIR is an optional plan, not actual effort', () => {
     { rirMin: '0', rirMax: 2 }, { rirMin: -1, rirMax: 2 }, { rirMin: 3, rirMax: 2 },
     { rirMin: 0, rirMax: 11 }, { rirMin: NaN, rirMax: 2 }, { rirMin: 0, rirMax: Infinity }])('rejects invalid or absent pair %j', x => {
     expect(targetRirOf(x)).toBeNull()
+  })
+  it('shows RIR when logging is off and reverses the bounds for RPE', () => {
+    expect(targetRirLabel(goal, 'none')).toBe('RIR 0–2')
+    expect(targetRirLabel(goal, 'rpe')).toBe('RPE 8–10')
+    expect(targetRirLabel({ rirMin: 0, rirMax: 0 }, 'rir')).toBe('RIR 0')
+    expect(targetRirLabel({}, 'rir')).toBe('')
   })
   it('stamps a prescribed pair without changing existing plan grading', () => {
     const old = plannedOf(slot)

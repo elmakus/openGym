@@ -1,5 +1,6 @@
 // Hindi UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Target RIR": "लक्ष्य RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "{0} में नया",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "दिसंबर में फ़ोन हिलाइए और बर्फ़ बर्फ़ीले गोले की तरह झूम उठेगी।",

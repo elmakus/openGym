@@ -1,4 +1,6 @@
 // Prescribed effort belongs to the plan, never to the rating of a logged set.
+import { fmtNum } from './format.js'
+
 export interface TargetRir {
   rirMin: number
   rirMax: number
@@ -12,4 +14,14 @@ export function targetRirOf(value: unknown): TargetRir | null {
       !Number.isFinite(rirMin) || !Number.isFinite(rirMax) ||
       rirMin < 0 || rirMax > 10 || rirMin > rirMax) return null
   return { rirMin, rirMax }
+}
+
+/** Display the plan in the preferred scale, without changing what is stored. */
+export function targetRirLabel(value: unknown, scale: string): string {
+  const goal = targetRirOf(value)
+  if (!goal) return ''
+  const rpe = scale === 'rpe'
+  const min = rpe ? 10 - goal.rirMax : goal.rirMin
+  const max = rpe ? 10 - goal.rirMin : goal.rirMax
+  return (rpe ? 'RPE' : 'RIR') + ' ' + fmtNum(min) + (min === max ? '' : '–' + fmtNum(max))
 }

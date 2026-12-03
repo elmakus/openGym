@@ -58,3 +58,11 @@ describe('rep range, policy, supersets and bands in the routine schema (#1257, #
     expect(await updateRoutineTool.handler({ routine_id: 'r1' }, { env: {} })).toMatchObject({ saved: false })
   })
 })
+
+test('routine schemas preserve zero and explicit null for target RIR', () => {
+  const exercises = [{ exercise: 'squat', rir_min: 0, rir_max: 2 }]
+  expect(z.object(createRoutineTool.schema).parse({ name: 'RIR', exercises })).toMatchObject({ exercises })
+  const clear = [{ exercise: 'squat', rir_min: null, rir_max: null }]
+  expect(z.object(updateRoutineTool.schema).parse({ routine_id: 'r1', exercises: clear })).toMatchObject({ exercises: clear })
+  expect(z.object(createRoutineTool.schema).safeParse({ name: 'RIR', exercises: [{ exercise: 'squat', rir_min: -1, rir_max: 2 }] }).success).toBe(false)
+})

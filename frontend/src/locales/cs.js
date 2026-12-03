@@ -1,5 +1,6 @@
 // Czech UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Target RIR": "Cíl RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Novinky ve {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Zatřes v prosinci telefonem a sníh se rozběsní jako ve sněžítku.",

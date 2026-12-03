@@ -1,5 +1,6 @@
 // German UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Target RIR": "Ziel RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Neu in {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Schüttle im Dezember dein Handy und der Schnee spielt verrückt, wie in einer Schneekugel.",

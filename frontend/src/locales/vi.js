@@ -1,5 +1,6 @@
 // Vietnamese UI strings. Generated for openGym.
 export default {
+  "Target RIR": "Mục tiêu RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Có gì mới trong {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Lắc điện thoại vào tháng Mười Hai và tuyết sẽ quay cuồng như trong quả cầu tuyết.",

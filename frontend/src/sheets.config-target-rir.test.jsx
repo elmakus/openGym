@@ -1,0 +1,61 @@
+// @vitest-environment happy-dom
+import React, { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { EXIDX } from './lib/exercises.js'
+import { DEF, useStore } from './store/useStore.js'
+import { useUI } from './store/useUI.js'
+import { exConfigSheet } from './sheets.jsx'
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true
+const slot = { sets: 3, reps: 10, weight: 50, mode: 'reps' }
+const goal = { rirMin: 0, rirMax: 2 }
+let root, host
+beforeEach(() => {
+  useUI.setState({ sheets: [] })
+  useStore.setState({ S: { ...structuredClone(DEF), effort: 'none' }, user: null })
+})
+afterEach(() => {
+  if (root) act(() => root.unmount())
+  host?.remove()
+  root = host = null
+})
+const open = (cfg = slot) => {
+  const saved = vi.fn()
+  exConfigSheet(EXIDX['0025'], cfg, saved)
+  const sheet = useUI.getState().sheets.at(-1)
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+  act(() => root.render(sheet.render(() => useUI.getState().closeSheet(sheet.id))))
+  return saved
+}
+const toggle = () => host.querySelector('[role="switch"][aria-label="Target RIR"]')
+const save = () => act(() => [...host.querySelectorAll('button')].find(b => b.textContent.trim() === 'Save').click())
+
+describe('Target RIR exercise settings', () => {
+  it('hides optional settings by default but keeps a saved pair during an unrelated save', () => {
+    const saved = open({ ...slot, ...goal })
+    expect(toggle()).toBeNull()
+    save()
+    expect(saved.mock.calls[0][0]).toMatchObject(goal)
+  })
+  it('can configure a target with actual effort logging disabled', () => {
+    useStore.setState(s => ({ S: { ...s.S, targetRirEnabled: true, effort: 'none', modules: { effort: false } } }))
+    const saved = open()
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
+    act(() => toggle().click())
+    expect(toggle().getAttribute('aria-checked')).toBe('true')
+    save()
+    expect(saved.mock.calls[0][0]).toMatchObject(goal)
+    expect(useStore.getState().S.effort).toBe('none')
+  })
+  it('clears both fields when the slot target is turned off', () => {
+    useStore.setState(s => ({ S: { ...s.S, targetRirEnabled: true } }))
+    const saved = open({ ...slot, ...goal })
+    act(() => toggle().click())
+    save()
+    expect(saved.mock.calls[0][0]).not.toHaveProperty('rirMin')
+    expect(saved.mock.calls[0][0]).not.toHaveProperty('rirMax')
+  })
+})

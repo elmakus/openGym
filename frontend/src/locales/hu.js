@@ -1,5 +1,6 @@
 // Hungarian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Target RIR": "Cél: RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Újdonságok: {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Rázd meg decemberben a telefonod, és megvadul a hó, mint egy hógömbben.",
