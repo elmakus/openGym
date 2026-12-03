@@ -125,11 +125,16 @@ final class WorkoutCard {
 
     /**
      * Log set on the current set. Null when there is none, or the button belongs to a card that
-     * moved on since it was drawn (`setKey` is "entryIdx:setIdx" of the set it showed).
+     * moved on since it was drawn (`setKey` is "entryIdx:setIdx" of the set it showed; `sid` its
+     * stable row id when the button had one).
      */
     static Move logSet(JSONObject state, String wid, String setKey, long now) {
+        return logSet(state, wid, setKey, null, now);
+    }
+
+    static Move logSet(JSONObject state, String wid, String setKey, String sid, long now) {
         JSONObject cur = cur(state);
-        if (cur == null || !key(cur).equals(setKey)) return null;
+        if (!sameSet(cur, setKey, sid)) return null;
         try {
             JSONObject ev = event("setDone", wid, now);
             ev.put("exId", cur.optString("exId"));
@@ -165,9 +170,13 @@ final class WorkoutCard {
 
     /** Next exercise: on to the next unit's first open set, nothing ticked. */
     static Move nextExercise(JSONObject state, String wid, String setKey, long now) {
+        return nextExercise(state, wid, setKey, null, now);
+    }
+
+    static Move nextExercise(JSONObject state, String wid, String setKey, String sid, long now) {
         JSONObject cur = cur(state);
         JSONObject target = nextUnitStart(state);
-        if (cur == null || target == null || !key(cur).equals(setKey)) return null;
+        if (cur == null || target == null || !sameSet(cur, setKey, sid)) return null;
         try {
             JSONObject ev = event("next", wid, now);
             ev.put("fromEntryIdx", cur.optInt("entryIdx"));
@@ -403,8 +412,12 @@ final class WorkoutCard {
      * once, the value queued for the page. Null at the end of the list or from a card that moved on.
      */
     static Move adjust(JSONObject state, String wid, String setKey, String field, int dir, long now) {
+        return adjust(state, wid, setKey, null, field, dir, now);
+    }
+
+    static Move adjust(JSONObject state, String wid, String setKey, String sid, String field, int dir, long now) {
         JSONObject cur = cur(state);
-        if (cur == null || !key(cur).equals(setKey)) return null;
+        if (!sameSet(cur, setKey, sid)) return null;
         JSONObject adj = cur.optJSONObject("adj");
         JSONObject list = adj == null ? null : adj.optJSONObject(field);
         JSONArray v = list == null ? null : list.optJSONArray("v");
@@ -475,9 +488,15 @@ final class WorkoutCard {
 
     /** A tap the page does all of (Previous exercise, Warm-up, Add set, Pause): queued only; Pause shows at once. */
     static Move queueOnly(JSONObject state, String wid, String kind, long now) {
+        return queueOnly(state, wid, kind, null, null, now);
+    }
+
+    static Move queueOnly(JSONObject state, String wid, String kind, String setKey, String sid, long now) {
         if (!"prev".equals(kind) && !"warm".equals(kind) && !"addSet".equals(kind) && !"pause".equals(kind)) return null;
         JSONObject cur = cur(state);
         if (cur == null && !"pause".equals(kind)) return null;
+        // Pause is the session's, not a row's; the other three were drawn on the set shown.
+        if (cur != null && setKey != null && !"pause".equals(kind) && !sameSet(cur, setKey, sid)) return null;
         try {
             JSONObject ev = event(kind, wid, now);
             JSONObject next = copy(state);
@@ -502,6 +521,23 @@ final class WorkoutCard {
     /** Which set a button was drawn for. */
     static String key(JSONObject set) {
         return set == null ? "" : set.optInt("entryIdx", -1) + ":" + set.optInt("setIdx", -1);
+    }
+
+    /** The set's stable row id, or "" for a card from before it (lib/workout-model.js sidOk). */
+    static String sid(JSONObject set) {
+        return set == null ? "" : set.optString("sid", "");
+    }
+
+    /**
+     * Whether a button drawn at `setKey` still means the set shown. Its stable id wins when the
+     * button had one, so a replaced ADP row at the same position is not mistaken for the old one
+     * and the same row is still found where it moved; a legacy button without an id keeps the
+     * position check.
+     */
+    static boolean sameSet(JSONObject cur, String setKey, String sid) {
+        if (cur == null) return false;
+        if (sid != null && !sid.isEmpty()) return sid.equals(sid(cur));
+        return setKey != null && key(cur).equals(setKey);
     }
 
     /** The line under the exercise: "Set 2 of 4 · 80 kg × 8". */

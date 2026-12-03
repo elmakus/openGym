@@ -26,7 +26,7 @@ describe('iOS glance (WidgetViews.swift)', () => {
     expect(model.match(/since = g\.el == true/g)).toHaveLength(2)
   })
   it('draws the steppers on the Lock Screen and in the island, with the adjust intent', () => {
-    expect(between(views, 'struct GlanceSteps', 'struct GlanceLockView')).toMatch(/AdjustSetIntent\(wid: attributes\.wid, entryIdx: c\.entryIdx, setIdx: c\.setIdx, field: f, dir: dir\)/)
+    expect(between(views, 'struct GlanceSteps', 'struct GlanceLockView')).toMatch(/AdjustSetIntent\(wid: attributes\.wid, entryIdx: c\.entryIdx, setIdx: c\.setIdx, field: f, dir: dir, sid: c\.sid\)/)
     expect(between(views, 'struct GlanceLockView', 'struct GlanceCompactLeading')).toMatch(/GlanceSteps\(/)
     expect(between(views, 'struct GlanceIslandBottom', '// MARK: - the logo')).toMatch(/GlanceSteps\(/)
     // The numbers are never cut on the steppers.
@@ -308,6 +308,51 @@ it('native live producers carry the ADP facts and stable sid with the tap', () =
   const androidAdjust = between(card, 'static Move adjust', 'static Move addRest')
   expect(androidAdjust).toMatch(/adp\.optString\("side"/)
   expect(androidAdjust).toMatch(/if \(value == 0\) limb\.put\("z", true\)/)
+})
+
+it('native live buttons reject an action drawn for a row that was replaced at the same position', () => {
+  // Android: the action names the row's stable id, and the move checks it before producing an event.
+  const log = between(card, 'static Move logSet', 'static Move nextExercise')
+  expect(log).toMatch(/static Move logSet\(JSONObject state, String wid, String setKey, String sid, long now\)/)
+  expect(log).toMatch(/sameSet\(cur, setKey, sid\)/)
+  const next = between(card, 'static Move nextExercise', 'static Move skipRest')
+  expect(next).toMatch(/sameSet\(cur, setKey, sid\)/)
+  const adjust = between(card, 'static Move adjust', 'static Move addRest')
+  expect(adjust).toMatch(/sameSet\(cur, setKey, sid\)/)
+  const queue = between(card, 'static Move queueOnly', 'static String key')
+  expect(queue).toMatch(/sameSet\(cur, setKey, sid\)/)
+  expect(card).toMatch(/sameSet\(JSONObject cur, String setKey, String sid\)[\s\S]{0,240}sid\.equals\(sid\(cur\)\)/)
+
+  expect(receiver).toMatch(/static final String EXTRA_SID = "sid";/)
+  expect(receiver).toMatch(/String sid = intent\.getStringExtra\(EXTRA_SID\);/)
+  expect(receiver).toMatch(/WorkoutCard\.logSet\(state, wid, set, sid, now\)/)
+  expect(receiver).toMatch(/WorkoutCard\.nextExercise\(state, wid, set, sid, now\)/)
+  expect(receiver).toMatch(/WorkoutCard\.adjust\(state, wid, set, sid,/)
+  expect(receiver).toMatch(/WorkoutCard\.queueOnly\(state, wid, String\.valueOf\(intent\.getStringExtra\(EXTRA_KIND\)\), set, sid, now\)/)
+  const note = read('../../android/app/src/main/java/ch/duartesantos/opengym/WorkoutNotification.java')
+  expect(note.match(/\.putExtra\(WorkoutCardReceiver\.EXTRA_SID, setSid\)/g)).toHaveLength(3)
+  expect(note).toMatch(/String setSid = WorkoutCard\.sid\(cur\);/)
+  expect(note).toMatch(/action\(ctx, WorkoutCardReceiver\.LOG, wid, WorkoutCard\.key\(cur\), setSid,/)
+
+  // iOS: the rendered intent carries the same id, and the tick/adjust/queue checks it before queuing.
+  const setInfo = between(activity, 'struct SetInfo', '    /// A list − and + walks along')
+  expect(setInfo).toMatch(/var sid: String\?/)
+  expect(activity).toMatch(/@Parameter\(title: "Row"\) var sid: String\?/)
+  const tick = between(activity, 'static func tick', 'static func nextExercise')
+  expect(tick).toMatch(/sid: String\? = nil/)
+  expect(tick).toMatch(/sameSet\(cur, exId: exId, entryIdx: entryIdx, setIdx: setIdx, sid: sid\)/)
+  const nextTick = between(activity, 'static func nextExercise', 'static func skipRest')
+  expect(nextTick).toMatch(/sameSet\(cur, entryIdx: entryIdx, sid: sid\)/)
+  const adjustTick = between(activity, 'static func adjust', 'static func addRest')
+  expect(adjustTick).toMatch(/sameSet\(cur, entryIdx: entryIdx, setIdx: setIdx, sid: sid\)/)
+  const queueTick = between(activity, 'static func queueOnly', '\n    }\n')
+  expect(queueTick).toMatch(/if kind != "pause", let sid = sid, !sid\.isEmpty \{[\s\S]{0,120}cur\.sid == sid/)
+  expect(views).toMatch(/DoneSetIntent\(wid: attributes\.wid, exId: cur\.exId, entryIdx: cur\.entryIdx, setIdx: cur\.setIdx, sid: cur\.sid\)/)
+  expect(views.match(/NextExerciseIntent\(wid: [^)]+, entryIdx: c\.entryIdx, sid: c\.sid\)/g)).toHaveLength(2)
+  expect(views.match(/AdjustSetIntent\(wid: [^)]+, entryIdx: c\.entryIdx, setIdx: c\.setIdx, field: [^,]+, dir: [^,]+, sid: c\.sid\)/g)).toHaveLength(2)
+  expect(views).toMatch(/LiveQueueIntent\(wid: attributes\.wid, kind: k, exId: c\.exId, entryIdx: c\.entryIdx, setIdx: c\.setIdx, sid: c\.sid\)/)
+  // The Home Screen widget's own queued event names its row; moving the activity follows that id.
+  expect(activity).toMatch(/tick\(wid: wid, exId: exId, entryIdx: e, setIdx: s, sid: ev\["sid"\] as\? String, queue: false\)/)
 })
 
 it('widget producers attach zero evidence from a changed weight step or captured zero intent', () => {

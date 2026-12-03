@@ -116,6 +116,27 @@ public class WorkoutCardTest {
     }
 
     @Test
+    public void aButtonDrawnForAReplacedRowAtTheSamePositionDoesNothing() throws Exception {
+        JSONObject st = state();
+        st.getJSONObject("cur").put("sid", "new-row");
+        // The button still carries the stable id of the row ADP replaced here.
+        assertNull(WorkoutCard.logSet(st, "w1", "0:1", "old-row", NOW));
+        assertNull(WorkoutCard.nextExercise(st, "w1", "0:1", "old-row", NOW));
+        assertNull(WorkoutCard.adjust(st, "w1", "0:1", "old-row", "w", 1, NOW));
+        assertNull(WorkoutCard.queueOnly(st, "w1", "warm", "0:1", "old-row", NOW));
+        // Its own row still works, and a legacy button without an id keeps the position check.
+        assertNotNull(WorkoutCard.logSet(st, "w1", "0:1", "new-row", NOW));
+        assertNotNull(WorkoutCard.logSet(st, "w1", "0:1", (String) null, NOW));
+        // The same id is still found after its row moved away from the old position.
+        JSONObject moved = state();
+        moved.getJSONObject("cur").put("sid", "new-row").put("entryIdx", 3);
+        assertNotNull(WorkoutCard.logSet(moved, "w1", "0:1", "new-row", NOW));
+        // An id from an older row is not accepted by a row that has none.
+        st.getJSONObject("cur").remove("sid");
+        assertNull(WorkoutCard.logSet(st, "w1", "0:1", "old-row", NOW));
+    }
+
+    @Test
     public void theLastSetHasNoRestAndLeavesAllDone() throws Exception {
         JSONObject s = new JSONObject("{\"name\":\"Push\",\"cur\":" + set(0, 2, 0, 90) + ",\"ahead\":[],\"unitStarts\":[],\"done\":3,\"total\":4}");
         WorkoutCard.Move m = WorkoutCard.logSet(s, "w1", "0:2", NOW);
