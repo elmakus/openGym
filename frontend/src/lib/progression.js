@@ -18,7 +18,7 @@
 
 import { modeOf, repStep, rerampWarmups, isBw, isPerSide, entryExcluded, entryRoutineId, lastAcrossRoutines, lastEntryFor, restPauseGoal } from './history.js'
 import { EXIDX, isAssisted, isLoadedEq, defaultIncrement } from './exercises.js'
-import { isWarmupRow, isSideSet, syncSideAggregate, makeSideSet, isRestPauseSet, isFailureSet } from './workout-model.js'
+import { isWarmupRow, isSideSet, syncSideAggregate, makeSideSet, isRestPauseSet, isFailureSet, setType } from './workout-model.js'
 import { rirOf } from './effort.js'
 import { normalizeRepRange } from './rep-range.js'
 import { targetRirOf } from './target-rir.ts'
@@ -167,6 +167,24 @@ export function adpEffectiveReps(row, goal, effortEnabled) {
   const rir = Number.isFinite(rating) && rating >= 0 && rating <= 10 ? rating
     : effortEnabled && isFailureSet(row) ? 0 : target.rirMax
   return row.r + rir - target.rirMax
+}
+
+// Read the logged anchor without treating the unilateral row's aggregate as one limb.
+// A shared load recommendation is only meaningful once both sides used the same load.
+export function adpFirstSetFacts(row, goal, effortEnabled, perSide = false) {
+  if (!row?.done || isWarmupRow(row) || setType(row) !== 'straight') return null
+  if (isSideSet(row)) {
+    const { L, R } = row.sides
+    if (!L.done || !R.done || setType(L) !== 'straight' || setType(R) !== 'straight'
+      || !Number.isFinite(L.w) || L.w <= 0 || L.w !== R.w) return null
+    const failure = isFailureSet(row)
+    const left = adpEffectiveReps({ ...L, failure }, goal, effortEnabled)
+    const right = adpEffectiveReps({ ...R, failure }, goal, effortEnabled)
+    return left == null || right == null ? null : { weight: L.w, effectiveReps: Math.min(left, right) }
+  }
+  if (!Number.isFinite(row.w) || row.w <= 0 || !Number.isFinite(row.r)) return null
+  const effectiveReps = adpEffectiveReps(perSide ? { ...row, r: row.r / 2 } : row, goal, effortEnabled)
+  return effectiveReps == null ? null : { weight: row.w, effectiveReps }
 }
 
 // The correction and the next exposure are both based on the actual first load, never

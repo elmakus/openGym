@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   readSession, sessionsFor, stallCount, nextPrescription, applyPrescription, plannedOf, planChanged,
   policyFor, defaultIncrement, weightIncrement, epley1RM, deloadTarget1RM,
-  adpEffectiveReps, adpDecision,
+  adpEffectiveReps, adpDecision, adpFirstSetFacts,
   deloadFactorOf, DELOAD_FACTOR, POLICIES_FOR, DELOAD_AFTER, MAX_BW_SETS
 } from './progression.js'
 import { entryExcluded } from './history.js'
@@ -1271,5 +1271,48 @@ describe('Autoregulated Double Progression: first working set', () => {
     expect(adpEffectiveReps({ r: 12 }, { rirMin: 3, rirMax: 2 }, true)).toBeNull()
     expect(adpEffectiveReps({ r: 12, rir: NaN }, goal, true)).toBe(12)
     expect(adpDecision({ weight: 50, effectiveReps: -20, repsMin: 8, reps: 12, step: 2.5 })).toBeNull()
+  })
+})
+
+
+describe('ADP first-set facts', () => {
+  const goal = { rirMin: 0, rirMax: 2 }
+  const side = (r, extra = {}) => ({ done: true, w: 20, r, rir: 2, ...extra })
+  const row = (L, R, extra = {}) => ({ done: true, w: Math.max(L.w, R.w), r: L.r + R.r, sides: { L, R }, ...extra })
+
+  it('uses the lower effective reps of two separately logged sides (T41–42)', () => {
+    const uneven = row(side(12), side(10))
+    const equal = row(side(12), side(12))
+    const facts = adpFirstSetFacts(uneven, goal, true, true)
+    expect(facts).toEqual({ weight: 20, effectiveReps: 10 })
+    expect(adpDecision({ ...facts, repsMin: 8, reps: 12, step: 2.5 })).toMatchObject({ remaining: 20, next: 20 })
+    expect(adpDecision({ ...adpFirstSetFacts(equal, goal, true, true), repsMin: 8, reps: 12, step: 2.5 })).toMatchObject({ remaining: 20, next: 22.5 })
+    expect(adpFirstSetFacts(row(side(12, { rir: 0 }), side(11)), goal, true).effectiveReps).toBe(10)
+    expect(uneven.sides.R.r).toBe(10)
+  })
+
+  it('waits for both sides and refuses to invent a common load', () => {
+    expect(adpFirstSetFacts(row(side(12), side(12, { done: false })), goal, true)).toBeNull()
+    expect(adpFirstSetFacts(row(side(12), side(12, { w: 22.5 })), goal, true)).toBeNull()
+  })
+
+  it('reads combined unilateral reps in native per-side units, never as one limb', () => {
+    expect(adpFirstSetFacts({ done: true, w: 20, r: 24, rir: 2 }, goal, true, true)).toEqual({ weight: 20, effectiveReps: 12 })
+    expect(adpFirstSetFacts({ done: true, w: 20, r: '24' }, goal, true, true)).toBeNull()
+  })
+
+  it('ignores warm-ups, uncompleted rows and non-straight work', () => {
+    const base = { done: true, w: 50, r: 12, rir: 2 }
+    for (const extra of [{ warmup: true }, { done: false }, { type: 'dropset' }, { type: 'restpause' }, { w: 0 }, { r: 0 }]) {
+      expect(adpFirstSetFacts({ ...base, ...extra }, goal, true)).toBeNull()
+    }
+    expect(adpFirstSetFacts(base, goal, true)).toEqual({ weight: 50, effectiveReps: 12 })
+  })
+
+  it('keeps per-side numeric ratings authoritative over a row failure flag', () => {
+    const set = row(side(12, { rir: undefined, rpe: 8 }), side(12, { rir: undefined }), { failure: true })
+    expect(adpFirstSetFacts(set, goal, true).effectiveReps).toBe(10)
+    expect(adpFirstSetFacts(set, goal, false).effectiveReps).toBe(12)
+    expect(adpFirstSetFacts(set, null, true).effectiveReps).toBe(12)
   })
 })
