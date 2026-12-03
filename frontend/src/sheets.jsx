@@ -2728,7 +2728,7 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
     const before = JSON.parse(opened.current)
     const withoutRir = ({ rirMin, rirMax, ...rest }) => rest
     if (keepOnClose && dirty.current && JSON.stringify(withoutRir(before)) === JSON.stringify(withoutRir(c))) {
-      if (JSON.stringify(targetRirOf(before)) !== JSON.stringify(targetRirOf(c))) onSave(saved, { targetRirOnly: true })
+      if (JSON.stringify(targetRirOf(before)) !== JSON.stringify(targetRirOf(saved))) onSave(saved, { targetRirOnly: true })
       return
     }
     onSave(saved)
@@ -2827,7 +2827,7 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
       // The bands each set starts with (lib/bands.js), only on a band exercise and only when picked.
       const planBands = bandsOn ? setBandsOf({ bands: c.bands }) : []
       const out = { sets, mode: 'reps', reps, weight: Math.max(0, c.weight || 0), ...flags, ...(perSide ? { side: true } : {}), ...prog, ...withNote, ...withWarmups, ...withRest, ...withSetRests, ...withMeant, ...withSubs, ...(planBands.length ? { bands: planBands } : {}) }
-      Object.assign(out, rirGoal)
+      Object.assign(out, useStore.getState().S.targetRirEnabled === true ? rirGoal : targetRirOf(JSON.parse(opened.current)))
       const tempo = normalizeTempo(c.tempo)
       if (tempo) out.tempo = tempo
       // The list is the prescription; sets and reps follow it, so everything that reads the

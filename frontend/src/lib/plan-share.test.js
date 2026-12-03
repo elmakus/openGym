@@ -422,3 +422,14 @@ describe('distance work in a shared plan (night QA 146)', () => {
     expect(carry[1].reps).toBeUndefined()
   })
 })
+
+it('validates Target RIR using the incoming custom exercise before registration', () => {
+  const data = { opengym_plan: 1, customEx: [{ id: 'new-cardio', n: 'Custom run', bp: 'cardio' }], routines: [{ id: 'r', ex: [
+    { id: 'new-cardio', sets: 1, rirMin: 0, rirMax: 2 },
+    { id: 'new-cardio', mode: 'reps', sets: 3, reps: 10, rirMin: 0, rirMax: 2 },
+  ] }] }
+  const [cardio, reps] = parsePlan(data).routines[0].ex
+  expect(cardio).not.toHaveProperty('rirMin')
+  expect(cardio).not.toHaveProperty('rirMax')
+  expect(reps).toMatchObject({ rirMin: 0, rirMax: 2, mode: 'reps' })
+})

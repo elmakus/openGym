@@ -65,6 +65,20 @@ test('review payload carries the plan, the window, effort and aggregates', () =>
   }
 });
 
+test('Target RIR stays within the plan-changing Coach tasks', () => {
+  for (const enabled of [false, true]) {
+    const S = sampleState({ targetRirEnabled: enabled });
+    Object.assign(S.routines[0].ex[0], { rirMin: 1, rirMax: 3 });
+    for (const kind of ['adapt', 'debrief', 'review', 'create', 'ask']) {
+      const p = payload.build(S, { handle: handleFor('u1'), kind });
+      const slot = p.plan.routines[0].ex[0];
+      assert.equal(slot.rirMin, ['adapt', 'debrief'].includes(kind) ? undefined : 1, kind);
+      assert.equal(slot.rirMax, ['adapt', 'debrief'].includes(kind) ? undefined : 3, kind);
+    }
+    assert.equal(S.routines[0].ex[0].rirMin, 1);
+  }
+});
+
 test('a stalling exercise shows up in the aggregates the way the engine counts it', () => {
   const S = sampleState();
   // Three sessions that all fell short of the 10-rep target.
