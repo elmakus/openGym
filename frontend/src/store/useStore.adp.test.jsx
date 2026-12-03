@@ -224,3 +224,13 @@ describe('ADP live repetition hints', () => {
     } finally { off() }
   })
 })
+
+
+it('freezes body weight at start, even before the first ADP entry, and saves only ADP history', () => {
+  update(s => { s.bodyweight = [{d:'2026-12-02',w:80}]; s.active = { id:'bw-test', d:'2026-12-03', start:Date.parse('2026-12-03T10:00:00'), entries:[entry({planned:{policy:'double'},sets:[row({done:true})]})] } })
+  expect(active().adpBw).toBe(80)
+  expect(buildCompletedWorkout(active())).not.toHaveProperty('adpBw')
+  update(s => { s.bodyweight.push({d:'2026-12-02',w:90}); s.active.entries.push(entry({sets:[row({done:true})]})) })
+  expect(active().adpBw).toBe(80)
+  expect(buildCompletedWorkout(active()).adpBw).toBe(80)
+})

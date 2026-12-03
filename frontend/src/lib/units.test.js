@@ -61,14 +61,16 @@ describe('convertStateUnit', () => {
   it('converts each workout\'s cached volume and session body weight, and the active session\'s (QA C11)', () => {
     const drop = { id: '0025', sets: [{ w: 80, r: 5, done: true, type: 'dropset', drops: [{ w: 60, r: 5 }] }, { w: 40, r: 8, done: true, phase: 'warmup' }] }
     const state = { ...S,
-      workouts: [{ id: 'w', vol: 700, bw: 82.4, entries: [drop] }, { id: 'x', entries: [] }],
-      active: { ...S.active, bw: 82.4 } }
+      workouts: [{ id: 'w', vol: 700, bw: 82.4, adpBw: 82.4, entries: [drop] }, { id: 'x', entries: [] }],
+      active: { ...S.active, bw: 82.4, adpBw: 82.4 } }
     const out = convertStateUnit(state, 'lb')
     // 176.5 × 5 plus the 132.5 × 5 drop, warm-up left out — what the converted set list adds up to.
     expect(out.workouts[0].vol).toBe(1545)
     expect(workoutVolume(out.workouts[0])).toBe(1545)
     expect(out.workouts[0].bw).toBe(181.7)
     expect(out.active.bw).toBe(181.7)
+    expect(out.workouts[0].adpBw).toBe(181.7)
+    expect(out.active.adpBw).toBe(181.7)
     // A workout that never had a cached volume does not grow one.
     expect(out.workouts[1]).not.toHaveProperty('vol')
     expect(state.workouts[0].vol).toBe(700)          // the input is not mutated

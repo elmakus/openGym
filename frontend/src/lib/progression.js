@@ -28,7 +28,7 @@ import { isPyramid } from './pyramid.js'
 import { backoffAt, isBackoff } from './backoff.js'
 import { usesBands, setBandsOf } from './bands.js'
 import { plateLoadsAround } from './plates.js'
-import { bodyLoadOf } from './bw-load.js'
+import { bodyLoadOf, bodyweightForAdp } from './bw-load.js'
 import { exView, viewTarget, viewRow, storedWeight } from './ex-unit.js'
 import { dbLoadFor, historyAs, ownedWeightsFor, ownedKindFor, ownedUp, ownedDeload, ownedAround } from './dumbbells.js'
 
@@ -217,8 +217,11 @@ export function stampAdpAnchor(entry) {
 
 // The mode belongs to the whole workout, even if an ADP exercise is added later.
 // A goal is stored separately from the optional configured pair (null = simplified).
-export function stampAdpExposure(active, previous, targetRirEnabled) {
+export function stampAdpExposure(active, previous, targetRirEnabled, S) {
   if (!active) return
+  if (!active.editingWorkoutId && active.id && active.id !== previous?.id && !Object.hasOwn(active, 'adpBw')) {
+    active.adpBw = bodyweightForAdp(active, S)
+  }
   if (!active.editingWorkoutId && active.id && active.id !== previous?.id
     && !Object.hasOwn(active, 'adpTargetRirEnabled')) active.adpTargetRirEnabled = targetRirEnabled === true
   for (const entry of active.entries || []) {

@@ -180,6 +180,7 @@ export function buildCompletedWorkout(active, { end = Date.now(), prs = [], snap
     routineId: routineIds[0] ?? null,
     name: active.name,
     bw: active.bw,
+    ...(entries.some(e => e.planned?.policy === 'adp') && Number.isFinite(active.adpBw) ? { adpBw: active.adpBw } : {}),
     entries,
     prs,
     ...(allNoProg ? { excludeFromProgression: true } : {}),

@@ -148,6 +148,7 @@ export function exView(S, exId) {
     if (!w || !Array.isArray(w.entries) || !w.entries.some(e => e?.id === exId)) return w
     const out = { ...w, entries: w.entries.map(e => (e?.id === exId ? viewEntry(S, e) : e)) }
     if (Number.isFinite(Number(w.bw)) && w.bw != null) out.bw = convertExact(w.bw, from, to, EXACT_VIEW)
+    if (Number.isFinite(Number(w.adpBw)) && w.adpBw != null) out.adpBw = convertExact(w.adpBw, from, to, EXACT_VIEW)
     return out
   }
   const V = { ...S, unit: to }
