@@ -200,6 +200,20 @@ describe('the Coach chat', () => {
     expect(mocks.S.coach.log.at(-1).decisions.map(d => d.status)).toEqual(['accepted', 'rejected'])
   })
 
+  it('previews and applies a target RIR change from a review', async () => {
+    const S = state()
+    S.targetRirEnabled = true
+    S.routines = [{ id: 'r1', name: 'Full body A', ex: [{ id: '0001', sets: 3, reps: 10, mode: 'reps' }] }]
+    await mount({ id: 'r1', kind: 'review', summary: 's', changes: [
+      { id: 'a', type: 'target-rir', target: { routineId: 'r1', exId: '0001' }, before: null, after: { rirMin: 0, rirMax: 2 }, why: 'top sets at RIR 0' }
+    ] }, null, { S })
+    expect(container.textContent).toContain('Target RIR')
+    expect(container.textContent).toContain('RIR 0–2')
+    await click(byText(/Apply 1 change/))
+    expect(S.routines[0].ex[0]).toMatchObject({ rirMin: 0, rirMax: 2 })
+    expect(S.coach.log.at(-1).decisions[0]).toMatchObject({ type: 'target-rir', status: 'accepted' })
+  })
+
   it('keeps an applied review in the thread as a card that opens the whole proposal', async () => {
     await mount({ id: 'r1', kind: 'review', summary: 'a reading', changes: [
       { id: 'a', type: 'week', target: { weekday: 1 }, before: null, after: null, why: 'rest' },

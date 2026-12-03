@@ -34,7 +34,7 @@ const PLAN = {
   week: { 1: 'r1', 3: 'r2' }
 };
 const change = over => ({ id: 'c1', type: 'sets', target: { routineId: 'r1', exId: '0001' }, before: 3, after: 4, why: 'stalled twice', ...over });
-const review = changes => validateReview({ coach_contract: 1, summary: 's', changes }, PLAN);
+const review = changes => validateReview({ coach_contract: 1, summary: 's', changes }, PLAN, { targetRir: true });
 
 /* ---------------- created plans ---------------- */
 
@@ -174,6 +174,76 @@ test('a review cannot prescribe an odd total on a per-side exercise', () => {
   assert.equal(review([change({ type: 'reps', target: tgt, after: 18 })]).ok, true);
   // The rule follows the plan, not the change: the same value on r1's 0001 is fine.
   assert.equal(review([change({ type: 'reps', after: 17 })]).ok, true);
+});
+
+/* ---------------- target RIR ---------------- */
+
+const rirPlan = () => ({
+  routines: [{ id: 'r1', name: 'Full body A', ex: [{ id: '0001', sets: 3, reps: 10, mode: 'reps', rirMin: 1, rirMax: 3 }] }],
+  week: {}
+});
+const rirChange = over => change({ type: 'target-rir', after: { rirMin: 0, rirMax: 2 }, ...over });
+const rirReview = (changes, plan = rirPlan(), ctx = { targetRir: true }) =>
+  validateReview({ coach_contract: 1, summary: 's', changes }, plan, ctx);
+
+test('target RIR accepts both finite bounds, including zero and an equal pair, and clears with null', () => {
+  for (const [rirMin, rirMax] of [[0, 0], [10, 10], [0, 10], [1.5, 3.5]]) {
+    const r = rirReview([rirChange({ after: { rirMin, rirMax } })]);
+    assert.equal(r.ok, true, (r.errors || []).join(' | '));
+    assert.deepEqual(r.proposal.changes[0].after, { rirMin, rirMax });
+  }
+  const cleared = rirReview([rirChange({ after: null })]);
+  assert.equal(cleared.ok, true, (cleared.errors || []).join(' | '));
+  assert.equal(cleared.proposal.changes[0].after, null);
+});
+
+test('target RIR before is the canonical pair on the plan, never the answer, and null when unset', () => {
+  const set = rirReview([rirChange({ before: { junk: 'x'.repeat(1000) } })]);
+  assert.equal(set.ok, true);
+  assert.deepEqual(set.proposal.changes[0].before, { rirMin: 1, rirMax: 3 });
+  const unset = rirPlan();
+  delete unset.routines[0].ex[0].rirMin;
+  delete unset.routines[0].ex[0].rirMax;
+  const missing = rirReview([rirChange({ before: { rirMin: 0, rirMax: 2 } })], unset);
+  assert.equal(missing.ok, true);
+  assert.equal(missing.proposal.changes[0].before, null, 'no target is a value, and it is null');
+  // A plan someone edited into a partial pair is unset, not half a target.
+  const partial = rirPlan();
+  delete partial.routines[0].ex[0].rirMax;
+  assert.equal(rirReview([rirChange()], partial).proposal.changes[0].before, null);
+});
+
+test('target RIR rejects a partial or out-of-range pair', () => {
+  for (const after of [{ rirMin: 0 }, { rirMax: 2 }, {}, { rirMin: 0, rirMax: null }, { rirMin: '0', rirMax: 2 },
+    { rirMin: -1, rirMax: 2 }, { rirMin: 3, rirMax: 2 }, { rirMin: 0, rirMax: 11 },
+    { rirMin: NaN, rirMax: 2 }, { rirMin: 0, rirMax: Infinity }]) {
+    const r = rirReview([rirChange({ after })]);
+    assert.equal(r.ok, false, JSON.stringify(after));
+    assert.ok(r.errors.some(e => e.includes('rirMin') || e.includes('rirMax')), r.errors.join(' | '));
+  }
+  // A missing `after` is not a clear: only an explicit null removes the target.
+  assert.equal(rirReview([rirChange({ after: undefined })]).ok, false);
+});
+
+test('target RIR is refused on a non-reps exercise, when the setting is off, and on a duplicate slot', () => {
+  const timed = { routines: [{ id: 'r1', name: 'A', ex: [{ id: '0007', sets: 3, sec: 45, mode: 'time' }] }], week: {} };
+  const onTimed = rirReview([rirChange({ target: { routineId: 'r1', exId: '0007' } })], timed);
+  assert.equal(onTimed.ok, false);
+  assert.ok(onTimed.errors.some(e => e.includes('not done in reps')));
+  // The switch is the user's, and the payload carries it; an old caller without it is off.
+  assert.equal(rirReview([rirChange()], rirPlan(), { targetRir: false }).ok, false);
+  assert.equal(rirReview([rirChange()], rirPlan(), {}).ok, false);
+  const duplicate = rirPlan();
+  duplicate.routines[0].ex.push({ ...duplicate.routines[0].ex[0], sets: 4 });
+  const dup = rirReview([rirChange()], duplicate);
+  assert.equal(dup.ok, false);
+  assert.ok(dup.errors.some(e => e.includes('appears more than once')));
+});
+
+test('a target RIR that restates the plan is dropped like any other no-op', () => {
+  const r = rirReview([rirChange({ after: { rirMin: 1, rirMax: 3 } })]);
+  assert.equal(r.ok, true);
+  assert.equal(r.nochange, true);
 });
 
 /* ---------------- review change-sets ---------------- */
@@ -341,6 +411,7 @@ test('every allowed change type has a validator that accepts a well-formed insta
     reps: change({ type: 'reps', after: 12 }),
     repsMin: change({ type: 'repsMin', after: 8 }),
     repsMax: change({ type: 'repsMax', after: 20 }),
+    'target-rir': change({ type: 'target-rir', after: { rirMin: 0, rirMax: 2 } }),
     sec: change({ type: 'sec', target: { routineId: 'r1', exId: '0007' }, after: 60 }),
     cardio: change({ type: 'cardio', after: { min: 25, speed: 9 } }),
     reorder: change({ type: 'reorder', target: { routineId: 'r1' }, after: ['0007', '0001'] }),

@@ -56,8 +56,10 @@ test('review payload carries the plan, the window, effort and aggregates', () =>
   assert.equal(p.window.workouts[0].entries[0].sets[0].rpe, 9.5, 'effort survives into the payload');
   assert.equal(p.userNote, 'shoulder pinches');
   assert.equal(p.meta.effortScale, 'rpe');
+  assert.equal(p.meta.targetRir, false, 'the Target RIR switch is off until the plan enables it');
   assert.ok(p.aggregates.adherence.plannedPerWeek === 3);
   assert.ok(Array.isArray(p.library) && p.library.length > 0);
+  assert.equal(payload.build(sampleState({ targetRirEnabled: true }), { handle: handleFor('u1'), kind: 'review' }).meta.targetRir, true);
 });
 
 test('a stalling exercise shows up in the aggregates the way the engine counts it', () => {

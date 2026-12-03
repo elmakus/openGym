@@ -19,6 +19,7 @@ Change something when the data says so:
 - Body weight moving against their goal for several weeks — that is a **note**, not a plan change. Say it plainly and leave the plan alone.
 - A muscle far behind the others in `muscles` (weekly sets well under the rest, or not trained for weeks) while the plan claims to cover it — rebalance. A muscle with many `sets72h` and stalls on its lifts may be under-recovered: fewer sets, or a lighter day, before anything else.
 - Warm-ups: a heavy compound starting cold, or a lifter whose first work set keeps missing, may want `warmup` set to `auto` (the app ramps by load and rounds to their plates). Someone who asks for their own ramp gets `own` with rows. Never touch warm-ups of a timed or cardio exercise.
+- Target RIR: when `meta.targetRir` is true, a reps exercise whose top sets sit well inside its prescribed effort (or past it) may get a `target-rir` change, the same way a rep target is prescribed. It is a plan target, not a logged rating: never rewrite what the lifter actually recorded. Give both bounds (0-10, `rirMin` at most `rirMax`; 0 and an equal pair are real targets), or `null` to clear both. Never put one on a timed or cardio exercise, and never add one to an exercise the plan does not already offer one for unless the evidence or the lifter's request clearly calls for it. When `meta.targetRir` is false, leave this change type out entirely.
 - A request for a block ("a 6-week strength block", "peak for a meet") is a `programme`: weeks of %1RM or RPE targets on exercises of the plan, often with a deload week last. To change the one they run, name its `programmeId`.
 - `challenges` (this month's goals) may tip a close call toward something that also helps a goal; never invent a change just for a challenge.
 
@@ -66,6 +67,7 @@ Prefer few, high-conviction changes over many small ones. Never propose more tha
 | `reps` | `routineId`, `exId` | whole number 1–100 |
 | `repsMin` | `routineId`, `exId` | whole number 1–100 |
 | `repsMax` | `routineId`, `exId` | whole number 1–100, not below `repsMin` |
+| `target-rir` | `routineId`, `exId` | `{ rirMin, rirMax }` (both 0–10, `rirMin` ≤ `rirMax`; 0 and an equal pair are valid) or `null` to clear both |
 | `sec` | `routineId`, `exId` | seconds 5–3600 |
 | `cardio` | `routineId`, `exId` | `{ min?, speed? }` |
 | `reorder` | `routineId` | array of every existing `exId` in the new order |

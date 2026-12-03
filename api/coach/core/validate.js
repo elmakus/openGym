@@ -33,7 +33,7 @@ import { sortActions } from './ask-actions.js';
 // implementation on the client to match; there is no default case anywhere.
 export const CHANGE_TYPES = [
   'add-exercise', 'remove-exercise', 'swap-exercise',
-  'sets', 'reps', 'repsMin', 'repsMax', 'sec', 'cardio',
+  'sets', 'reps', 'repsMin', 'repsMax', 'target-rir', 'sec', 'cardio',
   'reorder', 'superset',
   'routine-prog', 'exercise-prog', 'inc',
   'add-routine', 'remove-routine', 'rename-routine',
@@ -144,6 +144,18 @@ function backupsOf(list, selfId, ctx) {
 
 const INVERTED_RANGE = where =>
   `${where} sets a rep ceiling below its own floor — repsMax must be at least repsMin`;
+const RIR_PAIR = where =>
+  `${where}.after must carry both rirMin and rirMax as finite numbers from 0 to 10 with rirMin at most rirMax, or null to clear the target`;
+const RIR_ORDER = where =>
+  `${where}.after must satisfy 0 ≤ rirMin ≤ rirMax ≤ 10 — both ends are required, and 0 or an equal pair is a real target`;
+// The optional prescribed effort on a reps exercise (frontend/src/lib/target-rir.ts): a canonical
+// pair, or null when the plan has none. Absent, partial or out-of-bounds fields read as unset.
+const targetRirOf = e => {
+  if (!e || (e.mode || 'reps') !== 'reps') return null;
+  const { rirMin, rirMax } = e;
+  return isNum(rirMin) && isNum(rirMax) && rirMin >= 0 && rirMax <= 10 && rirMin <= rirMax
+    ? { rirMin, rirMax } : null;
+};
 
 /* =============================== created plans =============================== */
 
@@ -411,7 +423,7 @@ export function validateReview(data, plan, ctx = {}) {
     if (!['add-routine', 'week', 'programme'].includes(c.type)) {
       if (!routine) { errors.push(`${where}.target.routineId "${target.routineId}" is not one of the routines in the plan`); return; }
     }
-    const needsEx = ['remove-exercise', 'swap-exercise', 'sets', 'reps', 'repsMin', 'repsMax', 'sec', 'cardio', 'exercise-prog', 'inc', 'superset', 'warmup'];
+    const needsEx = ['remove-exercise', 'swap-exercise', 'sets', 'reps', 'repsMin', 'repsMax', 'target-rir', 'sec', 'cardio', 'exercise-prog', 'inc', 'superset', 'warmup'];
     let planned = null;
     if (needsEx.includes(c.type)) {
       if (!target.exId) { errors.push(`${where}.target.exId is required for type "${c.type}"`); return; }
@@ -524,6 +536,26 @@ export function validateReview(data, plan, ctx = {}) {
         if (!isInt(c.after, 1, 100)) { errors.push(`${where}.after must be a whole number (1-100)`); return; }
         if (planned?.repsMin != null && c.after < planned.repsMin) { errors.push(INVERTED_RANGE(where)); return; }
         break;
+      case 'target-rir': {
+        // Settings → Target RIR is the user's switch, not a Coach preference. `meta.targetRir`
+        // carries it into the payload, so a plan that hides the feature cannot receive one.
+        if (ctx.targetRir !== true) { errors.push(`${where} proposes a Target RIR while the Target RIR setting is off — leave it out`); return; }
+        if ((planned.mode || 'reps') !== 'reps') { errors.push(`${where} sets a Target RIR on an exercise that is not done in reps — only reps exercises have one`); return; }
+        // A target names one slot; an old plan with the same exercise twice has no honest answer.
+        if ((routine.ex || []).filter(e => e.id === planned.id).length !== 1) {
+          errors.push(`${where}.target.exId "${planned.id}" appears more than once in routine "${routine.name}" (routineId "${routine.id}") — a Target RIR needs one exercise slot, so fix the duplicate first`);
+          return;
+        }
+        // null clears both bounds. Anything else must be the whole pair, not one end.
+        if (c.after === null) { out.after = null; break; }
+        const a = c.after;
+        if (!a || typeof a !== 'object' || Array.isArray(a) || !isNum(a.rirMin) || !isNum(a.rirMax)) {
+          errors.push(RIR_PAIR(where)); return;
+        }
+        if (a.rirMin < 0 || a.rirMax > 10 || a.rirMin > a.rirMax) { errors.push(RIR_ORDER(where)); return; }
+        out.after = { rirMin: a.rirMin, rirMax: a.rirMax };
+        break;
+      }
       case 'sec': if (!isInt(c.after, 5, 3600) ) { errors.push(`${where}.after must be seconds (5-3600)`); return; } break;
       case 'cardio': {
         const a = c.after || {};
@@ -708,7 +740,7 @@ export function validateReview(data, plan, ctx = {}) {
   // Everything above validates one change against the ORIGINAL plan. These are the things that
   // are only wrong in company — each one validates alone, and together they are incoherent or
   // destructive. The user approves a screen, not a change, so the screen has to be coherent.
-  const SCALAR = ['sets', 'reps', 'repsMin', 'repsMax', 'sec', 'inc', 'routine-prog', 'exercise-prog', 'rename-routine', 'week'];
+  const SCALAR = ['sets', 'reps', 'repsMin', 'repsMax', 'target-rir', 'sec', 'inc', 'routine-prog', 'exercise-prog', 'rename-routine', 'week'];
   const sameValue = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const byRoutine = new Map();
   const weekdays = new Set();
@@ -826,6 +858,7 @@ function currentOf(type, routine, planned, plan, target) {
     case 'reps': return planned?.reps ?? null;
     case 'repsMin': return planned?.repsMin ?? null;
     case 'repsMax': return planned?.repsMax ?? null;
+    case 'target-rir': return targetRirOf(planned);
     case 'sec': return planned?.sec ?? null;
     case 'inc': return planned?.inc ?? null;
     case 'exercise-prog': return planned?.prog ?? null;

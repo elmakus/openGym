@@ -14,10 +14,10 @@
 
 import { offlineBuild } from './build-caps.js'
 import { EXIDX, canonicalExId } from './exercises.js'
-import { modeOf, isBw, isPerSide, cleanupSg } from './history.js'
+import { modeOf, isBw, isPerSide, cleanupSg, effortOf } from './history.js'
 import { uid, todayISO, DAYN } from './format.js'
 import { mergePlan } from './plan-share.js'
-import { targetRirOf } from './target-rir.ts'
+import { targetRirOf, targetRirLabel } from './target-rir.ts'
 import { deleteRoutine } from './routines.js'
 import { POLICIES, POLICY_NAME, POLICY_DESC } from './progression.js'
 import { newProgramme, programmeById, saveProgramme, normalizeProgramme } from './programmes.js'
@@ -156,6 +156,10 @@ export const planHash = S => hashPlan(canonicalPlan(S))
 
 const findRoutine = (S, id) => (S.routines || []).find(r => r.id === id) || null
 const findEx = (routine, id) => (routine?.ex || []).find(e => e.id === id) || null
+// Both ends or nothing, exactly as the exercise settings and the server read it.
+const sameTargetRir = (a, b) => a === null || b === null
+  ? a === b
+  : !!b && a.rirMin === b.rirMin && a.rirMax === b.rirMax
 
 // The Coach reads a routine's name cut at 80 characters (NAME_MAX in api/coach/core/payload.js),
 // and the server copies that cut name into a rename's `before`. Compared whole, a longer name
@@ -173,6 +177,7 @@ export function currentValue(S, change) {
     case 'reps': return e?.reps ?? null
     case 'repsMin': return e?.repsMin ?? null
     case 'repsMax': return e?.repsMax ?? null
+    case 'target-rir': return e && modeOf(e) === 'reps' ? targetRirOf(e) : null
     case 'sec': return e?.sec ?? null
     case 'inc': return e?.inc ?? null
     case 'exercise-prog': return e?.prog ?? null
@@ -207,6 +212,15 @@ export function markStale(proposal, S) {
       // legacy bare string. Compare by canonical join so order matters but shape does not.
       const join = v => [].concat(v ?? []).join('+')
       if (c.before != null && join(currentValue(S, c)) !== join(c.before)) stale = true
+    }
+    else if (c.type === 'target-rir') {
+      // null is a value here ("no target"): the generic check below skips a null `before`, so a
+      // target someone added by hand would otherwise slip through. A duplicate slot has no
+      // single answer, and the switch must still be on to apply what it hides.
+      const slots = (r?.ex || []).filter(e => e.id === c.target?.exId)
+      const slot = slots.length === 1 ? slots[0] : null
+      if (S.targetRirEnabled !== true || !slot || modeOf(slot) !== 'reps'
+        || !sameTargetRir(targetRirOf(slot), c.before)) stale = true
     }
     else {
       const cur = currentValue(S, c)
@@ -538,6 +552,23 @@ const CHANGE_APPLY = {
   reps: (s, c) => { need(findExIn(s, c)).reps = c.after },
   repsMin: (s, c) => { need(findExIn(s, c)).repsMin = c.after },
   repsMax: (s, c) => { need(findExIn(s, c)).repsMax = c.after },
+  'target-rir': (s, c) => {
+    // Rechecked against the plan as it stands, not the proposal's status: an old card or a
+    // hand-edited answer must not overwrite an edit made since. Throwing leaves the store's
+    // draft to be discarded whole, like every other failed apply.
+    if (s.targetRirEnabled !== true) throw new Error('target RIR is off')
+    const r = need(findRoutine(s, c.target?.routineId))
+    const slots = r.ex.filter(e => e.id === c.target?.exId)
+    if (slots.length !== 1) throw new Error('missing or ambiguous exercise')
+    const e = slots[0]
+    if (modeOf(e) !== 'reps') throw new Error('target RIR needs a reps exercise')
+    if (!sameTargetRir(targetRirOf(e), c.before)) throw new Error('stale target RIR')
+    if (c.after === null) { delete e.rirMin; delete e.rirMax; return }
+    const goal = targetRirOf(c.after)
+    if (!goal) throw new Error('bad target RIR')
+    e.rirMin = goal.rirMin
+    e.rirMax = goal.rirMax
+  },
   sec: (s, c) => { need(findExIn(s, c)).sec = c.after },
   cardio: (s, c) => {
     const e = need(findExIn(s, c))
@@ -730,6 +761,7 @@ export function changeTitle(c, S) {
     case 'reps': return t('{0}: reps', ex)
     case 'repsMin': return t('{0}: rep-range floor', ex)
     case 'repsMax': return t('{0}: rep-range ceiling', ex)
+    case 'target-rir': return t('{0}: {1}', ex, t('Target RIR'))
     case 'sec': return t('{0}: hold time', ex)
     case 'cardio': return t('{0}: duration & pace', ex)
     case 'inc': return t('{0}: load step', ex)
@@ -765,6 +797,10 @@ export function changeValues(c, S) {
     return String(v)
   }
   if (c.type === 'warmup') return { before: warmupWord(c.before), after: warmupWord(c.after?.mode, c.after?.rows) }
+  if (c.type === 'target-rir') {
+    const label = v => targetRirLabel(v, effortOf(S)) || '–'
+    return { before: label(c.before), after: label(c.after) }
+  }
   if (c.type === 'programme') {
     const weeks = c.after?.weeks || []
     return { before: c.before ? tn('{0} week', '{0} weeks', c.before.weeks || 0) : '–', after: tn('{0} week', '{0} weeks', weeks.length) + (weeks.some(w => w.deload) ? ' · ' + t('deload included') : '') }

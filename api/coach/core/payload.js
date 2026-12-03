@@ -155,7 +155,8 @@ export { DATA_CATEGORIES } from './categories.js';
    node:test file or back. */
 export const modeOf = (cfg, ex) => {
   const m = cfg && cfg.mode;
-  if (m === 'reps' || m === 'time' || m === 'cardio') return m;
+  if (m === 'reps' || m === 'time' || m === 'cardio' || m === 'distance') return m;
+  if (cfg?.min != null || cfg?.speed != null) return 'cardio';
   return ex && ex.bp === 'cardio' ? 'cardio' : 'reps';
 };
 
@@ -661,6 +662,8 @@ export function build(S, opts = {}) {
       effortScale: effortOf(S),
       // Settings → Workout → Automatic warm-ups, what a slot without a choice of its own follows.
       warmups: S.warmupAuto === 'compounds' || S.warmupAuto === 'all' ? S.warmupAuto : 'off',
+      // Settings → Target RIR. A review may only propose one when the plan already shows it.
+      ...(opts.kind === 'review' ? { targetRir: S.targetRirEnabled === true } : {}),
       today: iso(new Date(now)),
       // The provider can search the web for this answer (a chat question with research on).
       ...(opts.web === true && opts.kind === 'ask' ? { web: true } : {})
