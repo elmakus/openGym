@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../lib/api.js', () => ({ api: vi.fn() }))
 
 import { DEF, useStore } from './useStore.js'
+import { api } from '../lib/api.js'
 import { copyRowAt } from '../lib/history.js'
 import { makeSideSet, setSideField, toggleSide, WEIGHT_ORIGIN_MANUAL } from '../lib/workout-model.js'
 import { inEntryUnit, storedTarget, storedWeight, viewRow } from '../lib/ex-unit.js'
@@ -233,4 +234,47 @@ it('freezes body weight at start, even before the first ADP entry, and saves onl
   update(s => { s.bodyweight.push({d:'2026-12-02',w:90}); s.active.entries.push(entry({sets:[row({done:true})]})) })
   expect(active().adpBw).toBe(80)
   expect(buildCompletedWorkout(active()).adpBw).toBe(80)
+})
+
+describe('ADP set identity independent of the watch link', () => {
+  it('assigns stable unique ids on start, copy, reorder and reload', () => {
+    start([entry(), entry()])
+    const all = () => active().entries.flatMap(e => e.sets.map(r => r.sid))
+    const ids = all()
+    expect(ids.every(id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(id))).toBe(true)
+    expect(new Set(ids).size).toBe(6)
+    update(s => { s.active.entries[0].sets = copyRowAt(s.active.entries[0].sets, 0) })
+    const copy = all()[1]
+    expect(ids).not.toContain(copy)
+    expect(all()).toEqual([ids[0], copy, ...ids.slice(1)])
+    update(s => { s.active.entries.reverse() })
+    expect(all()).toEqual([...ids.slice(3), ids[0], copy, ...ids.slice(1,3)])
+    useStore.setState({ S: JSON.parse(localStorage.getItem('gym_state_v1')) })
+    update(s => { s.active.entries[0].sets[0].w = 52.5 })
+    expect(all()).toEqual([...ids.slice(3), ids[0], copy, ...ids.slice(1,3)])
+  })
+
+  it('leaves a non-ADP workout alone and gives ids when ADP is added', () => {
+    start([entry({ planned: { policy: 'double' } })])
+    expect(active().entries[0].sets.every(r => !Object.hasOwn(r, 'sid'))).toBe(true)
+    update(s => { s.active.entries.push(entry()) })
+    const ids = active().entries.flatMap(e => e.sets.map(r => r.sid))
+    expect(ids.every(id => typeof id === 'string')).toBe(true)
+    expect(new Set(ids).size).toBe(6)
+  })
+})
+
+
+it('persists restored ADP row identities before publishing boot readiness', async () => {
+  const legacy = { ...state(), active: { id: 'legacy', entries: [entry()] } }
+  useStore.setState({ S: legacy, ready: false, user: null })
+  api.mockImplementation(async path => path === '/api/config' ? { allow_guest: true, signed_in: false } : {})
+  try {
+    await useStore.getState().boot()
+    expect(useStore.getState().ready).toBe(true)
+    const rows = active().entries[0].sets
+    expect(rows.every(r => typeof r.sid === 'string')).toBe(true)
+    expect(JSON.parse(localStorage.getItem('gym_state_v1')).active.entries[0].sets.map(r => r.sid)).toEqual(rows.map(r => r.sid))
+    expect(legacy.active.entries[0].sets.every(r => !Object.hasOwn(r, 'sid'))).toBe(true)
+  } finally { api.mockReset() }
 })

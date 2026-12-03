@@ -42,7 +42,7 @@ import { getState as animPacks } from './anim-packs.js'
 import { getLang, baseLang, onLangChange, t } from './i18n.js'
 import { loadOf, MUSCLES, MUSCLE_NAME } from './muscles.js'
 import { modeOf, setLabel, effectiveRoutineIds, isBw, isPerSide, EFFORT, effortOf } from './history.js'
-import { isWarmupRow, isSideSet, syncSideAggregate, stampAdpZero } from './workout-model.js'
+import { isWarmupRow, isSideSet, syncSideAggregate, stampAdpZero, sidOk, needsSetIds, ensureSetIds, rowBySid } from './workout-model.js'
 import { bestSetFor } from './exercise-history.js'
 import { weightIncrement, lastEntryForPlan, stampAdpAnchor } from './progression.js'
 import { sessionHistory } from './backfill.js'
@@ -60,6 +60,8 @@ import { accentValue, accentPair, customAccentVars } from './accent.js'
 import { circuitClock } from './circuit.js'
 import { routinesFile } from './watch-routines-file.js'
 import { watchCheckinOn, lastFormDay, FORM_KEYS } from './daily-form.js'
+
+export { sidOk, needsSetIds, ensureSetIds, rowBySid } from './workout-model.js'
 
 // A circuit's clock (lib/circuit.js, store/useCircuit.js), when one runs: its rests and its get
 // ready go to the watch as the rest it already counts down; the station on now is the current
@@ -190,44 +192,6 @@ export function phoneClock (ev) {
   return out
 }
 
-/* ---------- a set's identity (#1162) ---------- */
-
-// Each set row of the running workout has an id of its own (`sid`), given here and sent with the
-// snapshot. A watch names a set by it in its events (and makes one up for a set it adds), so a set
-// keeps its identity when rows are added, removed or moved, and the same exercise twice in one
-// workout is two exercises. The position (entryIdx, setIdx) still goes along, for a watch or a
-// phone that has no ids yet. Saved with the workout like a set's `at`; nothing else reads it.
-const SID_RE = /^[A-Za-z0-9_-]{1,40}$/
-export const sidOk = v => typeof v === 'string' && SID_RE.test(v)
-let sidN = 0
-// Short: a Garmin's whole snapshot is 4 KB. Unique within a workout is all it needs to be.
-const newSid = () => 's' + Math.floor(Math.random() * 2176782336).toString(36).padStart(6, '0') + (++sidN).toString(36)
-/** Whether some row of `A` has no id, or one another row has too. */
-export function needsSetIds (A) {
-  if (!A || !Array.isArray(A.entries) || A.editingWorkoutId || A.backfill) return false
-  const seen = new Set()
-  for (const e of A.entries) for (const s of e?.sets || []) {
-    if (!s || typeof s !== 'object') continue
-    if (!sidOk(s.sid) || seen.has(s.sid)) return true
-    seen.add(s.sid)
-  }
-  return false
-}
-/**
- * Gives every row of the running workout `A` (a draft) an id, and a copied row a new one: of two
- * rows with the same id the first keeps it (a copy goes in after what it copies). Returns whether
- * anything changed.
- */
-export function ensureSetIds (A) {
-  if (!needsSetIds(A)) return false
-  const seen = new Set()
-  for (const e of A.entries) for (const s of e?.sets || []) {
-    if (!s || typeof s !== 'object') continue
-    if (!sidOk(s.sid) || seen.has(s.sid)) s.sid = newSid()
-    seen.add(s.sid)
-  }
-  return true
-}
 /**
  * When a set was last ticked or changed by hand: its tick (`at`), or a later edit of its numbers on
  * the phone (`eat`). Of two changes of the same set, here or on a watch, the later wins by this: a
@@ -250,16 +214,6 @@ export function editedDoneRows (prev, next) {
   }))
   return out
 }
-/** [entry index, set index] of the row with id `sid` in workout `w`, else null. */
-export function rowBySid (w, sid) {
-  if (!sidOk(sid) || !Array.isArray(w?.entries)) return null
-  for (let i = 0; i < w.entries.length; i++) {
-    const sets = w.entries[i]?.sets || []
-    for (let j = 0; j < sets.length; j++) if (sets[j]?.sid === sid) return [i, j]
-  }
-  return null
-}
-
 export const SNAPSHOT_VERSION = 1
 const APPLIED_KEY = 'gym_watch_applied'
 const APPLIED_MAX = 1000

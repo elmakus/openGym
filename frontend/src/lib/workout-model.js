@@ -448,3 +448,51 @@ export function modeForEntry(entry, fallback = null) {
   if (targetMode) return targetMode
   return fallback == null ? modeForSet(source, target) : normalizeMode(fallback)
 }
+
+// Stable workout-row identity (#1162), shared by the native logging surfaces.
+
+// Each set row of the running workout has an id of its own (`sid`), given here and sent with the
+// snapshot. Native events name a set by it (a watch makes one up for a set it adds), so a set
+// keeps its identity when rows are added, removed or moved, and the same exercise twice in one
+// workout is two exercises. The position (entryIdx, setIdx) still goes along, for a watch or a
+// phone that has no ids yet. Saved with the workout like a set's `at`.
+const SID_RE = /^[A-Za-z0-9_-]{1,40}$/
+export const sidOk = v => typeof v === 'string' && SID_RE.test(v)
+let sidN = 0
+// Short: a Garmin's whole snapshot is 4 KB. Unique within a workout is all it needs to be.
+const newSid = () => 's' + Math.floor(Math.random() * 2176782336).toString(36).padStart(6, '0') + (++sidN).toString(36)
+/** Whether some row of `A` has no id, or one another row has too. */
+export function needsSetIds (A) {
+  if (!A || !Array.isArray(A.entries) || A.editingWorkoutId || A.backfill) return false
+  const seen = new Set()
+  for (const e of A.entries) for (const s of e?.sets || []) {
+    if (!s || typeof s !== 'object') continue
+    if (!sidOk(s.sid) || seen.has(s.sid)) return true
+    seen.add(s.sid)
+  }
+  return false
+}
+/**
+ * Gives every row of the running workout `A` (a draft) an id, and a copied row a new one: of two
+ * rows with the same id the first keeps it (a copy goes in after what it copies). Returns whether
+ * anything changed.
+ */
+export function ensureSetIds (A) {
+  if (!needsSetIds(A)) return false
+  const seen = new Set()
+  for (const e of A.entries) for (const s of e?.sets || []) {
+    if (!s || typeof s !== 'object') continue
+    if (!sidOk(s.sid) || seen.has(s.sid)) s.sid = newSid()
+    seen.add(s.sid)
+  }
+  return true
+}
+/** [entry index, set index] of the row with id `sid` in workout `w`, else null. */
+export function rowBySid (w, sid) {
+  if (!sidOk(sid) || !Array.isArray(w?.entries)) return null
+  for (let i = 0; i < w.entries.length; i++) {
+    const sets = w.entries[i]?.sets || []
+    for (let j = 0; j < sets.length; j++) if (sets[j]?.sid === sid) return [i, j]
+  }
+  return null
+}

@@ -16,6 +16,7 @@ import { liftLegacy } from '../lib/sync-legacy.js'
 import { mergeStates, localExtras, stampChange, highestStamp, stampRestore, stampReplace, inUnitOf, keepReset, resetIdsOf, mergeResetIds, entryKey } from '../lib/sync-merge.js'
 import { convertStateUnit } from '../lib/units.js'
 import { stampAdpExposure, applyAdpLiveWeights } from '../lib/progression.js'
+import { needsSetIds, ensureSetIds } from '../lib/workout-model.js'
 import { pendingRefCount, settleMedia, loadPending } from '../lib/media-owed.js'
 import { keptHashes } from '../lib/media-refs.js'
 import { mediaStore, mediaStoreInUse } from '../lib/media-store.js'
@@ -369,6 +370,14 @@ export function restartedState(cur) {
   const s = freshState()
   if (cur?.lang) { s.lang = cur.lang; s.langAuto = cur.langAuto === true }
   return s
+}
+
+// ADP needs stable row ids before any native surface can take a snapshot, even without a watch.
+function withAdpSetIds(S) {
+  if (!Array.isArray(S.active?.entries) || !S.active.entries.some(e => e?.planned?.policy === 'adp') || !needsSetIds(S.active)) return S
+  const active = clone(S.active)
+  ensureSetIds(active)
+  return { ...S, active }
 }
 
 function loadState() {
@@ -725,6 +734,7 @@ export const useStore = create((set, get) => {
     const { base, owed } = metaOf()   // the copy being replaced; the new one stands where it stood
     const joined = joinSaved(S, get()?.S)
     if (joined) S = joined
+    S = withAdpSetIds(S)
     // A join holds another tab's changes, which this copy then owes the server too.
     if (stamp || joined) S._ts = Math.max(Date.now(), (base?.ts || 0) + 1, Number(S._ts) || 0)
     // Every copy that enters the store — an edit, a pull, an adoption, a restored backup — has its
@@ -784,6 +794,8 @@ export const useStore = create((set, get) => {
   }
   // Boot's last step: from here on changes push, and one made during boot goes now.
   const finishBoot = (extra = {}) => {
+    const S = withAdpSetIds(get().S)
+    if (S !== get().S) persist(S, false, false)
     set({ ready: true, ...extra })
     if (pushPending && get().user) {
       clearTimeout(pushTm)
@@ -1088,7 +1100,7 @@ export const useStore = create((set, get) => {
     const theirs = readSaved()
     if (!theirs) return
     const mine = get().S
-    const merged = joinTabs(mine, theirs, false)
+    const merged = withAdpSetIds(joinTabs(mine, theirs, false))
     seenWid = wid
     if (sameCopy(merged, mine)) return
     if (sameCopy(merged, theirs)) {
@@ -1609,7 +1621,7 @@ export const useStore = create((set, get) => {
       const prevJson = import.meta.env?.MODE === 'test' ? JSON.stringify(prev) : null
       const draft = draftOf(prev)
       mut(draft.S)
-      const S = draft.done()
+      const S = withAdpSetIds(draft.done())
       if (S.active !== prev.active) stampAdpExposure(S.active, prev.active, S.targetRirEnabled, S)
       // The stamps below write the change's records into these two maps in place (stampDeletions,
       // stampEdits); a draft that never touched them still shares them with the previous state.
