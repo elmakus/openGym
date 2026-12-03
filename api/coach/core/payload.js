@@ -235,6 +235,7 @@ function cleanEx(e, custom) {
   const put = (k, v) => { if (num(v) !== undefined) o[k] = v; };
   if (mode === 'cardio') { put('min', e.min); put('speed', e.speed); }
   else if (mode === 'time') { put('sec', e.sec); if (e.weight) put('weight', e.weight); }
+  else if (mode === 'distance') { put('m', e.m); if (e.weight) put('weight', e.weight); }
   else { put('reps', e.reps); if (e.weight) put('weight', e.weight); }
   if (policy(e.prog)) o.prog = e.prog;
   if (e.inc > 0) put('inc', e.inc);

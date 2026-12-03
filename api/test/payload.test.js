@@ -444,3 +444,14 @@ test('the plan the Coach reads carries each exercise note and its backups (#1003
   assert.equal('note' in p.routines[0].ex[1], false);
   assert.equal('subs' in p.routines[0].ex[1], false);
 });
+
+test('distance plan targets keep their metres without a rep effort goal', () => {
+  const S = sampleState();
+  Object.assign(S.routines[0].ex[0], { mode: 'distance', m: 40, rirMin: 0, rirMax: 2 });
+  const e = payload.cleanPlan(S).routines[0].ex[0];
+  assert.equal(e.mode, 'distance');
+  assert.equal(e.m, 40);
+  assert.equal(e.reps, undefined);
+  assert.equal(e.rirMin, undefined);
+  assert.equal(e.rirMax, undefined);
+});

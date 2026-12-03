@@ -465,7 +465,7 @@ export function applyCreatedPlan(s, proposal, { schedule } = {}) {
   const bundle = proposal.bundle
   // The switch may have changed since the proposal was made. Do not import a hidden target.
   if (s.targetRirEnabled !== true && bundle.routines.some(r => r.ex.some(e => targetRirOf(e)))) {
-    throw new Error(t('That proposal can’t be read.'))
+    throw new Error(t('Target RIR') + ': ' + t('Off'))
   }
   pushSnapshot(s, proposal.id, t('Before the Coach’s plan'))
   // The Coach's `why` texts are for the review screen; they have no place in the routine data.
@@ -554,7 +554,8 @@ const CHANGE_APPLY = {
     // not the prescription. Carrying `side: true` from a lunge onto a leg press would make the
     // app halve a rep count that was never per-side, so an explicit flag is dropped and the new
     // exercise goes back to whatever the catalogue says about it.
-    const { bodyweight, side, ...keep } = old
+    // The effort goal was prescribed for the old exercise, not its replacement.
+    const { bodyweight, side, rirMin, rirMax, ...keep } = old
     r.ex[i] = { ...keep, id: canonicalExId(a.id), ...(a.sets ? { sets: a.sets } : {}), ...(a.reps ? { reps: a.reps } : {}), ...(a.weight > 0 ? { weight: a.weight } : {}) }
   },
   sets: (s, c) => { need(findExIn(s, c)).sets = c.after },

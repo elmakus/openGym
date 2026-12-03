@@ -135,7 +135,7 @@ describe('the Coach chat', () => {
     await click(byText(/Import this plan/))
     expect(S.routines).toHaveLength(0)
     expect(resolvePending).not.toHaveBeenCalled()
-    expect(mocks.toast).toHaveBeenCalled()
+    expect(mocks.toast).toHaveBeenCalledWith(expect.stringContaining('Target RIR: Off'))
   })
 
   it('imports the plan through the store, records it in the thread, and leaves today startable', async () => {

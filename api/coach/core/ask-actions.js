@@ -54,7 +54,7 @@ function itemsOf(a, where, ctx, errors) {
     if (out.some(x => x.id === id)) { errors.push(`${where}.items[${i}].id "${id}" is listed twice — list each exercise once`); return null; }
     const timed = isInt(it.sec, 5, 3600);
     const hasRir = it.rirMin !== undefined || it.rirMax !== undefined;
-    if (it.rirClear !== undefined || (hasRir && (a.type !== 'routine' || (it.mode != null && it.mode !== 'reps')))) {
+    if ((it.rirClear !== undefined && it.rirClear !== false) || (hasRir && (a.type !== 'routine' || (it.mode != null && it.mode !== 'reps')))) {
       errors.push(`${where}.items[${i}] may only set a Target RIR pair on a new routine exercise`); return null;
     }
     out.push({

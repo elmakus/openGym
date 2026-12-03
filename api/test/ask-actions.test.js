@@ -136,6 +136,8 @@ test('a chat-created routine preserves the pair only when enabled; one-off worko
   assert.equal(r.kind, 'create');
   assert.equal(r.proposal.bundle.routines[0].ex[0].rirMin, 0);
   assert.equal(r.proposal.bundle.routines[0].ex[0].rirMax, 1.5);
+  assert.equal(run({ rirClear: false }).ok, true);
+  assert.equal(run({ rirClear: true }).ok, false);
   assert.equal(run({ rirMin: 0 }).ok, false);
   assert.equal(run({ sec: 45, rirMin: 0, rirMax: 2 }).ok, false);
   assert.equal(run({ mode: 'distance', rirMin: 0, rirMax: 2 }).ok, false);

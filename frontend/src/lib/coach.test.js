@@ -337,12 +337,14 @@ describe('applying changes', () => {
 
   it('drops flags that described the old movement when swapping', () => {
     const S = state()
-    S.routines[0].ex[0] = { ...S.routines[0].ex[0], side: true, reps: 16, bodyweight: true }
+    S.routines[0].ex[0] = { ...S.routines[0].ex[0], side: true, reps: 16, bodyweight: true, rirMin: 0, rirMax: 2 }
     const e = apply(S, proposal([change({ type: 'swap-exercise', after: { id: '0002' } })]), ['c1']).routines[0].ex[0]
     // A lunge's "per side" is not a leg press's. Carrying it over would have the app halve a
     // rep count that was never per-side; the new exercise goes back to the catalogue.
     expect(e.side).toBeUndefined()
     expect(e.bodyweight).toBeUndefined()
+    expect(e.rirMin).toBeUndefined()
+    expect(e.rirMax).toBeUndefined()
     expect(e.reps).toBe(16)     // the prescription itself still survives
   })
 
