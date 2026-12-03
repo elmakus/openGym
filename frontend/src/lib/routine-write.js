@@ -94,7 +94,7 @@ function slotOf(S, ex, base, unit, speedUnit, at, problems, routine = null) {
       delete slot.rirMin
       delete slot.rirMax
     } else if (mode !== 'reps' || !goal) {
-      problems.push({ field: `${at}.rir_min`, problem: 'give both RIR bounds, 0 to 10 in order, for a rep exercise; both null clears them' })
+      problems.push({ field: at, problem: 'give both rir_min and rir_max, 0 to 10 in order, for a rep exercise; both null clears them' })
     } else Object.assign(slot, goal)
   }
   if (mode !== 'reps') { delete slot.rirMin; delete slot.rirMax }

@@ -261,6 +261,7 @@ describe('prescribed RIR through routine writes', () => {
     const S = base(), before = JSON.stringify(S)
     const r = updateRoutine(S, 'r1', { exercises: [{ exercise: '0025', ...goal }] })
     expect(r.problems).toBeTruthy()
+    expect(r.problems.some(p => p.problem.includes('rir_min and rir_max') && !p.field.endsWith('.rir_min'))).toBe(true)
     expect(JSON.stringify(S)).toBe(before)
   })
   test('rejects target RIR for timed holds and removes it on a mode change', () => {
