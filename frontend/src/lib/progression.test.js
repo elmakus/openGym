@@ -1416,7 +1416,7 @@ describe('ADP with native exercise equipment', () => {
 
   it('allows legal zero assistance, refuses ambiguous zero, and stays below known body weight', () => {
     const c = { id: '0017', reps: 12, repsMin: 8, inc: 2.5 }
-    const calc = (w, r, bw, confirmed = false) => adpForSet({ unit: 'kg' }, c, { done: true, w, r }, null, false, bw, confirmed)
+    const calc = (w, r, bw, confirmed = false) => adpForSet({ unit: 'kg' }, c, { done: true, w, r, ...(confirmed ? { adpZero: true } : {}) }, null, false, bw)
     expect(calc(2.5, 12, 80)).toEqual({ remaining: 2.5, next: 0, limited: false })
     expect(calc(77.5, 6, 80)).toEqual({ remaining: 77.5, next: 77.5, limited: true })
     expect(calc(0, 12, 80)).toBeNull()
@@ -1433,7 +1433,7 @@ describe('ADP with native exercise equipment', () => {
   it('uses full body plus added weight, including confirmed zero (T62/T68)', () => {
     const c = { id: '0841', reps: 12, repsMin: 8, inc: 2.5 }
     const calc = (w, r, bw = 80, confirmed = false, S = { unit: 'kg' }) =>
-      adpForSet(S, c, { done: true, w, r }, null, false, bw, confirmed)
+      adpForSet(S, c, { done: true, w, r, ...(confirmed ? { adpZero: true } : {}) }, null, false, bw)
     expect(calc(20, 12)).toEqual({ remaining: 20, next: 25, limited: false })
     expect(calc(20, 12, null)).toEqual({ remaining: 20, next: 22.5, limited: false })
     expect(calc(5, 6)).toEqual({ remaining: 0, next: 0, limited: false })

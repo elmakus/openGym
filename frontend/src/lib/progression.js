@@ -177,11 +177,11 @@ export function adpEffectiveReps(row, goal, effortEnabled) {
 // Equal loads share the weaker-side result; unequal loads keep both factual inputs.
 export function adpFirstSetFacts(row, goal, effortEnabled, perSide = false, allowZero = false) {
   if (!row?.done || isWarmupRow(row) || setType(row) !== 'straight') return null
-  const validLoad = w => Number.isFinite(w) && (w > 0 || (allowZero && w === 0))
+  const validLoad = r => Number.isFinite(r.w) && (r.w > 0 || (allowZero && r.w === 0 && r.adpZero === true))
   if (isSideSet(row)) {
     const { L, R } = row.sides
     if (!L.done || !R.done || setType(L) !== 'straight' || setType(R) !== 'straight'
-      || !validLoad(L.w) || !validLoad(R.w)) return null
+      || !validLoad(L) || !validLoad(R)) return null
     const failure = isFailureSet(row)
     const left = adpEffectiveReps({ ...L, failure }, goal, effortEnabled)
     const right = adpEffectiveReps({ ...R, failure }, goal, effortEnabled)
@@ -189,7 +189,7 @@ export function adpFirstSetFacts(row, goal, effortEnabled, perSide = false, allo
     return L.w === R.w ? { weight: L.w, effectiveReps: Math.min(left, right) }
       : { sides: { L: { weight: L.w, effectiveReps: left }, R: { weight: R.w, effectiveReps: right } } }
   }
-  if (!validLoad(row.w) || !Number.isFinite(row.r)) return null
+  if (!validLoad(row) || !Number.isFinite(row.r)) return null
   const effectiveReps = adpEffectiveReps(perSide ? { ...row, r: row.r / 2 } : row, goal, effortEnabled)
   return effectiveReps == null ? null : { weight: row.w, effectiveReps }
 }
@@ -200,13 +200,10 @@ function adpBodyKind(cfg) {
   return null
 }
 
-// Zero is a legal load only for native assistance or supported full-body added load.
-// A side needs its own evidence; an aggregate zero cannot prove what either limb logged.
-function adpConfirmedZero(cfg, row) {
+// Native assistance has the one-step fallback even without a full-body resistance model.
+function adpZeroAllowed(cfg) {
   const kind = adpBodyKind(cfg)
-  if (kind !== 'assisted' && !(kind === 'weighted' && bodyLoadOf(cfg.id)?.share === 1)) return false
-  const facts = isSideSet(row) ? [row.sides.L, row.sides.R] : [row]
-  return facts.some(r => r?.w === 0) && facts.every(r => r?.w !== 0 || r.adpZero === true)
+  return kind === 'assisted' || (kind === 'weighted' && bodyLoadOf(cfg.id)?.share === 1)
 }
 
 // Keep the chosen row, not its position or a timestamp that a late watch event can change.
@@ -224,7 +221,7 @@ export function stampAdpAnchor(entry) {
   const marked = rows.filter(row => row.adpAnchor === true && ordinary(row))
   const cfg = { ...entry.target, id: entry.id }
   const anchor = first(marked) || first(rows.filter(row =>
-    adpFirstSetFacts(row, null, false, isPerSide(cfg), adpConfirmedZero(cfg, row))))
+    adpFirstSetFacts(row, null, false, isPerSide(cfg), adpZeroAllowed(cfg))))
   for (const row of rows) {
     if (row === anchor) row.adpAnchor = true
     else if (row.adpAnchor === true) delete row.adpAnchor
@@ -300,12 +297,12 @@ function adpSupported(S, cfg) {
 
 // Read a supported loaded rep set on the exercise's native load grid. The caller
 // supplies the exposure's frozen target and logging-time effort state, not today's settings.
-export function adpForSet(S, cfg, row, goal, effortEnabled, bodyweight = null, confirmedZero = false) {
+export function adpForSet(S, cfg, row, goal, effortEnabled, bodyweight = null) {
   const kind = adpBodyKind(cfg)
   const assisted = kind === 'assisted', weighted = kind === 'weighted'
   const fullBody = bodyLoadOf(cfg.id)?.share === 1
   if (!adpSupported(S, cfg) || setBandsOf(row).length) return null
-  const facts = adpFirstSetFacts(row, goal, effortEnabled, isPerSide(cfg), (assisted || weighted) && confirmedZero)
+  const facts = adpFirstSetFacts(row, goal, effortEnabled, isPerSide(cfg), adpZeroAllowed(cfg))
   if (!facts) return null
   const stride = repStep(cfg)
   const range = normalizeRepRange(cfg.reps, cfg.repsMin, stride)
@@ -359,12 +356,12 @@ function adpHistoryAnchor(entry, goal, perSide, cfg) {
   const ordinary = row => row?.done === true && !isWarmupRow(row) && setType(row) === 'straight'
   const marked = adpFirstRow(rows.filter(row => row.adpAnchor === true && ordinary(row)))
   if (marked) {
-    const facts = adpFirstSetFacts(marked, goal, false, perSide, adpConfirmedZero(cfg, marked))
+    const facts = adpFirstSetFacts(marked, goal, false, perSide, adpZeroAllowed(cfg))
     return facts ? { row: marked, facts } : null
   }
   const row = adpFirstRow(rows.filter(row => ordinary(row)
-    && adpFirstSetFacts(row, goal, false, perSide, adpConfirmedZero(cfg, row))))
-  return row ? { row, facts: adpFirstSetFacts(row, goal, false, perSide, adpConfirmedZero(cfg, row)) } : null
+    && adpFirstSetFacts(row, goal, false, perSide, adpZeroAllowed(cfg))))
+  return row ? { row, facts: adpFirstSetFacts(row, goal, false, perSide, adpZeroAllowed(cfg)) } : null
 }
 
 function adpOverridden(entry) {
@@ -469,13 +466,13 @@ export function nextAdpPrescription(S, cfg, routine, planned = null) {
     const goal = adpGoalThen(session.planned).goal
     const anchor = adpHistoryAnchor(session.entry, goal, isPerSide(viewCfg), viewCfg)
     if (!anchor) continue
-    const decision = adpForSet(history, viewCfg, anchor.row, goal, false, session.adpBw, adpConfirmedZero(viewCfg, anchor.row))
+    const decision = adpForSet(history, viewCfg, anchor.row, goal, false, session.adpBw)
     if (!decision) continue
     if (assisted && decision.next === 0 && !anchor.facts.sides) {
       const rows = session.entry.sets.filter(r => !isWarmupRow(r)).slice(0, session.target.sets || session.entry.sets.length)
-      const allAtZero = rows.every(r => r.done && setType(r) === 'straight'
-        && r.w === 0 && adpConfirmedZero(viewCfg, r)
-        && (!isSideSet(r) || ['L', 'R'].every(side => r.sides[side].r >= session.goal / repStep(viewCfg))))
+      const zero = r => r.done === true && setType(r) === 'straight' && r.w === 0 && r.adpZero === true
+      const allAtZero = rows.every(r => zero(r) && (!isSideSet(r) || ['L', 'R'].every(side =>
+        zero(r.sides[side]) && r.sides[side].r >= session.goal / repStep(viewCfg))))
       // Any renewed positive help ends the old zero-help climb, even if this exposure
       // opened at zero before the lifter needed help again.
       const climb = adpZeroClimb(viewCfg, anchor.facts.weight > 0
@@ -504,7 +501,8 @@ function adpOpenWeight(S, id, row, recommendation) {
   const out = { ...row }
   if (w === undefined) delete out.w
   else out.w = w
-  if (w === 0 && (beforeZero || (row.w === 0 && row.adpZero === true))) out.adpZero = true
+  // On an open row this marks intended load, not a completed fact. Undo restores its old proof.
+  if (w === 0 && (recommendation === 0 || beforeZero)) out.adpZero = true
   else delete out.adpZero
   if (recommendation == null) delete out.adpWeight
   else out.adpWeight = { before, after: w, ...(beforeZero ? { beforeZero: true } : {}) }
@@ -571,7 +569,7 @@ export function applyAdpLiveWeights(S) {
       && !adpOverridden(entry)
     const view = eligible ? exView(S, entry.id) : null
     const decision = eligible ? adpForSet(view, viewTarget(S, entry.id, cfg),
-      viewRow(S, entry.id, anchor), entry.planned.adpGoal, false, view.active?.adpBw, adpConfirmedZero(cfg, anchor)) : null
+      viewRow(S, entry.id, anchor), entry.planned.adpGoal, false, view.active?.adpBw) : null
     const hints = decision ? adpRepHints(anchor, cfg) : null
     if (hints && isAssisted(cfg) && entry.target?.weight === 0 && decision.remaining === 0) {
       // The zero-help climb owns its prescribed rep goal, not the ordinary first-set hint.
@@ -1527,6 +1525,14 @@ export function applyPrescription(sets, p, step = 2.5, floor = 0, assisted = fal
   // and an ADP baseline's explicit starting load (including per-side actual loads).
   if (!p || p.kind === 'off'
     || (p.kind === 'first' && !p.rowReps && !(p.policy === 'adp' && (p.weight != null || p.sides)))) return sets
+  const provenZero = p.policy === 'adp' && ['first', 'up', 'hold'].includes(p.kind)
+  const prescribeWeight = (row, w) => {
+    if (w == null) return row
+    const next = { ...row, w }
+    if (provenZero && w === 0) next.adpZero = true
+    else delete next.adpZero
+    return next
+  }
   const out = sets.map(s => {
     // Never rewrite a logged set (a ticked warm-up falling through here would be the data-loss
     // the cascade fix removed, two files over). The prescription speaks to the work rows; an
@@ -1542,15 +1548,13 @@ export function applyPrescription(sets, p, step = 2.5, floor = 0, assisted = fal
       const sides = Object.fromEntries(['L', 'R'].map(side => {
         const row = s.sides[side]
         const w = p.sides?.[side]?.weight ?? p.weight
-        return [side, row.done ? row : { ...row,
-          ...(w != null ? { w } : {}),
+        return [side, row.done ? row : { ...prescribeWeight(row, w),
           ...(p.reps != null ? { r: p.reps / 2 } : {}),
         }]
       }))
       return syncSideAggregate({ ...s, sides })
     }
-    const o = { ...s }
-    if (p.weight != null) o.w = p.weight
+    const o = { ...prescribeWeight(s, p.weight) }
     if (p.reps != null) o.r = p.reps
     if (p.sec != null) o.sec = p.sec
     return o
@@ -1568,11 +1572,13 @@ export function applyPrescription(sets, p, step = 2.5, floor = 0, assisted = fal
     // logged drops/clusters — that would invent extra work the row never actually did. Its
     // `type` is kept: that's the exercise's plan (every set is a drop-set/rest-pause), not
     // something this particular row logged.
-    const { drops, clusters, ...plainSeed } = seed
+    const { drops, clusters, adpZero, adpEffort, adpAnchor, ...plainSeed } = seed
     while (out.filter(s => !isWarmupRow(s)).length < p.sets) {
-      out.push(isSideSet(seed) ? makeSideSet({
-        w: p.weight ?? seed.w, r: p.reps ?? seed.r,
-      }) : { ...plainSeed, done: false })
+      if (isSideSet(seed)) {
+        const row = makeSideSet({ w: p.weight ?? seed.w, r: p.reps ?? seed.r })
+        out.push(syncSideAggregate({ ...row, sides: Object.fromEntries(['L', 'R'].map(side =>
+          [side, prescribeWeight(row.sides[side], p.sides?.[side]?.weight ?? p.weight)])) }))
+      } else out.push(prescribeWeight({ ...plainSeed, done: false }, p.weight))
     }
   }
   // Triple progression's per-set aims, one per open work row in order (the rows grown above

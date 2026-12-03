@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyAdpLiveWeights, nextAdpPrescription, stampAdpAnchor } from './progression.js'
+import { applyAdpLiveWeights, applyPrescription, nextAdpPrescription, stampAdpAnchor } from './progression.js'
 import { bodyLoadOf } from './bw-load.js'
 import { EXDB } from './exercises.js'
 import { storedWeight, viewRow } from './ex-unit.js'
@@ -170,4 +170,72 @@ it('keeps the original verified zero reversible without making a positive recomm
   apply(s)
   expect(e.sets[1]).toMatchObject({ w: 0, adpZero: true })
   expect(e.sets[1]).not.toHaveProperty('adpWeight')
+})
+
+
+describe('intended zero is not a completed fact until the row is logged', () => {
+  it('marks a legal live zero, accepts it only after logging, and restores an unknown prior zero on undo', () => {
+    const e = entry(weighted, [row(5, 6), open(0), open(5)], { weight: 5 })
+    const s = active(e, 80)
+    apply(s)
+    expect(e.sets[1]).toMatchObject({ w: 0, done: false, adpZero: true, adpWeight: { before: 0, after: 0 } })
+    expect(e.sets[2]).toMatchObject({ w: 0, done: false, adpZero: true })
+    expect(e.sets[1]).not.toHaveProperty('adpAnchor')
+    e.sets[0].done = false
+    apply(s)
+    expect(e.sets[1]).toMatchObject({ w: 0, done: false })
+    expect(e.sets[1]).not.toHaveProperty('adpZero')
+    expect(e.sets[2]).toMatchObject({ w: 5, done: false })
+    expect(e.sets[2]).not.toHaveProperty('adpZero')
+    e.sets[0].done = true
+    apply(s)
+    e.sets[1].done = true
+    e.sets[1].r = 12
+    e.sets[0].done = false
+    apply(s)
+    expect(e.sets[1]).toMatchObject({ w: 0, done: true, adpAnchor: true, adpZero: true })
+    expect(e.sets[2].w).toBe(0)
+  })
+
+  it('makes a deliberate history prescription usable without copying old logged evidence', () => {
+    const e = entry(assisted, [row(2.5, 12)], { weight: 2.5 })
+    const p = next(e, 80, config(assisted, { weight: 2.5 }))
+    const rows = applyPrescription([open(2.5)], p)
+    expect(rows).toHaveLength(3)
+    for (const r of rows) expect(r).toMatchObject({ w: 0, r: 8, done: false, adpZero: true })
+    const first = { ...e, target: { ...e.target, weight: 0, reps: 8 }, sets: rows }
+    const s = active(first, 80)
+    apply(s)
+    expect(first.sets.some(r => r.adpAnchor)).toBe(false)
+    first.sets[0].done = true
+    apply(s)
+    expect(first.sets[0].adpAnchor).toBe(true)
+    first.sets.forEach(r => { r.done = true })
+    const following = next(first, 80, config(assisted, { weight: 2.5 }))
+    expect(following).toMatchObject({ weight: 0, reps: 9 })
+    expect(following.sets ?? first.target.sets).toBe(3)
+  })
+
+  it('never marks an unrelated policy or programme zero, and clears stale proof when replacing load', () => {
+    expect(applyPrescription([open(5)], { policy: 'double', kind: 'hold', weight: 0 })[0]).not.toHaveProperty('adpZero')
+    expect(applyPrescription([open(5)], { policy: 'adp', kind: 'programme', weight: 0 })[0]).not.toHaveProperty('adpZero')
+    expect(applyPrescription([open(0, { adpZero: true })], { policy: 'adp', kind: 'up', weight: 5 })[0]).not.toHaveProperty('adpZero')
+    expect(applyPrescription([open(0, { adpZero: true })], { policy: 'double', kind: 'hold', weight: 0 })[0]).not.toHaveProperty('adpZero')
+  })
+
+  it('does not copy proof from a completed row when a native prescription grows the plan', () => {
+    const factual = row(0, 8, { adpZero: true, adpEffort: true, adpAnchor: true })
+    const rows = applyPrescription([factual], { policy: 'double', kind: 'hold', sets: 2 })
+    expect(rows[0]).toEqual(factual)
+    expect(rows[1]).toMatchObject({ done: false, w: 0 })
+    for (const key of ['adpZero', 'adpEffort', 'adpAnchor']) expect(rows[1]).not.toHaveProperty(key)
+  })
+
+  it('prescribes zero independently to only the correct limb', () => {
+    const pair = { w: 5, r: 16, done: false, sides: { L: open(5, { r: 8 }), R: open(5, { r: 8 }) } }
+    const [r] = applyPrescription([pair], { policy: 'adp', kind: 'hold', sides: { L: { weight: 0 }, R: { weight: 5 } } })
+    expect(r.sides.L).toMatchObject({ w: 0, adpZero: true, done: false })
+    expect(r.sides.R).not.toHaveProperty('adpZero')
+    expect(r).not.toHaveProperty('adpZero')
+  })
 })
