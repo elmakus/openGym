@@ -122,7 +122,13 @@ test('a refine change list places target RIR pairs and explicit clears, refusing
   const set = changesOntoPlan(withRir, change({ rirMin: 0, rirMax: 2 }));
   assert.equal(set.routines[0].ex[0].rirMin, 0);
   assert.equal(set.routines[0].ex[0].rirMax, 2);
+  const flat = change(undefined);
+  Object.assign(flat.changes[0], { rirMin: 0, rirMax: 2 });
+  assert.deepEqual(changesOntoPlan(withRir, flat), set);
+  const flatClear = change(undefined);
+  flatClear.changes[0].rirClear = true;
   const cleared = changesOntoPlan(withRir, change(null));
+  assert.deepEqual(changesOntoPlan(withRir, flatClear), cleared);
   assert.equal(cleared.routines[0].ex[0].rirMin, undefined);
   assert.equal(cleared.routines[0].ex[0].rirMax, undefined);
   assert.equal(cleared.routines[0].ex[0].rirClear, true, 'the clear survives to validatePlan');

@@ -35,6 +35,8 @@ export const REVIEW_SCHEMA = {
           },
           before: ANY,
           after: ANY,
+          // Keep the RIR pair expressible even when a strict decoder closes the generic after object.
+          rirMin: { type: 'number' }, rirMax: { type: 'number' }, rirClear: { type: 'boolean' },
           why: STR
         },
         required: ['type', 'why']

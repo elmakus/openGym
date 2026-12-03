@@ -47,7 +47,8 @@ test('the review rules offer target RIR only behind the user’s switch and desc
   const rules = PROMPTS.review;
   assert.match(rules, /\| `target-rir` \| `routineId`, `exId` \|/);
   assert.match(rules, /both 0–10, `rirMin` ≤ `rirMax`/);
-  assert.match(rules, /or `null` to clear both/);
+  assert.match(rules, /or `rirClear: true` to clear both/);
+  assert.match(rules, /Omit `after`/);
   assert.match(rules, /when `meta\.targetRir` is true/);
   assert.match(rules, /When `meta\.targetRir` is false, leave this change type out entirely/);
 });

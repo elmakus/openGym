@@ -145,9 +145,7 @@ function backupsOf(list, selfId, ctx) {
 const INVERTED_RANGE = where =>
   `${where} sets a rep ceiling below its own floor — repsMax must be at least repsMin`;
 const RIR_PAIR = where =>
-  `${where}.after must carry both rirMin and rirMax as finite numbers from 0 to 10 with rirMin at most rirMax, or null to clear the target`;
-const RIR_ORDER = where =>
-  `${where}.after must satisfy 0 ≤ rirMin ≤ rirMax ≤ 10 — both ends are required, and 0 or an equal pair is a real target`;
+  `${where} must carry both rirMin and rirMax (0 ≤ rirMin ≤ rirMax ≤ 10), or rirClear: true, without mixing those fields with after`;
 // The same pair on a whole plan, where omission means "keep what was there" rather than "none".
 const PLAN_RIR_PAIR = where =>
   `${where} must carry both rirMin and rirMax as finite numbers from 0 to 10 with rirMin at most rirMax — or set rirClear: true to remove the target`;
@@ -163,6 +161,21 @@ const pairOf = e => {
     ? { rirMin, rirMax } : null;
 };
 const targetRirOf = e => (e && (e.mode || 'reps') === 'reps' ? pairOf(e) : null);
+
+// The wire format can be flat for constrained decoders. Stored proposals always use after.
+export function targetRirChangeAfter(c) {
+  const flat = c.rirMin !== undefined || c.rirMax !== undefined || c.rirClear !== undefined;
+  if (flat) {
+    if (c.after !== undefined) return undefined;
+    if (c.rirClear === true) return c.rirMin === undefined && c.rirMax === undefined ? null : undefined;
+    if (c.rirClear !== undefined && c.rirClear !== false) return undefined;
+    return pairOf(c) || undefined;
+  }
+  if (c.after === null) return null;
+  return c.after && typeof c.after === 'object' && !Array.isArray(c.after)
+    ? pairOf(c.after) || undefined : undefined;
+}
+
 
 /* =============================== created plans =============================== */
 
@@ -583,14 +596,9 @@ export function validateReview(data, plan, ctx = {}) {
           errors.push(`${where}.target.exId "${planned.id}" appears more than once in routine "${routine.name}" (routineId "${routine.id}") — a Target RIR needs one exercise slot, so fix the duplicate first`);
           return;
         }
-        // null clears both bounds. Anything else must be the whole pair, not one end.
-        if (c.after === null) { out.after = null; break; }
-        const a = c.after;
-        if (!a || typeof a !== 'object' || Array.isArray(a) || !isNum(a.rirMin) || !isNum(a.rirMax)) {
-          errors.push(RIR_PAIR(where)); return;
-        }
-        if (a.rirMin < 0 || a.rirMax > 10 || a.rirMin > a.rirMax) { errors.push(RIR_ORDER(where)); return; }
-        out.after = { rirMin: a.rirMin, rirMax: a.rirMax };
+        const after = targetRirChangeAfter(c);
+        if (after === undefined) { errors.push(RIR_PAIR(where)); return; }
+        out.after = after;
         break;
       }
       case 'sec': if (!isInt(c.after, 5, 3600) ) { errors.push(`${where}.after must be seconds (5-3600)`); return; } break;

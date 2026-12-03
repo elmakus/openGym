@@ -16,12 +16,9 @@
  * repair round as before.
  */
 
-const PLACEABLE = new Set(['swap-exercise', 'remove-exercise', 'add-exercise', 'sets', 'reps', 'repsMin', 'repsMax', 'target-rir', 'sec']);
-// Both bounds or an explicit null, exactly as the review validator reads `target-rir`.
-const rirPair = a => a && typeof a === 'object' && !Array.isArray(a)
-  && Number.isFinite(a.rirMin) && Number.isFinite(a.rirMax)
-  && a.rirMin >= 0 && a.rirMax <= 10 && a.rirMin <= a.rirMax;
+import { targetRirChangeAfter } from './validate.js';
 
+const PLACEABLE = new Set(['swap-exercise', 'remove-exercise', 'add-exercise', 'sets', 'reps', 'repsMin', 'repsMax', 'target-rir', 'sec']);
 /** Is this answer a review-style change list rather than a plan? */
 export const isChangeList = data => !!data && typeof data === 'object'
   && Array.isArray(data.changes) && data.changes.length > 0
@@ -80,14 +77,15 @@ export function changesOntoPlan(previous, data) {
       rirSlots.add(slotKey);
       // null clears both, and says so to validatePlan with the same flag the UI uses, so an
       // omitted pair is not mistaken for a clear. A pair replaces both bounds.
-      if (c.after === null) {
+      const after = targetRirChangeAfter(c);
+      if (after === null) {
         const { rirMin: _min, rirMax: _max, ...rest } = routine.ex[i];
         routine.ex[i] = { ...rest, rirClear: true };
         continue;
       }
-      if (!rirPair(c.after)) return null;
+      if (after === undefined) return null;
       const { rirClear: _clear, ...rest } = routine.ex[i];
-      routine.ex[i] = { ...rest, rirMin: c.after.rirMin, rirMax: c.after.rirMax };
+      routine.ex[i] = { ...rest, ...after };
       continue;
     }
     // A value of the wrong kind would be quietly defaulted by the plan validator; refuse it here.

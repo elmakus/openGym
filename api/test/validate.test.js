@@ -974,3 +974,15 @@ test('an explicit distance or unrecognized exercise mode cannot receive a Target
     assert.equal(rirCreate({ mode, rirMin: 0, rirMax: 2 }, { targetRir: true }).ok, false);
   }
 });
+
+test('flat target RIR changes normalize to the same stored pair or explicit clear', () => {
+  const set = rirReview([rirChange({ after: undefined, rirMin: 0, rirMax: 2 })]);
+  assert.deepEqual(set.proposal.changes[0].after, { rirMin: 0, rirMax: 2 });
+  const clear = rirReview([rirChange({ after: undefined, rirClear: true })]);
+  assert.equal(clear.proposal.changes[0].after, null);
+  for (const fields of [
+    { rirMin: 0 }, { rirMin: 3, rirMax: 2 }, { rirClear: true, rirMin: 0 },
+    { rirClear: false }, { rirMin: 0, rirMax: 2, after: null },
+    { rirClear: true, after: { rirMin: 0, rirMax: 2 } }
+  ]) assert.equal(rirReview([rirChange({ after: undefined, ...fields })]).ok, false);
+});
