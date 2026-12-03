@@ -708,7 +708,7 @@ export const previewSession = {
       const openR = work.length ? (work[0].r || 0) : 0
       const openSec = work.length ? (work[0].sec || 0) : 0
       const openMin = work.length ? (work[0].min || 0) : 0
-      const history = S.lastFrom === 'compatible' && !built[i].noProg
+      const history = S.lastFrom === 'compatible' && !built[i].noProg && plan.kind !== 'programme'
         ? withCustomsIndexed(S, () => compatibleHistoryView(S, cfg, built[i].planned)) : S
       const wSrc = sourceOf(history, cfg, plan, 'weight', r)
       const rSrc = sourceOf(history, cfg, plan, 'reps', r)

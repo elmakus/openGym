@@ -111,17 +111,17 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
     planned.policy = policyFor(cfg, routine, 'reps', profileRule(stored))
     planned.first = first
   }
-  const st = noProg ? native : compatibleHistoryView(native, cfg, planned)
-  // `plan` is kept on the entry purely so the workout can explain the number it chose.
-  let plan = noProg ? { policy: 'off', kind: 'off' } : nextPrescription(st, cfg, routine)
-  // The warm-up ramp and the prescription snap to the exercise's own increment (1.25 kg
-  // plates exist), not the unit default; a timed exercise's `inc` is seconds, so it keeps the
-  // default for its optional load.
-  const step = modeOf(cfg) === 'reps' ? weightIncrement(cfg, st.unit) : defaultIncrement(cfg.id, st.unit)
   // A running programme's target for this exercise this week (lib/programmes.js) replaces the
   // policy's prescription: the weight from the %1RM, the reps from the routine, so neither the
   // policy nor "Your last session" moves numbers the programme set.
   const slot = noProg ? null : programmeSlot(stored, routine?.id, cfg.id, stored?.active?.d || todayISO())
+  const st = noProg || slot ? native : compatibleHistoryView(native, cfg, planned)
+  // `plan` is kept on the entry purely so the workout can explain the number it chose.
+  let plan = noProg ? { policy: 'off', kind: 'off' } : nextPrescription(st, cfg, routine, { compareBorrowedPlan: st !== native })
+  // The warm-up ramp and the prescription snap to the exercise's own increment (1.25 kg
+  // plates exist), not the unit default; a timed exercise's `inc` is seconds, so it keeps the
+  // default for its optional load.
+  const step = modeOf(cfg) === 'reps' ? weightIncrement(cfg, st.unit) : defaultIncrement(cfg.id, st.unit)
   // A deload week of your own (lib/deload-cycle.js), with no programme running: fewer work sets,
   // the weight and reps where they were, and the session kept out of progression (the caller
   // reads `deload`). Only a lifting exercise of a routine; a timed hold or cardio trains as usual.

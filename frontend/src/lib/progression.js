@@ -422,7 +422,7 @@ export function compatibleHistoryView(S, cfg, planned) {
 
 // Last time on a planned entry uses the same history as its prescription.
 export function lastEntryForPlan(S, entry, rid = entry.rid) {
-  const view = entry.noProg ? S : compatibleHistoryView(S, { ...entry.target, id: entry.id }, entry.planned)
+  const view = entry.noProg || entry.plan?.kind === 'programme' ? S : compatibleHistoryView(S, { ...entry.target, id: entry.id }, entry.planned)
   return lastEntryFor(view, entry.id, rid)
 }
 
@@ -723,7 +723,7 @@ export function densityRestOf(S, cfg) {
  * planned sessions from the last session, in which case the rows keep last time's (see
  * startsFromLast in session-start.js).
  */
-export function nextPrescription(S, cfg, routine) {
+export function nextPrescription(S, cfg, routine, { compareBorrowedPlan = false } = {}) {
   // An exercise kept per gym (#988, lib/gym-split.js) progresses from this gym's (or brand's)
   // sessions only: 15 kg on one cable stack says nothing about the next weight on another.
   S = gymSplitView(S, cfg?.id)
@@ -793,7 +793,8 @@ export function nextPrescription(S, cfg, routine) {
   // simply the last one: one line of progress across routines, so only an edit of this routine's
   // own plan restarts it. Held against the other routine's plan, Monday's 3 × 5 would restart
   // Thursday's 3 × 8 every single week.
-  const across = lastAcrossRoutines(S)
+  // Compatible history shares membership, not permission to skip a policy's plan reset.
+  const across = lastAcrossRoutines(S) && !compareBorrowedPlan
   const borrowed = !!routine?.id && !across && last.rid !== routine.id
   const ownPlan = !across || !routine?.id || last.rid === routine.id
   // Under double and steady progression the sets are not part of the plan (samePlan), except for a

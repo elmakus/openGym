@@ -301,6 +301,22 @@ describe.each(CLOCKS)('a session in a running programme (session-start.js), %s',
     expect(bench.noProg).toBe(true)
   })
 
+  it('retains the native programme deload fallback when compatible history is absent', () => {
+    const s = withHistory()
+    const r = routine(s, 'A')
+    r.ex[0].weight = 45
+    r.ex[0].prog = 'linear'
+    s.workouts[0] = logged('2026-01-05', BENCH, 90, 5, 'A')
+    s.workouts[0].entries[0].planned = { sets: 3, reps: 5, weight: 45, policy: 'linear', first: false }
+    startProgramme(s, 'P', daysBefore(now(), 14))
+    const [native] = buildSessionEntries(s, r)
+    expect(native.plan.kind).toBe('programme')
+    expect(work(native)[0].w).toBe(82.5)
+    const [compatible] = buildSessionEntries({ ...s, lastFrom: 'compatible' }, r)
+    expect(compatible.plan).toEqual(native.plan)
+    expect(work(compatible)).toEqual(work(native))
+  })
+
   it('a routine the programme does not schedule builds as always', () => {
     const s = withHistory()
     const plain = buildSessionEntries(s, routine(s, 'C'))
