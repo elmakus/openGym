@@ -251,13 +251,20 @@ enum SessionCore {
         return row
     }
 
+    /// Whether a weight edit is the lifter's own zero: a step from a positive load, or a typed zero.
+    static func weightZeroEntered(previous: Double, next: Double, explicit: Bool, kept: Bool) -> Bool {
+        if next > 0 { return false }
+        if next == 0, explicit || previous > 0 { return true }
+        return kept
+    }
+
     /// A set ticked here: the state with it done, and the event for the phone. `side` ticks one
     /// side of a per-side set; `sec` is a hold's seconds; a cardio tick carries no numbers.
     /// Protocol 2: `off` is the watch's clock minus the phone's, `restEnd` the end of the rest this
     /// tick starts (the watch's clock; 0: none), left out (nil) for a correction of a done set.
     static func tick(_ s0: SessionState, entry ei: Int, set si: Int, side: String? = nil, w: Double?, r: Double?, sec: Double? = nil,
                      at: Double, id: String, hr: [String: Double]? = nil, effort: Effort.Rating? = nil,
-                     off: Double = 0, restEnd: Double? = nil) -> (SessionState, Event?) {
+                     off: Double = 0, restEnd: Double? = nil, zeroEntered: Bool = false) -> (SessionState, Event?) {
         guard var workout = s0.workout, workout.entries.indices.contains(ei), workout.entries[ei].sets.indices.contains(si) else { return (s0, nil) }
         var s = s0
         let e = workout.entries[ei]
@@ -285,6 +292,7 @@ enum SessionCore {
         if let sid = sid, !sid.isEmpty { event["sid"] = sid }
         if let restEnd = restEnd { event["restEnd"] = restEnd }
         if let w = w { event["w"] = w }
+        if let w = w, w == 0, zeroEntered { event["zeroEntered"] = true }
         if let r = r { event["r"] = r }
         if let sec = sec { event["sec"] = sec }
         if let side = oneSide { event["side"] = side }

@@ -54,7 +54,8 @@ enum SetFix {
     /// it already knows, a moment later than the set's own tick so it wins there. Nil for a set
     /// that is not done, cardio (logged on the phone), or a row that is gone.
     static func correct(_ s: SessionState, entry ei: Int, set si: Int, side: String?, to n: Numbers,
-                        effort: Effort.Rating? = nil, now: Double, id: String, off: Double = 0) -> (SessionState, Event?) {
+                        effort: Effort.Rating? = nil, now: Double, id: String, off: Double = 0,
+                        zeroEntered: Bool = false) -> (SessionState, Event?) {
         guard let w = s.workout, w.entries.indices.contains(ei), w.entries[ei].sets.indices.contains(si) else { return (s, nil) }
         let e = w.entries[ei]
         let row = e.sets[si]
@@ -70,7 +71,7 @@ enum SetFix {
             sec = nil
         }
         // No restEnd: a correction starts no rest and moves none (protocol 2).
-        return SessionCore.tick(s, entry: ei, set: si, side: oneSide, w: weight, r: reps, sec: sec, at: at, id: id, effort: effort, off: off, restEnd: nil)
+        return SessionCore.tick(s, entry: ei, set: si, side: oneSide, w: weight, r: reps, sec: sec, at: at, id: id, effort: effort, off: off, restEnd: nil, zeroEntered: zeroEntered)
     }
 }
 

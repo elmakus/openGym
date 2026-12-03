@@ -236,6 +236,8 @@ object SessionCore {
         at: Double, id: String, hr: Pair<Int, Int>? = null, effort: EffortRating? = null,
         /** The end of the rest this tick starts here (watch clock, ms), 0 for none, null for a correction (protocol 2). */
         restEnd: Long? = null,
+        /** The lifter moved this load to zero (watch-sync.js zeroOf), never for a default zero. */
+        zeroEntered: Boolean = false,
     ): Pair<SessionState, Event?> {
         val workout = s0.workout ?: return s0 to null
         val e = workout.entries.getOrNull(ei) ?: return s0 to null
@@ -257,6 +259,7 @@ object SessionCore {
             row.sid?.takeIf { it.isNotEmpty() }?.let { put("sid", it) }
             if (restEnd != null) put("restEnd", restEnd)
             if (w != null) put("w", w)
+            if (w == 0.0 && zeroEntered) put("zeroEntered", true)
             if (r != null) put("r", r)
             if (sec != null) put("sec", sec)
             if (oneSide != null) put("side", oneSide)

@@ -37,8 +37,12 @@ data class CountIn(val from: Long, val session: ReadySession? = null, val bw: Do
 
 /** A done set open on the set page to be fixed: its numbers, the side, and what was logged. */
 data class Fix(val ref: SetRef, val side: String?, val w: Double, val r: Double, val sec: Double,
-               val from: SetFix.Numbers, val effort: Double? = null) {
+               val from: SetFix.Numbers, val effort: Double? = null,
+               /** The lifter moved this logged load to zero, or typed it: the correction carries the proof. */
+               val zeroEntered: Boolean = false) {
     val changed get() = w != (from.w ?: 0.0) || r != (from.r ?: 0.0) || sec != (from.sec ?: 0.0) || effort != null
+    fun withWeight(v: Double, explicit: Boolean = false): Fix =
+        copy(w = v, zeroEntered = weightZeroEntered(w, v, explicit, zeroEntered))
 }
 
 /** The session screen's pages, side by side like Apple Workout: Overview ← Set → Metrics → Media. */
@@ -439,7 +443,7 @@ object WearStore {
         val kind = _state.value.settings.effort
         val rated = if (kind != null && f.effort != null) EffortRating(kind, f.effort) else null
         val (next, event) = SetFix.correct(_state.value, f.ref.entry, f.ref.set, f.side, SetFix.Numbers(f.w, f.r, f.sec), rated,
-            now().toDouble(), UUID.randomUUID().toString(), clockOff())
+            now().toDouble(), UUID.randomUUID().toString(), clockOff(), zeroEntered = f.zeroEntered)
         event ?: return
         PhoneLink.send(app, event)
         commit(next)
@@ -499,7 +503,7 @@ object WearStore {
             tsec = heldFor ?: d.sec
             if ((e.sets[si].w ?: 0.0) > 0) tw = heldW ?: d.w        // a weighted hold keeps its weight
         } else if (!e.isCardio) { tw = d.w; tr = d.r }
-        val (s1, event0) = SessionCore.tick(s0, ei, si, side, tw, tr, tsec, at.toDouble(), UUID.randomUUID().toString(), hrOf(from))
+        val (s1, event0) = SessionCore.tick(s0, ei, si, side, tw, tr, tsec, at.toDouble(), UUID.randomUUID().toString(), hrOf(from), zeroEntered = d.zeroEntered)
         event0 ?: return
         val (nextEi, rest) = SessionCore.next(s1, ei, si)
         // The rest this tick starts here, if any: its end goes with the tick (restEnd, 0 for none), so

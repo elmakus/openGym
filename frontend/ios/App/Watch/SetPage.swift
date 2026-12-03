@@ -46,7 +46,7 @@ struct SetPanel: View {
             .onAppear { pickCrown(entry) }
             .onChange(of: ref) { _ in pickCrown(entry) }
             .fullScreenCover(item: $keypad) { field in
-                KeypadView(field: field, unit: entry.weightUnit(w.unit), start: value(field)) { set(field, $0) }
+                KeypadView(field: field, unit: entry.weightUnit(w.unit), start: value(field)) { set(field, $0, explicit: true) }
             }
             .confirmationDialog(Text("Skip this set?"), isPresented: $confirmSkip) {
                 Button("Skip set") { store.skipSet() }
@@ -309,12 +309,12 @@ struct SetPanel: View {
         }
     }
 
-    private func set(_ field: NumberField, _ v: Double) {
+    private func set(_ field: NumberField, _ v: Double, explicit: Bool = false) {
         let fixing = store.viewing != nil
         let r = range(field)
         let clean = min(r.upperBound, max(r.lowerBound, field == .weight ? v : v.rounded()))
         switch field {
-        case .weight: if fixing { store.fixW = clean } else { store.weight = clean }
+        case .weight: if fixing { store.editFixWeight(clean, explicit: explicit) } else { store.editWeight(clean, explicit: explicit) }
         case .reps: if fixing { store.fixR = clean } else { store.reps = clean }
         case .seconds: if fixing { store.fixSec = clean } else { store.seconds = clean }
         }

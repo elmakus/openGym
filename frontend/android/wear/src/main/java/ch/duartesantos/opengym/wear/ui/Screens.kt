@@ -651,10 +651,10 @@ fun SetPanel(onScreen: Boolean) {
         Field.SEC -> fix?.sec ?: draft.sec
     }
     val hi = if (unit == "lb") 1500.0 else 700.0
-    fun set(f: Field, v: Double) {
+    fun set(f: Field, v: Double, explicit: Boolean = false) {
         val fx = WearStore.fix.value
-        if (fx != null) WearStore.editFix(when (f) { Field.W -> fx.copy(w = v); Field.R -> fx.copy(r = v); Field.SEC -> fx.copy(sec = v) })
-        else WearStore.draft.value.let { d -> WearStore.setDraft(when (f) { Field.W -> d.copy(w = v); Field.R -> d.copy(r = v); Field.SEC -> d.copy(sec = v) }) }
+        if (fx != null) WearStore.editFix(when (f) { Field.W -> fx.withWeight(v, explicit); Field.R -> fx.copy(r = v); Field.SEC -> fx.copy(sec = v) })
+        else WearStore.draft.value.let { d -> WearStore.setDraft(when (f) { Field.W -> d.withWeight(v, explicit); Field.R -> d.copy(r = v); Field.SEC -> d.copy(sec = v) }) }
     }
     fun bump(f: Field, d: Int) {
         val v = value(f)
@@ -669,7 +669,7 @@ fun SetPanel(onScreen: Boolean) {
         KeypadView(
             decimals = if (f == Field.W) 2 else 0, unit = when (f) { Field.W -> unit; Field.SEC -> "s"; Field.R -> null },
             range = when (f) { Field.W -> 0.0..hi; Field.R -> 0.0..200.0; Field.SEC -> 1.0..3600.0 },
-            start = value(f), onSave = { set(f, it); keypad = null }, onClose = { keypad = null },
+            start = value(f), onSave = { set(f, it, explicit = true); keypad = null }, onClose = { keypad = null },
         )
         return
     }

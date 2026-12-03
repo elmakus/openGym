@@ -141,7 +141,7 @@ object SetFix {
      * so the phone keeps the set's own heart rate. Null for a set not done, cardio, or a row gone.
      */
     fun correct(s: SessionState, ei: Int, si: Int, side: String?, to: Numbers, effort: EffortRating? = null,
-                now: Double, id: String, off: Long = 0): Pair<SessionState, Event?> {
+                now: Double, id: String, off: Long = 0, zeroEntered: Boolean = false): Pair<SessionState, Event?> {
         val w = s.workout ?: return s to null
         val e = w.entries.getOrNull(ei) ?: return s to null
         val row = e.sets.getOrNull(si) ?: return s to null
@@ -155,8 +155,15 @@ object SetFix {
             reps = null
             if ((row.w ?: 0.0) <= 0) weight = null       // a hold without weight stays without
         } else sec = null
-        return SessionCore.tick(s, ei, si, oneSide, weight, reps, sec, at, id, effort = effort)
+        return SessionCore.tick(s, ei, si, oneSide, weight, reps, sec, at, id, effort = effort, zeroEntered = zeroEntered)
     }
+}
+
+/** Whether a weight edit is the lifter's own zero: a step from a positive load, or a typed zero. */
+fun weightZeroEntered(previous: Double, next: Double, explicit: Boolean, kept: Boolean) = when {
+    next > 0 -> false
+    next == 0.0 && (explicit || previous > 0) -> true
+    else -> kept
 }
 
 /**
@@ -166,8 +173,12 @@ object SetFix {
  * the crown or the keypad has touched them, they are the lifter's and stay.
  */
 data class Draft(val key: String = "", val w: Double = 0.0, val r: Double = 0.0, val sec: Double = 30.0,
-                 val from: SetFix.Numbers? = null) {
+                 val from: SetFix.Numbers? = null,
+                 /** The lifter moved this load to zero, or typed it: the tick carries the proof. */
+                 val zeroEntered: Boolean = false) {
     val touched: Boolean get() = from != null && (w != (from.w ?: 0.0) || r != (from.r ?: 0.0) || sec != (from.sec ?: 0.0))
+    fun withWeight(v: Double, explicit: Boolean = false): Draft =
+        copy(w = v, zeroEntered = weightZeroEntered(w, v, explicit, zeroEntered))
 }
 
 object Drafts {
