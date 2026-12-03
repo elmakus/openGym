@@ -1,5 +1,7 @@
 // Lithuanian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Compatible workouts": "Suderinamos treniruotės",
+  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Tas pats pakartojimų tikslas, progresija ir planuota vieta (pirmas pratimas ar vėlesnis), taip pat tikslinis RIR, jei įjungtas.",
   "Target RIR": "Tikslas RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Kas naujo {0}",

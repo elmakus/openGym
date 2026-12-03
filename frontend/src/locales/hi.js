@@ -1,5 +1,7 @@
 // Hindi UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Compatible workouts": "संगत वर्कआउट",
+  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "समान रेप लक्ष्य, प्रगति और नियोजित स्थान (पहला या बाद में), तथा चालू होने पर लक्ष्य RIR।",
   "Target RIR": "लक्ष्य RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "{0} में नया",

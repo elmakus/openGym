@@ -1,5 +1,7 @@
 // Japanese UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Compatible workouts": "互換性のあるワークアウト",
+  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "回数の目標、漸進方法、予定された順番（最初かそれ以降）が同じで、目標RIRが有効ならそれも同じ場合。",
   "Target RIR": "目標 RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "{0}の新機能",

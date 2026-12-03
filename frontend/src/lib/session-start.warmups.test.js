@@ -43,6 +43,16 @@ describe('planned warm-ups carried from last session', () => {
     expect(work(entry)).toHaveLength(3)
   })
 
+  it('does not carry edited warm-ups from an incompatible planned position', () => {
+    const routine = routineWith(cfg())
+    const st = state(routine, [loggedWarmup(25, 10), loggedWork(), loggedWork(), loggedWork()])
+    st.lastFrom = 'compatible'
+    st.workouts[0].entries[0].planned = { sets: 3, reps: 8, policy: 'linear', first: false }
+    expect(warmups(entryFor(st))).toEqual([])
+    expect(work(entryFor(st)).map(row => row.w)).toEqual([60,60,60])
+    st.workouts[0].entries[0].planned.first = true
+    expect(warmups(entryFor(st)).map(row => row.w)).toEqual([25])
+  })
   it('case 2: keeps all carried rows when the routine asks for one warm-up', () => {
     const routine = routineWith(cfg({ warmupSets: 1 }))
     const st = state(routine, [loggedWarmup(20, 12), loggedWarmup(30, 8), loggedWarmup(40, 5), loggedWork(), loggedWork(), loggedWork()])

@@ -74,7 +74,7 @@ export function finishCompare(st, w) {
     if (cfg && modeOf(cfg) === 'time') {
       // What Start will put in the first hold's row, and whether the plan moved it.
       try {
-        const built = buildPlannedEntry(st, cfg, routine)
+        const built = buildPlannedEntry(st, cfg, routine, { first: routine.ex[0] === cfg })
         const first = (Array.isArray(built.sets) ? built.sets : []).find(s => s && !isWarmupRow(s))
         const sec = Math.round(Number(first?.sec ?? built.target?.sec)) || 0
         if (sec > 0 && holds.length) {
@@ -88,7 +88,7 @@ export function finishCompare(st, w) {
       } catch { /* a routine the builder cannot read keeps its row without a "next" */ }
     } else if (cfg && today.length) {
       try {
-        const built = buildPlannedEntry(st, cfg, routine)
+        const built = buildPlannedEntry(st, cfg, routine, { first: routine.ex[0] === cfg })
         let nw = built.target?.weight, nr = built.target?.reps
         // No progression (switched off, or pyramid sets, which never progress): the target's
         // weight says nothing (a pyramid keeps it at 0, its weights are per set), so the next

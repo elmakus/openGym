@@ -1,5 +1,7 @@
 // Russian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Compatible workouts": "Совместимые тренировки",
+  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Одинаковые цель повторений, прогрессия и запланированная позиция (первое упражнение или последующее), а также целевой RIR, если включён.",
   "Target RIR": "Цель RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Новое в {0}",

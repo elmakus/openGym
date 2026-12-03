@@ -19,12 +19,13 @@
 //
 // Nothing is stored: it is worked out from the log whenever a row is drawn.
 import { isWarmupRow, isSideSet, hasCompletedWork } from './workout-model.js'
-import { lastEntryFor, modeOf, workoutAt, entryRoutineId } from './history.js'
+import { modeOf, workoutAt, entryRoutineId } from './history.js'
 import { isAssisted } from './exercises.js'
 import { estimate1RM } from './onerm.js'
 import { t, tn } from './i18n-core.js'
 import { fmtNum } from './format.js'
 import { fmtSec } from './history.js'
+import { lastEntryForPlan } from './progression.js'
 
 const EPS = 1e-6
 const num = v => Number(v) || 0
@@ -105,7 +106,7 @@ export function setTrendsFor(entry, last, { formula, mode, assisted } = {}) {
 export function lastTimeBefore(S, w, entry) {
   const at = workoutAt(w)
   const before = (S?.workouts || []).filter(x => x && x !== w && (w?.id == null || x.id !== w.id) && workoutAt(x) < at)
-  return lastEntryFor({ ...S, workouts: before }, entry.id, entryRoutineId(w, entry))
+  return lastEntryForPlan({ ...S, workouts: before }, entry, entryRoutineId(w, entry))
 }
 
 /** The glyph for a trend. */

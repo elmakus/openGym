@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { isGymSplit, brandAt, withExGym, gymSplitView, matchesContext, splitLabel, placesOf, onlyPlace, cleanBrand, currentGymId } from './gym-split.js'
 import { lastEntryFor } from './history.js'
-import { nextPrescription } from './progression.js'
+import { nextPrescription, lastEntryForPlan } from './progression.js'
+import { buildSessionEntries } from './session-start.js'
 import { buildCompletedWorkout } from './finish-workout.js'
 import { mergeStates, STAMPED_MAPS } from './sync-merge.js'
 import { STAMPED_MAPS as API_STAMPED_MAPS } from '../../../api/sync-stamps.js'
@@ -62,6 +63,20 @@ describe('gym split (#988)', () => {
     const atB = nextPrescription(base({ exGym: split(), activeEquipId: 'b' }), cfg, null)
     expect(atA.weight).toBeGreaterThan(atB.weight)
     expect(atB.weight).toBeLessThan(15)
+  })
+
+  it('compatible workouts preserve the native per-gym choice', () => {
+    const cfg = { id: EX, sets: 3, reps: 10, weight: 15, prog: 'linear', inc: 2.5 }
+    const routine = { id: 'r', ex: [cfg] }
+    const S = base({ lastFrom: 'compatible', exGym: split() })
+    for (const w of S.workouts) w.entries[0].planned = { sets: 3, reps: 10, policy: 'linear', first: true }
+    const [a] = buildSessionEntries(S, routine)
+    expect(lastEntryForPlan(S, a).sets[0].w).toBe(15)
+    expect(a.sets[0].w).toBe(17.5)
+    const shared = { ...S, exGym: {} }
+    const [b] = buildSessionEntries(shared, routine)
+    expect(lastEntryForPlan(shared, b).sets[0].w).toBe(10)
+    expect(b.sets[0].w).toBe(12.5)
   })
 
   it('withExGym sets the switch and a brand per gym, stamped, without mutating', () => {

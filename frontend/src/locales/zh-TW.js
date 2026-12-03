@@ -1,4 +1,6 @@
 export default {
+  "Compatible workouts": "相容的訓練",
+  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "相同的次數目標、進階方式及計畫位置（第一個動作或之後），若啟用目標 RIR，也須相同。",
   "Target RIR": "目標 RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "{0} 新功能",

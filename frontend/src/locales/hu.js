@@ -1,5 +1,7 @@
 // Hungarian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Compatible workouts": "Kompatibilis edzések",
+  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Azonos ismétlési cél, progresszió és tervezett hely (első vagy későbbi), valamint cél-RIR, ha be van kapcsolva.",
   "Target RIR": "Cél: RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Újdonságok: {0}",

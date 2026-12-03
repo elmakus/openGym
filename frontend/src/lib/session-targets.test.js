@@ -46,6 +46,14 @@ describe('session targets (#972)', () => {
     expect(entries[1].sets.filter(s => !s.warmup).length).toBe(3)
   })
 
+  it('keeps scheduled rows in compatible mode', () => {
+    const S = state({ t1: target() })
+    const usual = buildSessionEntries(S, routine)
+    const compatible = buildSessionEntries({ ...S, lastFrom: 'compatible' }, routine)
+    expect(compatible[0].sets).toEqual(usual[0].sets)
+    expect(compatible[0].sessionTarget).toEqual(usual[0].sessionTarget)
+  })
+
   it('does nothing on another day, for another routine or once used', () => {
     expect(buildSessionEntries(state({ t1: target({ d: '2026-11-10' }) }), routine)[0].sessionTarget).toBeUndefined()
     expect(buildSessionEntries(state({ t1: target({ rid: 'r2' }) }), routine)[0].sessionTarget).toBeUndefined()

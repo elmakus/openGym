@@ -4,6 +4,8 @@
 import pt from './pt.js'
 
 export const PT_BR_OVERRIDES = {
+  "Compatible workouts": "Treinos compatíveis",
+  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Mesmo objetivo de repetições, progressão e posição planejada (primeira ou posterior), e meta RIR quando ativada.",
   "Target RIR": "Meta RIR",
   "Have a look": "Dar uma olhada",
   "News about it lands in #announcements on the openGym Discord. Come say hi.": "As novidades chegam no #announcements do Discord do openGym. Passa lá e dá um oi.",

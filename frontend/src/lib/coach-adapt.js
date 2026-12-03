@@ -69,9 +69,9 @@ export function markAdaptStale(S, p) {
 const routineOf = (s, entry) => (entry?.rid ? (s.routines || []).find(r => r.id === entry.rid) : null) || null
 
 /** A new entry for exercise `id` built the way an exercise added to this session is built. */
-function newEntry(s, id, cfg, slot) {
+function newEntry(s, id, cfg, slot, first) {
   const routine = routineOf(s, slot)
-  const built = buildSessionEntry(s, id, cfg, routine, slot)
+  const built = buildSessionEntry(s, id, cfg, routine, slot, first)
   return joinSessionNoProg(s.active, {
     id, ...built,
     ...(slot?.rid ? { rid: slot.rid, addedInSession: true } : {}),
@@ -86,7 +86,7 @@ const HANDLERS = {
     const cfg = { ...plannedConfigOf(entry), id: c.to, sets: Math.max(1, open), ...(c.reps ? { reps: c.reps } : {}), ...(c.weight > 0 ? { weight: c.weight } : {}) }
     // A slot swapped means the sets you wanted to do of one exercise go to another; the routine
     // slot it stands in for stays the same (swapActiveExercise keeps `rid` and the superset).
-    const replacement = newEntry(s, c.to, cfg, entry)
+    const replacement = newEntry(s, c.to, cfg, entry, !hasLogged(entry) && idx === 0)
     if (!hasLogged(entry)) { swapActiveExercise(s.active, idx, replacement); return }
     // Under way: the logged rows stay where they are, the open ones go to the replacement.
     entry.sets = entry.sets.filter(row => hasCompletedWork(row))
@@ -137,10 +137,10 @@ const HANDLERS = {
   add(s, entry, c) {
     const anchor = entry || s.active.entries[s.active.cur] || null
     const cfg = { id: c.to, sets: c.sets || 3, ...(c.sec ? { mode: 'time', sec: c.sec } : { reps: c.reps || 10 }), ...(c.weight > 0 ? { weight: c.weight } : {}) }
-    const built = newEntry(s, c.to, cfg, anchor)
     const at = entry
       ? insertionIndexAfterCurrentUnit(supersetUnits(s.active.entries), s.active.entries.indexOf(entry), s.active.entries.length)
       : insertionIndexAfterCurrentUnit(supersetUnits(s.active.entries), s.active.cur, s.active.entries.length)
+    const built = newEntry(s, c.to, cfg, anchor, at === 0)
     s.active.entries.splice(at, 0, built)
   },
   skip(s, entry) {

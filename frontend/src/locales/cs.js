@@ -1,5 +1,7 @@
 // Czech UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Compatible workouts": "Kompatibilní tréninky",
+  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Stejný cíl opakování, progrese a plánovaná pozice (první nebo pozdější), a cílové RIR, pokud je zapnuté.",
   "Target RIR": "Cíl RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Novinky ve {0}",

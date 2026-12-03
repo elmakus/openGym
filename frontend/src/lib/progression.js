@@ -16,7 +16,7 @@
 //   · fewer sets than prescribed                       → miss
 // So a session that fell apart can never advance the load as though it had succeeded.
 
-import { modeOf, repStep, rerampWarmups, isBw, isPerSide, entryExcluded, entryRoutineId, lastAcrossRoutines, restPauseGoal } from './history.js'
+import { modeOf, repStep, rerampWarmups, isBw, isPerSide, entryExcluded, entryRoutineId, lastAcrossRoutines, lastEntryFor, restPauseGoal } from './history.js'
 import { EXIDX, isAssisted, isLoadedEq, defaultIncrement } from './exercises.js'
 import { isWarmupRow, isSideSet, syncSideAggregate, makeSideSet, isRestPauseSet } from './workout-model.js'
 import { normalizeRepRange } from './rep-range.js'
@@ -297,6 +297,12 @@ export function compatibleHistoryView(S, cfg, planned) {
   // The confirmed weight is keyed only by exercise, not by the plan that earned it.
   const { [cfg.id]: _confirmed, ...exWeights } = source.exWeights || {}
   return { ...source, workouts, exWeights, lastFrom: 'any' }
+}
+
+// Last time on a planned entry uses the same history as its prescription.
+export function lastEntryForPlan(S, entry, rid = entry.rid) {
+  const view = compatibleHistoryView(S, { ...entry.target, id: entry.id }, entry.planned)
+  return lastEntryFor(view, entry.id, rid)
 }
 
 // Work with no load to enter climbs in reps, then sets, when it is logged at 0: a bodyweight

@@ -53,6 +53,17 @@ describe('the snapshot', () => {
     const S = state({ workouts: [{ id: 'old', d: '2026-10-01', entries: [{ id: '0025', target: { sets: 2, reps: 8 }, sets: [{ w: 55, r: 8, done: true }, { w: 55, r: 7, done: true }] }] }] })
     expect(buildSnapshot(S).active.entries[0].last).toMatch(/55/)
   })
+
+  it('shows compatible last time rather than the newest incompatible session', () => {
+    const planned = { sets: 2, reps: 8, policy: 'linear', first: true }
+    const saved = (d, w, first) => ({ d, entries: [{ id: '0025', planned: { ...planned, first },
+      target: { sets: 2, reps: 8 }, sets: [{ w, r: 8, done: true }] }] })
+    const S = state({ lastFrom: 'compatible', workouts: [saved('2026-10-01', 55, true), saved('2026-10-02', 90, false)] })
+    S.active.entries[0].planned = planned
+    expect(buildSnapshot(S).active.entries[0].last).toMatch(/55/)
+    S.active.entries[0].planned = { ...planned, first: false }
+    expect(buildSnapshot(S).active.entries[0].last).toMatch(/90/)
+  })
 })
 
 describe('the events from the watch', () => {

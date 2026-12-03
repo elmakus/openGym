@@ -1413,7 +1413,7 @@ describe('saving progression settings unchanged', () => {
     expect(opened.weight).toBe(42.5)          // today's, the one on the bar
     await act(async () => { save({ ...unchanged(opened), reps: 10 }) })
     const after = mocks.S.active.entries[0]
-    expect(after.planned).toEqual({ sets: 3, reps: 10, repsMin: 8, weight: 40 })
+    expect(after.planned).toEqual({ sets: 3, reps: 10, repsMin: 8, weight: 40, policy: 'double', first: true })
     expect(after.plan.why[0]).toBe('Plan changed, so starting from your new target.')
     expect(rows(after).map(r => r[0])).toEqual([40, 40, 40])
   })

@@ -1,5 +1,7 @@
 // Korean UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Compatible workouts": "호환되는 운동 세션",
+  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "반복 목표, 점진 방식, 계획된 순서(첫 운동 또는 이후)가 같고, 활성화된 경우 목표 RIR도 같은 세션.",
   "Target RIR": "목표 RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "{0}의 새로운 기능",

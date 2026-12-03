@@ -111,7 +111,7 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
     planned.policy = policyFor(cfg, routine, 'reps', profileRule(stored))
     planned.first = first
   }
-  const st = noProg ? native : compatibleHistoryView(native, cfg, planned)
+  const st = compatibleHistoryView(native, cfg, planned)
   // `plan` is kept on the entry purely so the workout can explain the number it chose.
   let plan = noProg ? { policy: 'off', kind: 'off' } : nextPrescription(st, cfg, routine)
   // The warm-up ramp and the prescription snap to the exercise's own increment (1.25 kg
@@ -291,10 +291,10 @@ export const builtOutOfProgression = (entry, routine) => entry?.noProg === true 
  * for dumbbell bench does not start you at an empty bar. Read from before the session's day when
  * it is logged into the past (sessionHistory).
  */
-export function buildSessionEntry(st, id, cfg, routine, slot) {
+export function buildSessionEntry(st, id, cfg, routine, slot, first) {
   const full = { ...cfg, id }
   const past = sessionHistory(st)
-  if (routine) return buildPlannedEntry(past, full, routine, { noProg: builtOutOfProgression(slot, routine) })
+  if (routine) return buildPlannedEntry(past, full, routine, { noProg: builtOutOfProgression(slot, routine), first })
   return inExUnit(st, full, v => freestyleEntry(v, id, viewTarget(st, id, cfg)))
 }
 
