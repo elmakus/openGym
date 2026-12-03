@@ -126,6 +126,18 @@ describe('the Coach chat', () => {
     expect(container.querySelector('.pcard-rt-h b').textContent).toContain('Full body B')
   })
 
+  it('shows the prescribed effort in a plan proposal and does not import it behind the switch', async () => {
+    const b = bundle(everyDay)
+    Object.assign(b.routines[0].ex[0], { rirMin: 0, rirMax: 2 })
+    const S = { ...state(), targetRirEnabled: false, effort: 'rpe' }
+    await mount({ id: 'p1', kind: 'create', bundle: b }, null, { S })
+    expect(container.querySelector('.pcard-ex-l').textContent).toContain('RPE 8–10')
+    await click(byText(/Import this plan/))
+    expect(S.routines).toHaveLength(0)
+    expect(resolvePending).not.toHaveBeenCalled()
+    expect(mocks.toast).toHaveBeenCalled()
+  })
+
   it('imports the plan through the store, records it in the thread, and leaves today startable', async () => {
     await mount({ id: 'p1', kind: 'create', bundle: bundle(everyDay) })
     await click(byText(/Import this plan/))

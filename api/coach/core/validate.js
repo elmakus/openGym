@@ -148,14 +148,21 @@ const RIR_PAIR = where =>
   `${where}.after must carry both rirMin and rirMax as finite numbers from 0 to 10 with rirMin at most rirMax, or null to clear the target`;
 const RIR_ORDER = where =>
   `${where}.after must satisfy 0 ≤ rirMin ≤ rirMax ≤ 10 — both ends are required, and 0 or an equal pair is a real target`;
+// The same pair on a whole plan, where omission means "keep what was there" rather than "none".
+const PLAN_RIR_PAIR = where =>
+  `${where} must carry both rirMin and rirMax as finite numbers from 0 to 10 with rirMin at most rirMax — or set rirClear: true to remove the target`;
+const PLAN_RIR_REPS = where =>
+  `${where} sets a Target RIR on an exercise that is not done in reps — only reps exercises have one`;
+const PLAN_RIR_OFF = where =>
+  `${where} proposes a Target RIR while the Target RIR setting is off — leave it out`;
 // The optional prescribed effort on a reps exercise (frontend/src/lib/target-rir.ts): a canonical
 // pair, or null when the plan has none. Absent, partial or out-of-bounds fields read as unset.
-const targetRirOf = e => {
-  if (!e || (e.mode || 'reps') !== 'reps') return null;
-  const { rirMin, rirMax } = e;
+const pairOf = e => {
+  const { rirMin, rirMax } = e || {};
   return isNum(rirMin) && isNum(rirMax) && rirMin >= 0 && rirMax <= 10 && rirMin <= rirMax
     ? { rirMin, rirMax } : null;
 };
+const targetRirOf = e => (e && (e.mode || 'reps') === 'reps' ? pairOf(e) : null);
 
 /* =============================== created plans =============================== */
 
@@ -228,6 +235,10 @@ export function validatePlan(data, ctx = {}) {
     if (!r || typeof r !== 'object') { errors.push(`routines[${ri}] is not an object`); return; }
     if (!isStr(r.name)) errors.push(`routines[${ri}].name is required`);
     if (r.prog != null && !POLICIES.includes(r.prog)) errors.push(`routines[${ri}].prog "${r.prog}" is not one of ${POLICIES.join(', ')}`);
+    // A revision sends the whole plan, so the plan being revised is the only place that knows
+    // whether a target RIR was already there and should survive an unrelated edit.
+    const previousRoutine = (ctx.previous?.routines || [])
+      .find(x => x && x.id === (safeId(r.id) ? clampStr(r.id, 40) : 'r' + ri)) || null;
     const ex = [];
     (Array.isArray(r.ex) ? r.ex : []).slice(0, MAX_EX_PER_ROUTINE).forEach((e, ei) => {
       const where = `routines[${ri}].ex[${ei}]`;
@@ -245,6 +256,32 @@ export function validatePlan(data, ctx = {}) {
       const clean = { id: eid, sets: isInt(e.sets, 1, 10) ? e.sets : 3 };
       const mode = MODES.includes(e.mode) ? e.mode : 'reps';
       const perSide = !!e.side;
+      // Prescribed effort is optional and only on reps work. In a whole-plan revision an omitted
+      // pair keeps the previous one; only an explicit clear removes it, and adding or changing one
+      // still needs Settings → Target RIR (meta.targetRir) switched on.
+      const previousRir = targetRirOf((previousRoutine?.ex || []).find(x => x && x.id === eid));
+      const hasRir = e.rirMin !== undefined || e.rirMax !== undefined;
+      const nullPair = e.rirMin === null && e.rirMax === null;
+      const clearRir = e.rirClear === true || nullPair;
+      if (e.rirClear !== undefined && typeof e.rirClear !== 'boolean') { errors.push(`${where}.rirClear must be true or false`); return; }
+      if (e.rirClear === true && hasRir) { errors.push(`${where} must set both RIR bounds or use rirClear: true, not both`); return; }
+      let rir = null;
+      if (hasRir && !nullPair) {
+        rir = pairOf(e);
+        if (!rir) { errors.push(PLAN_RIR_PAIR(where)); return; }
+        if (mode !== 'reps' || (e.mode != null && e.mode !== 'reps')) { errors.push(PLAN_RIR_REPS(where)); return; }
+      } else if (clearRir) {
+        if (ctx.targetRir !== true) { errors.push(PLAN_RIR_OFF(where)); return; }
+      } else if (previousRir) {
+        if (mode !== 'reps' || (e.mode != null && e.mode !== 'reps')) { errors.push(PLAN_RIR_REPS(where)); return; }
+        rir = previousRir;
+      }
+      if (rir) {
+        const unchanged = previousRir && previousRir.rirMin === rir.rirMin && previousRir.rirMax === rir.rirMax;
+        if (!unchanged && ctx.targetRir !== true) { errors.push(PLAN_RIR_OFF(where)); return; }
+        clean.rirMin = rir.rirMin;
+        clean.rirMax = rir.rirMax;
+      }
       if (mode === 'cardio') {
         // Written out like 'time' below: without it every reader falls back to the catalogue,
         // and a cardio finisher on a non-cardio exercise (kettlebell swings) comes out as reps
@@ -760,6 +797,14 @@ export function validateReview(data, plan, ctx = {}) {
   // Checked per change above against the plan as it stands; two changes that each bring the
   // same exercise into one routine pass that alone and duplicate it together.
   const incoming = new Map();
+  // A range is one decision for one existing slot. Two edits or a replacement of
+  // that slot cannot both be approved against the same original pair.
+  for (const ch of kept.filter(c => c.type === 'target-rir')) {
+    if (kept.some(other => other !== ch && ['target-rir', 'remove-exercise', 'swap-exercise'].includes(other.type)
+      && other.target.routineId === ch.target.routineId && other.target.exId === ch.target.exId)) {
+      errors.push(`change "${ch.id}" conflicts with another change to Target RIR or the exercise itself — propose only one target for an existing slot`);
+    }
+  }
   kept.forEach(ch => {
     const rid = ch.target.routineId;
     if (['add-exercise', 'swap-exercise'].includes(ch.type)) {

@@ -662,8 +662,8 @@ export function build(S, opts = {}) {
       effortScale: effortOf(S),
       // Settings → Workout → Automatic warm-ups, what a slot without a choice of its own follows.
       warmups: S.warmupAuto === 'compounds' || S.warmupAuto === 'all' ? S.warmupAuto : 'off',
-      // Settings → Target RIR. A review may only propose one when the plan already shows it.
-      ...(opts.kind === 'review' ? { targetRir: S.targetRirEnabled === true } : {}),
+      // Settings → Target RIR. The plan-changing tasks may only propose one when the user has it on.
+      ...(['review', 'create', 'ask'].includes(opts.kind) ? { targetRir: S.targetRirEnabled === true } : {}),
       today: iso(new Date(now)),
       // The provider can search the web for this answer (a chat question with research on).
       ...(opts.web === true && opts.kind === 'ask' ? { web: true } : {})

@@ -36,6 +36,8 @@ Design a complete plan from `coachProfile` (their intake answers) and, if presen
           "prog": "linear",
           "inc": 2.5,
           "repsMin": 8,
+          "rirMin": 1,
+          "rirMax": 3,
           "sg": "a",
           "why": "<1-2 sentences naming why this exercise, here, at this prescription>",
           "note": "<one short cue to keep in mind while doing it, e.g. 'Brace your core before each rep'>",
@@ -53,6 +55,7 @@ Design a complete plan from `coachProfile` (their intake answers) and, if presen
   `coachProfile.daysPerWeek` days carry an id.
 - `mode` is `reps` (use `reps`), `time` (use `sec`), or `cardio` (use `min` and `speed`).
 - `prog` on a routine is its default; on an exercise it overrides. `inc` is the load step in `meta.unit`; `repsMin` only matters for `double`.
+- `rirMin` / `rirMax` are an optional prescribed effort range on a reps exercise: both numbers 0–10, `rirMin` at most `rirMax` (0 and an equal pair are real targets). Set them only when `meta.targetRir` is true, never on a timed or cardio exercise, and leave both out otherwise.
 - `sg`: give two exercises the same short string to superset them. They must be adjacent in the list.
 - `note` is saved with the routine and shown under the exercise during every workout: one or two practical cues for doing it well and safely (setup, bracing, range, tempo), under 300 characters. Not why it is in the plan (that is `why`), not a pep talk. Leave it out when there is nothing worth saying. If `plan` already gives this exercise a `note`, keep it unless it is wrong, and build on it rather than replacing it.
 - `subs` are up to three backups for when the machine or rack is taken: `library` ids that train the same muscle in a similar way, on equipment they have, never the exercise itself. The app offers them first in a swap. Prefer ones that need different kit (a cable or dumbbell option for a machine). Keep the ones `plan` already lists for this exercise when they still fit.

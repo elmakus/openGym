@@ -559,6 +559,35 @@ describe('the log', () => {
 })
 
 describe('created plans', () => {
+  it('imports a prescribed RIR pair and preserves it in the accepted plan card', () => {
+    const S = state({ targetRirEnabled: true })
+    const before = JSON.stringify(S.routines)
+    const b = structuredClone(bundle)
+    Object.assign(b.routines[0].ex[0], { rirMin: 0, rirMax: 1.5 })
+    const res = applyCreatedPlan(S, { id: 'p1', kind: 'create', bundle: b }, {})
+    expect(S.routines[2].ex[0]).toMatchObject({ rirMin: 0, rirMax: 1.5 })
+    expect(logEntry(S, res.logId).bundle.routines[0].ex[0]).toMatchObject({ rirMin: 0, rirMax: 1.5 })
+    expect(JSON.stringify(S.routines.slice(0, 2))).toBe(before)
+    expect(revertLast(S)).toBe(true)
+    expect(JSON.stringify(S.routines)).toBe(before)
+  })
+
+  it('refuses a hidden, partial or non-reps target before changing the plan', () => {
+    for (const [enabled, fields] of [
+      [false, { rirMin: 0, rirMax: 2 }],
+      [true, { rirMin: 0 }],
+      [true, { mode: 'time', rirMin: 0, rirMax: 2 }],
+      [true, { rirMin: 3, rirMax: 2 }]
+    ]) {
+      const S = state({ targetRirEnabled: enabled })
+      const before = JSON.stringify(S)
+      const b = structuredClone(bundle)
+      Object.assign(b.routines[0].ex[0], fields)
+      expect(() => applyCreatedPlan(S, { id: 'p1', kind: 'create', bundle: b }, {})).toThrow()
+      expect(JSON.stringify(S)).toBe(before)
+    }
+  })
+
   // Accepting a plan replaces the whole week, so reschedules aimed at the old one are stale:
   // 'rest' would hide a session the new plan schedules, and an id outranks the new week.
   describe('per-date reschedules', () => {

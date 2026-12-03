@@ -53,10 +53,15 @@ function itemsOf(a, where, ctx, errors) {
     }
     if (out.some(x => x.id === id)) { errors.push(`${where}.items[${i}].id "${id}" is listed twice — list each exercise once`); return null; }
     const timed = isInt(it.sec, 5, 3600);
+    const hasRir = it.rirMin !== undefined || it.rirMax !== undefined;
+    if (it.rirClear !== undefined || (hasRir && (a.type !== 'routine' || (it.mode != null && it.mode !== 'reps')))) {
+      errors.push(`${where}.items[${i}] may only set a Target RIR pair on a new routine exercise`); return null;
+    }
     out.push({
       id, sets: isInt(it.sets, 1, 10) ? it.sets : 3,
       ...(timed ? { mode: 'time', sec: it.sec } : { mode: 'reps', reps: isInt(it.reps, 1, 100) ? it.reps : 10 }),
-      ...(isNum(it.weight) && it.weight > 0 && it.weight <= 1000 ? { weight: it.weight } : {})
+      ...(isNum(it.weight) && it.weight > 0 && it.weight <= 1000 ? { weight: it.weight } : {}),
+      ...(hasRir ? { rirMin: it.rirMin, rirMax: it.rirMax } : {})
     });
   }
   return out;
@@ -80,6 +85,7 @@ export function sortActions(data, payload, answer, ctx = {}) {
     else acts.push({ ...a, _i: i });
   });
   if (errors.length) return { ok: false, errors };
+  ctx = { ...ctx, targetRir: payload.meta?.targetRir === true };
   const plan = payload.plan || { routines: [], week: {} };
   const routineIds = new Set((plan.routines || []).map(r => r.id));
 
@@ -120,7 +126,13 @@ export function sortActions(data, payload, answer, ctx = {}) {
         if (isInt(a.sets, 1, 10)) changes.push({ id: 'a' + a._i + 's', type: 'sets', target, after: a.sets, why });
         if (isInt(a.reps, 1, 100)) changes.push({ id: 'a' + a._i + 'r', type: 'reps', target, after: a.reps, why });
         if (isInt(a.sec, 5, 3600)) changes.push({ id: 'a' + a._i + 't', type: 'sec', target, after: a.sec, why });
-        if (!isInt(a.sets, 1, 10) && !isInt(a.reps, 1, 100) && !isInt(a.sec, 5, 3600)) errors.push(`actions[${a._i}] (target) needs sets, reps or sec`);
+        const hasRir = a.rirMin !== undefined || a.rirMax !== undefined;
+        const clear = a.rirClear === true;
+        if ((a.rirClear !== undefined && typeof a.rirClear !== 'boolean') || (clear && hasRir)) {
+          errors.push(`actions[${a._i}] (target) must set both RIR bounds or use rirClear: true, not both`); return;
+        }
+        if (hasRir || clear) changes.push({ id: 'a' + a._i + 'i', type: 'target-rir', target, after: clear ? null : { rirMin: a.rirMin, rirMax: a.rirMax }, why });
+        if (!hasRir && !clear && !isInt(a.sets, 1, 10) && !isInt(a.reps, 1, 100) && !isInt(a.sec, 5, 3600)) errors.push(`actions[${a._i}] (target) needs sets, reps, sec or Target RIR`);
       } else {
         if (!isInt(a.day, 0, 6)) { errors.push(`actions[${a._i}].day must be a weekday number 0-6 (0 is Sunday)`); return; }
         const rest = a.routineId === 'rest' || a.routineId == null;

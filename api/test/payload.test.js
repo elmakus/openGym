@@ -59,7 +59,10 @@ test('review payload carries the plan, the window, effort and aggregates', () =>
   assert.equal(p.meta.targetRir, false, 'the Target RIR switch is off until the plan enables it');
   assert.ok(p.aggregates.adherence.plannedPerWeek === 3);
   assert.ok(Array.isArray(p.library) && p.library.length > 0);
-  assert.equal(payload.build(sampleState({ targetRirEnabled: true }), { handle: handleFor('u1'), kind: 'review' }).meta.targetRir, true);
+  for (const kind of ['review', 'create', 'ask']) {
+    assert.equal(payload.build(sampleState({ targetRirEnabled: true }), { handle: handleFor('u1'), kind }).meta.targetRir, true, kind);
+    assert.equal(payload.build(sampleState(), { handle: handleFor('u1'), kind }).meta.targetRir, false, kind);
+  }
 });
 
 test('a stalling exercise shows up in the aggregates the way the engine counts it', () => {

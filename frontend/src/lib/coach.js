@@ -245,6 +245,10 @@ export function validateProposal(p) {
     // gets scheduled, and "start today's session" opens a workout with nothing in it.
     for (const r of p.bundle.routines) {
       if (!Array.isArray(r.ex) || !r.ex.length) throw new Error(t('That proposal can’t be read.'))
+      for (const e of r.ex) {
+        if (e.rirMin === undefined && e.rirMax === undefined) continue
+        if (modeOf(e) !== 'reps' || !targetRirOf(e)) throw new Error(t('That proposal can’t be read.'))
+      }
     }
     return true
   }
@@ -360,6 +364,7 @@ export function lightBundle(b) {
         id: e.id, sets: e.sets, mode: e.mode || 'reps',
         ...(e.reps != null ? { reps: e.reps } : {}), ...(e.sec != null ? { sec: e.sec } : {}),
         ...(e.min != null ? { min: e.min } : {}), ...(e.weight ? { weight: e.weight } : {}),
+        ...(modeOf(e) === 'reps' ? targetRirOf(e) : null),
         ...(e.why ? { why: String(e.why).slice(0, 200) } : {}),
         // The cue and the backups the routine kept (#1003), so an old proposal still shows them.
         ...(e.note ? { note: String(e.note).slice(0, 300) } : {}),
@@ -457,8 +462,12 @@ export function profileLines(p) {
  */
 export function applyCreatedPlan(s, proposal, { schedule } = {}) {
   validateProposal(proposal)
-  pushSnapshot(s, proposal.id, t('Before the Coach’s plan'))
   const bundle = proposal.bundle
+  // The switch may have changed since the proposal was made. Do not import a hidden target.
+  if (s.targetRirEnabled !== true && bundle.routines.some(r => r.ex.some(e => targetRirOf(e)))) {
+    throw new Error(t('That proposal can’t be read.'))
+  }
+  pushSnapshot(s, proposal.id, t('Before the Coach’s plan'))
   // The Coach's `why` texts are for the review screen; they have no place in the routine data.
   // A link is never the Coach's to write: validatePlan already drops one from the model's plan,
   // and this drops it again on the way into mergePlan, which would otherwise carry a `url` on a

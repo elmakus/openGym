@@ -51,3 +51,21 @@ test('the review rules offer target RIR only behind the user’s switch and desc
   assert.match(rules, /when `meta\.targetRir` is true/);
   assert.match(rules, /When `meta\.targetRir` is false, leave this change type out entirely/);
 });
+
+// Read the editable sources: the generated prompts.js is refreshed once by the lead, so this
+// test can verify the words without sending a stale generated copy into a provider.
+test('the plan rules describe optional target RIR, omission and explicit clear', () => {
+  const source = name => fs.readFileSync(path.join(dir, name), 'utf8');
+  const create = source('create.md');
+  assert.match(create, /`rirMin` \/ `rirMax`/);
+  assert.match(create, /only when `meta\.targetRir` is true/);
+  assert.match(create, /never on a timed or cardio exercise/);
+  const refine = source('refine.md');
+  assert.match(refine, /Omitting `rirMin` and `rirMax` keeps the previous pair/);
+  assert.match(refine, /when it is false, keep any existing pair unchanged/);
+  assert.match(refine, /`rirClear: true`/);
+  assert.match(refine, /never combine it with bounds/);
+  const common = source('common.md');
+  assert.match(common, /`rirMin`\/`rirMax`/);
+  assert.match(common, /a plan target, never a logged rating/);
+});
