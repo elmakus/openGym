@@ -49,6 +49,20 @@ describe('ADP body-load native integration', () => {
     expect(next(e, undefined)?.weight).toBe(32.5)
   })
 
+  it('T54: a native assisted movement without a full-body model uses one step in live and history', () => {
+    const id = '3235'
+    const cfg = config(id, { inc: 5 })
+    expect(bodyLoadOf(id)?.share).not.toBe(1)
+    const e = entry(id, [row(30, 15), open(30)], { inc: 5 })
+    const s = active(e, 80)
+    apply(s)
+    expect(e.sets[1].w).toBe(25)
+    expect(next(e, 80, cfg)).toMatchObject({ weight: 25 })
+    e.sets[0].done = false
+    apply(s)
+    expect(e.sets[1].w).toBe(30)
+  })
+
   it('T58: a positive-assistance exposure that reaches zero starts at the original minimum', () => {
     const e = entry(assisted, [row(2.5, 12)], { weight: 2.5 })
     expect(next(e, 80, config(assisted, { weight: 2.5 }))).toMatchObject({ weight: 0, reps: 8, sets: 3 })
