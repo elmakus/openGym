@@ -213,11 +213,11 @@ describe('ADP live repetition hints', () => {
     expect(saved.entries[0].sets.every(r => !r.adpReps && !r.sides?.L.adpReps && !r.sides?.R.adpReps)).toBe(true)
   })
 
-  it('does not replace actual widget reps in the separate numbers-before-tick store update', () => {
+  it('commits actual widget reps with the tick without replacing them with a hint', () => {
     start([entry()])
     update(s => Object.assign(s.active.entries[0].sets[0], { done: true, at: 2000, r: 14 }))
     expect(rows()[1].r).toBe(12)
-    const off = bindWidgetActions({ setDone: (i, j) => update(s => { s.active.entries[i].sets[j].done = true }) })
+    const off = bindWidgetActions({ setDone: (i, j, { beforeTick }) => update(s => { beforeTick?.(s); s.active.entries[i].sets[j].done = true }) })
     try {
       applyWidgetEvents([{ id: 'rep-override', type: 'setDone', wid: 'w', exId: '0025', entryIdx: 0, setIdx: 1, r: 7, w: 55, at: 3000 }], () => useStore.getState())
       expect(rows()[1]).toMatchObject({ done: true, r: 7 })
