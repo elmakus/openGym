@@ -28,6 +28,7 @@ import { isPyramid } from './pyramid.js'
 import { backoffAt, isBackoff } from './backoff.js'
 import { usesBands, setBandsOf } from './bands.js'
 import { plateLoadsAround } from './plates.js'
+import { bodyLoadOf } from './bw-load.js'
 import { ownedWeightsFor, ownedKindFor, ownedUp, ownedDeload, ownedAround } from './dumbbells.js'
 
 export const POLICIES = ['off', 'linear', 'greyskull', 'double', 'steady', 'triple', 'undulating', 'density', 'ladder', 'time']
@@ -228,39 +229,45 @@ export function stampAdpExposure(active, previous, targetRirEnabled) {
 
 // The correction and the next exposure are both based on the actual first load, never
 // on the previous recommendation. A rack supplies exact loads; otherwise use the native step.
-export function adpDecision({ weight, effectiveReps, repsMin, reps, step, owned = null, floor = 0, plateLoads }) {
+export function adpDecision({ weight, effectiveReps, repsMin, reps, step, owned = null, floor = 0, plateLoads, assisted = false, bodyweight = null }) {
   if (![weight, effectiveReps, repsMin, reps, floor].every(Number.isFinite)
     || weight <= 0 || repsMin <= 0 || reps < repsMin || floor < 0) return null
+  const knownBody = assisted && Number.isFinite(bodyweight) && bodyweight > 0
+  const load = knownBody ? bodyweight - weight : weight
+  if (load <= 0) return null
   const eps = 1e-9
   const deviation = effectiveReps < repsMin - eps ? effectiveReps - repsMin
     : effectiveReps > reps + eps ? effectiveReps - reps : 0
   const delta = deviation || (Math.abs(effectiveReps - reps) <= eps ? 1 : 0)
   if (!delta) return { remaining: weight, next: weight, limited: false }
-  const raw = weight * (1 + 0.04 * delta)
-  if (!Number.isFinite(raw) || raw <= 0) return null
-  const dir = Math.sign(delta)
+  const rawLoad = load * (1 + 0.04 * delta)
+  const dir = Math.sign(delta) * (assisted ? -1 : 1)
+  // Without a known resistance, assistance follows the native single-step direction.
+  const raw = assisted ? (knownBody ? bodyweight - rawLoad : weight + dir * step) : rawLoad
+  if (!Number.isFinite(raw) || ((!assisted || knownBody) && !(rawLoad > 0))) return null
   let candidates = owned ?? plateLoads?.(raw, weight)
   if (candidates == null) {
     if (!Number.isFinite(step) || step <= 0) return null
     const n = Math.abs(raw - weight) / step
     const limit = dir < 0
       ? Math.min(Math.ceil(weight / step) - 1, Math.floor((weight - floor + eps) / step))
-      : Infinity
+      : knownBody ? Math.floor((bodyweight - weight - eps) / step) : Infinity
     candidates = limit < 1 ? [] : [Math.floor(n), Math.ceil(n)]
       .map(k => addStep(weight, dir * Math.max(1, Math.min(k, limit)) * step, step))
   }
   const corrected = candidates
-    .filter(w => Number.isFinite(w) && w > 0 && w >= floor && dir * (w - weight) > eps)
+    .filter(w => Number.isFinite(w) && w > 0 && w >= floor && (!knownBody || w < bodyweight) && dir * (w - weight) > eps)
     .reduce((best, w) => best == null || Math.abs(w - raw) < Math.abs(best - raw) - eps
-      || (Math.abs(Math.abs(w - raw) - Math.abs(best - raw)) <= eps && w < best) ? w : best, null)
+      || (Math.abs(Math.abs(w - raw) - Math.abs(best - raw)) <= eps && (assisted ? w > best : w < best)) ? w : best, null)
   return { remaining: deviation ? corrected ?? weight : weight, next: corrected ?? weight, limited: corrected == null }
 }
 
 // Read an ordinary loaded rep set on the exercise's native load grid. The caller
 // supplies the exposure's frozen target and logging-time effort state, not today's settings.
-export function adpForSet(S, cfg, row, goal, effortEnabled) {
-  if (modeOf(cfg) !== 'reps' || isBw(cfg) || isBodyweightEq(cfg.id) || isAssisted(cfg)
-    || !isLoadedEq(cfg.id) || isPyramid(cfg) || isBackoff(cfg)
+export function adpForSet(S, cfg, row, goal, effortEnabled, bodyweight = null) {
+  const assisted = isAssisted(cfg)
+  if (modeOf(cfg) !== 'reps' || isBw(cfg) || isBodyweightEq(cfg.id) || !isLoadedEq(cfg.id)
+    || isPyramid(cfg) || isBackoff(cfg)
     || ['dropset', 'restpause', 'cluster'].includes(cfg.intensifier?.type)
     || usesBands(S, cfg.id, cfg) || setBandsOf(row).length) return null
   const facts = adpFirstSetFacts(row, goal, effortEnabled, isPerSide(cfg))
@@ -269,8 +276,11 @@ export function adpForSet(S, cfg, row, goal, effortEnabled) {
   const range = normalizeRepRange(cfg.reps, cfg.repsMin, stride)
   return adpDecision({
     ...facts, repsMin: range.repsMin / stride, reps: range.reps / stride,
-    step: weightIncrement(cfg, S.unit || 'kg'), floor: barFloor(S, cfg.id),
-    owned: ownedWeightsFor(S, cfg), plateLoads: (raw, current) => plateLoadsAround(S, cfg, raw, current),
+    step: weightIncrement(cfg, S.unit || 'kg'),
+    ...(assisted ? { assisted, bodyweight: bodyLoadOf(cfg.id)?.share === 1 ? bodyweight : null } : {
+      floor: barFloor(S, cfg.id), owned: ownedWeightsFor(S, cfg),
+      plateLoads: (raw, current) => plateLoadsAround(S, cfg, raw, current),
+    }),
   })
 }
 

@@ -1356,8 +1356,54 @@ describe('ADP with native exercise equipment', () => {
     expect(row).toEqual(before)
   })
 
+  it('uses resistance rather than assistance for ADP on machine pull-ups', () => {
+    const c = { id: '0017', reps: 12, repsMin: 8, inc: 2.5 }
+    const calc = (r, rir = 2, w = 30, bw = 80, cfg = c) =>
+      adpForSet({ unit: 'kg' }, cfg, { done: true, w, r, rir }, goal, true, bw)
+    expect(calc(6)).toEqual({ remaining: 35, next: 35, limited: false })
+    expect(calc(10)).toEqual({ remaining: 30, next: 30, limited: false })
+    expect(calc(12)).toEqual({ remaining: 30, next: 27.5, limited: false })
+    expect(calc(12, 0)).toEqual({ remaining: 30, next: 30, limited: false })
+    expect(calc(14)).toEqual({ remaining: 25, next: 25, limited: false })
+    expect(calc(15, 2, 30, 80, { ...c, inc: 4 })).toEqual({ remaining: 26, next: 26, limited: false })
+  })
+
+  it('applies the same inverse rule to dips and the native pinned unit', () => {
+    const id = EXDB.find(e => isAssisted(e.id) && /dip/i.test(e.n)).id
+    const c = { id, reps: 12, repsMin: 8, inc: 5 }
+    expect(adpForSet({ unit: 'kg' }, c, { done: true, w: 30, r: 12 }, null, false, 80))
+      .toEqual({ remaining: 30, next: 25, limited: false })
+    const S = { unit: 'kg', exUnit: { [id]: { unit: 'lb' } },
+      active: { bw: storedWeight({ unit: 'kg', exUnit: { [id]: { unit: 'lb' } } }, id, 180), entries: [{ id }] } }
+    const cfg = { ...c, inc: storedWeight(S, id, 5) }
+    const row = { done: true, w: storedWeight(S, id, 60), r: 14 }
+    const view = exView(S, id)
+    expect(adpForSet(view, viewTarget(S, id, cfg), viewRow(S, id, row), null, false, view.active.bw))
+      .toEqual({ remaining: 50, next: 50, limited: false })
+  })
+
+  it('keeps assistance positive and below known body weight; falls back to one step without a known weight', () => {
+    const c = { id: '0017', reps: 12, repsMin: 8, inc: 2.5 }
+    const calc = (w, r, bw) => adpForSet({ unit: 'kg' }, c, { done: true, w, r }, null, false, bw)
+    expect(calc(2.5, 12, 80)).toEqual({ remaining: 2.5, next: 2.5, limited: true })
+    expect(calc(77.5, 6, 80)).toEqual({ remaining: 77.5, next: 77.5, limited: true })
+    expect(calc(0, 12, 80)).toBeNull()
+    expect(calc(80, 12, 80)).toBeNull()
+    expect(calc(30, 15, null)).toEqual({ remaining: 27.5, next: 27.5, limited: false })
+    expect(calc(30, 6, null)).toEqual({ remaining: 32.5, next: 32.5, limited: false })
+    expect(calc(30, 12, null)).toEqual({ remaining: 30, next: 27.5, limited: false })
+  })
+
+  it('uses native assistance identity without assuming every assisted lift moves the whole body', () => {
+    const c = { id: '3235', reps: 12, repsMin: 8, inc: 5 }
+    expect(adpForSet({ unit: 'kg' }, c, { done: true, w: 30, r: 15 }, null, false, 80))
+      .toEqual({ remaining: 25, next: 25, limited: false })
+    expect(adpForSet({ unit: 'kg' }, { ...c, id: '0017', assisted: false },
+      { done: true, w: 30, r: 12 }, null, false, 80)).toMatchObject({ remaining: 30, next: 35 })
+  })
+
   it('does not apply an external-load decision to unsupported plan shapes or band work', () => {
-    for (const extra of [{ bodyweight: true }, { assisted: true }, { mode: 'time' },
+    for (const extra of [{ bodyweight: true }, { mode: 'time' },
       { mode: 'distance' }, { backoff: true }, { intensifier: { type: 'dropset' } },
       { intensifier: { type: 'restpause' } }, { intensifier: { type: 'cluster' } }]) {
       expect(decide({ unit: 'kg' }, { ...cfg, ...extra })).toBeNull()
