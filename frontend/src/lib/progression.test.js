@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   readSession, sessionsFor, stallCount, nextPrescription, applyPrescription, plannedOf, planChanged,
   policyFor, defaultIncrement, weightIncrement, epley1RM, deloadTarget1RM,
-  adpEffectiveReps, adpDecision, adpFirstSetFacts,
+  adpEffectiveReps, adpDecision, adpFirstSetFacts, adpForSet,
   deloadFactorOf, DELOAD_FACTOR, POLICIES_FOR, DELOAD_AFTER, MAX_BW_SETS
 } from './progression.js'
 import { entryExcluded } from './history.js'
@@ -1314,5 +1314,43 @@ describe('ADP first-set facts', () => {
     expect(adpFirstSetFacts(set, goal, true).effectiveReps).toBe(10)
     expect(adpFirstSetFacts(set, goal, false).effectiveReps).toBe(12)
     expect(adpFirstSetFacts(set, null, true).effectiveReps).toBe(12)
+  })
+})
+
+
+describe('ADP with native exercise equipment', () => {
+  const id = EXDB.find(e => e.eq === 'barbell').id
+  const cfg = { id, reps: 12, repsMin: 8, inc: 2.5 }
+  const goal = { rirMin: 0, rirMax: 2 }
+  const set = { done: true, w: 60, r: 12, rir: 2 }
+  const decide = (S, c = cfg, row = set) => adpForSet(S, c, row, goal, true)
+
+  it('uses the configured increment unless an actual plate inventory applies', () => {
+    expect(decide({ unit: 'kg' })).toEqual({ remaining: 60, next: 62.5, limited: false })
+    const S = { unit: 'kg', barWeights: { [id]: 20 }, plates: { kg: { 20: 1, 5: 1, 2.5: 1 } } }
+    expect(decide(S)).toEqual({ remaining: 60, next: 65, limited: false })
+    expect(decide(S, cfg, { ...set, r: 6 })).toEqual({ remaining: 35, next: 35, limited: false })
+    expect(decide(S, cfg, { ...set, w: 75 })).toEqual({ remaining: 75, next: 75, limited: true })
+  })
+
+  it('walks a machine stack instead of fabricating an intermediate weight', () => {
+    const id = EXDB.find(e => e.eq === 'cable' && !isAssisted(e.id)).id
+    const S = { unit: 'kg', stackWeights: { [id]: { unit: 'kg', weights: [40, 50, 60] } } }
+    expect(decide(S, { ...cfg, id }, { ...set, w: 50 })).toEqual({ remaining: 50, next: 60, limited: false })
+  })
+
+  it('uses per-limb rep targets, not the stored combined range', () => {
+    const c = { ...cfg, side: true, repsMin: 16, reps: 24 }
+    expect(decide({ unit: 'kg' }, c, { ...set, r: 24 })).toMatchObject({ remaining: 60, next: 62.5 })
+  })
+
+  it('does not apply an external-load decision to unsupported plan shapes or band work', () => {
+    for (const extra of [{ bodyweight: true }, { assisted: true }, { mode: 'time' },
+      { mode: 'distance' }, { backoff: true }, { intensifier: { type: 'dropset' } },
+      { intensifier: { type: 'restpause' } }, { intensifier: { type: 'cluster' } }]) {
+      expect(decide({ unit: 'kg' }, { ...cfg, ...extra })).toBeNull()
+    }
+    expect(decide({ unit: 'kg', bandEx: { [id]: true } })).toBeNull()
+    expect(decide({ unit: 'kg' }, cfg, { ...set, bands: ['red'] })).toBeNull()
   })
 })

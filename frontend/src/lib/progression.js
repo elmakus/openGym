@@ -16,8 +16,8 @@
 //   · fewer sets than prescribed                       → miss
 // So a session that fell apart can never advance the load as though it had succeeded.
 
-import { modeOf, repStep, rerampWarmups, isBw, isPerSide, entryExcluded, entryRoutineId, lastAcrossRoutines, lastEntryFor, restPauseGoal } from './history.js'
-import { EXIDX, isAssisted, isLoadedEq, defaultIncrement } from './exercises.js'
+import { modeOf, repStep, rerampWarmups, isBw, isPerSide, barFloor, entryExcluded, entryRoutineId, lastAcrossRoutines, lastEntryFor, restPauseGoal } from './history.js'
+import { EXIDX, isAssisted, isLoadedEq, isBodyweightEq, defaultIncrement } from './exercises.js'
 import { isWarmupRow, isSideSet, syncSideAggregate, makeSideSet, isRestPauseSet, isFailureSet, setType } from './workout-model.js'
 import { rirOf } from './effort.js'
 import { normalizeRepRange } from './rep-range.js'
@@ -25,7 +25,9 @@ import { targetRirOf } from './target-rir.ts'
 import { nextRung } from './ladders.js'
 import { gymSplitView } from './gym-split.js'
 import { isPyramid } from './pyramid.js'
-import { backoffAt } from './backoff.js'
+import { backoffAt, isBackoff } from './backoff.js'
+import { usesBands, setBandsOf } from './bands.js'
+import { plateLoadsAround } from './plates.js'
 import { ownedWeightsFor, ownedKindFor, ownedUp, ownedDeload, ownedAround } from './dumbbells.js'
 
 export const POLICIES = ['off', 'linear', 'greyskull', 'double', 'steady', 'triple', 'undulating', 'density', 'ladder', 'time']
@@ -189,7 +191,7 @@ export function adpFirstSetFacts(row, goal, effortEnabled, perSide = false) {
 
 // The correction and the next exposure are both based on the actual first load, never
 // on the previous recommendation. A rack supplies exact loads; otherwise use the native step.
-export function adpDecision({ weight, effectiveReps, repsMin, reps, step, owned = null, floor = 0 }) {
+export function adpDecision({ weight, effectiveReps, repsMin, reps, step, owned = null, floor = 0, plateLoads }) {
   if (![weight, effectiveReps, repsMin, reps, floor].every(Number.isFinite)
     || weight <= 0 || repsMin <= 0 || reps < repsMin || floor < 0) return null
   const eps = 1e-9
@@ -200,9 +202,8 @@ export function adpDecision({ weight, effectiveReps, repsMin, reps, step, owned 
   const raw = weight * (1 + 0.04 * delta)
   if (!Number.isFinite(raw) || raw <= 0) return null
   const dir = Math.sign(delta)
-  let candidates
-  if (owned) candidates = owned
-  else {
+  let candidates = owned ?? plateLoads?.(raw, weight)
+  if (candidates == null) {
     if (!Number.isFinite(step) || step <= 0) return null
     const n = Math.abs(raw - weight) / step
     const limit = dir < 0
@@ -216,6 +217,24 @@ export function adpDecision({ weight, effectiveReps, repsMin, reps, step, owned 
     .reduce((best, w) => best == null || Math.abs(w - raw) < Math.abs(best - raw) - eps
       || (Math.abs(Math.abs(w - raw) - Math.abs(best - raw)) <= eps && w < best) ? w : best, null)
   return { remaining: deviation ? corrected ?? weight : weight, next: corrected ?? weight, limited: corrected == null }
+}
+
+// Read an ordinary loaded rep set on the exercise's native load grid. The caller
+// supplies the exposure's frozen target and logging-time effort state, not today's settings.
+export function adpForSet(S, cfg, row, goal, effortEnabled) {
+  if (modeOf(cfg) !== 'reps' || isBw(cfg) || isBodyweightEq(cfg.id) || isAssisted(cfg)
+    || !isLoadedEq(cfg.id) || isPyramid(cfg) || isBackoff(cfg)
+    || ['dropset', 'restpause', 'cluster'].includes(cfg.intensifier?.type)
+    || usesBands(S, cfg.id, cfg) || setBandsOf(row).length) return null
+  const facts = adpFirstSetFacts(row, goal, effortEnabled, isPerSide(cfg))
+  if (!facts) return null
+  const stride = repStep(cfg)
+  const range = normalizeRepRange(cfg.reps, cfg.repsMin, stride)
+  return adpDecision({
+    ...facts, repsMin: range.repsMin / stride, reps: range.reps / stride,
+    step: weightIncrement(cfg, S.unit || 'kg'), floor: barFloor(S, cfg.id),
+    owned: ownedWeightsFor(S, cfg), plateLoads: (raw, current) => plateLoadsAround(S, cfg, raw, current),
+  })
 }
 
 // Back off by a factor, landing on something you can actually load. This remains the old policy
