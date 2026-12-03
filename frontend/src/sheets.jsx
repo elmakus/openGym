@@ -2722,7 +2722,14 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
       : next
   })
   // Back in the profile's unit, a number shown and left alone kept exactly as it was stored.
-  const saveAs = out => onSave(storedTarget(useStore.getState().S, ex.id, out, seedStored))
+  const saveAs = out => {
+    const saved = storedTarget(useStore.getState().S, ex.id, out, seedStored)
+    const before = JSON.parse(opened.current)
+    const withoutRir = ({ rirMin, rirMax, ...rest }) => rest
+    if (keepOnClose && JSON.stringify(targetRirOf(before)) !== JSON.stringify(targetRirOf(c)) &&
+        JSON.stringify(withoutRir(before)) === JSON.stringify(withoutRir(c))) onSave(saved, { targetRirOnly: true })
+    else onSave(saved)
+  }
   const save = () => {
     if (progressionStepInvalid) return
     done.current = true

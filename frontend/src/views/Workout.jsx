@@ -14,7 +14,7 @@ import { usesBar } from '../lib/bar.js'
 import { loadKindFor, baseWeightFor, inventoryFor, rowLoad, sameLoad, plateDelta, dropGrid } from '../lib/plates.js'
 import { plateText } from '../lib/plate-text.js'
 import { effectiveRoutines, effectiveRoutineIds, lastEntryFor, bestWeightFor, bestWeightForEntry, freestyleConfig, pickedExerciseConfig, setsDoneActive, setUnitsTotal, supersetUnits, unitOf, setLabel, modeOf, isBw, isPerSide, repStep, EFFORT, effortOf, warmupEffortOn, stepEffort, capEffort, cascadeWeight, liveReramp, insertWarmupRow, barFloor, makeWarmupAt, canBeWarmup, makeWorkAt, removeRowAt, removeLastSet, setSpanAt, copyRowAt, copySpanAt, insertRowAt, pairAdjacent, unpairSuperset, cleanupSg, applyIntensifierPlan, pinnedNoteFor, exNoteFor, setsRepsOf, sessionVolume } from '../lib/history.js'
-import { targetRirLabel } from '../lib/target-rir.ts'
+import { targetRirLabel, targetRirOf } from '../lib/target-rir.ts'
 import { cleanNum, fmtNum, fmtPlate, fmtVol, fmtWeight, exerciseNameText, fmtDate, fmtDaysAgo, todayISO, exCount, DAYN } from '../lib/format.js'
 import { speedUnitOf, toSpeed, fromSpeed } from '../lib/speed.js'
 import { byDistance, withCardioBy, distUnitOf, distLabel, toDist, fromDist, distanceKmOf, settleSpeed } from '../lib/distance.js'
@@ -2120,7 +2120,7 @@ function ActiveWorkout() {
     // The sheet opens at the plan's sets and reps rather than today's prescription (see
     // plannedConfigOf), so saving it unchanged rebuilds the rows the entry already has.
     const opened = plannedConfigOf(entry)
-    exConfigSheet(exOr(entryId), opened, cfg => {
+    exConfigSheet(exOr(entryId), opened, (cfg, { targetRirOnly = false } = {}) => {
       // Store updates clone the state tree. If this exact object is no longer at the captured
       // index, the list changed while the sheet was open; an id check alone cannot distinguish
       // duplicate occurrences of the same exercise, so fail closed before cloning again.
@@ -2134,6 +2134,15 @@ function ActiveWorkout() {
         // The sheet may outlive its workout or entry. Never apply its result to whatever later
         // happens to occupy the same index.
         if (!activeEntry || activeEntry.id !== entryId) return
+        if (targetRirOnly) {
+          // Changing the effort goal alone must not replace the rows already on the screen.
+          for (const plan of [activeEntry.target, activeEntry.planned].filter(Boolean)) {
+            delete plan.rirMin
+            delete plan.rirMax
+            Object.assign(plan, targetRirOf(cfg))
+          }
+          return
+        }
         const full = { ...cfg, id: activeEntry.id }
         // The weight the sheet showed is today's. Left as it was, it is not an edit of the plan's:
         // stamped as the plan, a later edit of the reps would restart from today's load as though

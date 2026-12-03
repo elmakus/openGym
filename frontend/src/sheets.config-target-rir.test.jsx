@@ -20,9 +20,9 @@ afterEach(() => {
   host?.remove()
   root = host = null
 })
-const open = (cfg = slot) => {
+const open = (cfg = slot, opts = {}) => {
   const saved = vi.fn()
-  exConfigSheet(EXIDX['0025'], cfg, saved)
+  exConfigSheet(EXIDX['0025'], cfg, saved, null, null, null, null, undefined, opts)
   const sheet = useUI.getState().sheets.at(-1)
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -31,7 +31,7 @@ const open = (cfg = slot) => {
   return saved
 }
 const toggle = () => host.querySelector('[role="switch"][aria-label="Target RIR"]')
-const save = () => act(() => [...host.querySelectorAll('button')].find(b => b.textContent.trim() === 'Save').click())
+const save = () => act(() => [...host.querySelectorAll('button')].find(b => ['Save', 'Done'].includes(b.textContent.trim())).click())
 
 describe('Target RIR exercise settings', () => {
   it('hides optional settings by default but keeps a saved pair during an unrelated save', () => {
@@ -49,6 +49,13 @@ describe('Target RIR exercise settings', () => {
     save()
     expect(saved.mock.calls[0][0]).toMatchObject(goal)
     expect(useStore.getState().S.effort).toBe('none')
+  })
+  it('identifies an effort-only edit in the active settings sheet', () => {
+    useStore.setState(s => ({ S: { ...s.S, targetRirEnabled: true } }))
+    const saved = open(slot, { keepOnClose: true, freestyle: 'edit' })
+    act(() => toggle().click())
+    save()
+    expect(saved).toHaveBeenCalledWith(expect.objectContaining(goal), { targetRirOnly: true })
   })
   it('clears both fields when the slot target is turned off', () => {
     useStore.setState(s => ({ S: { ...s.S, targetRirEnabled: true } }))

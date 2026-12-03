@@ -1279,6 +1279,31 @@ describe('progression settings rebuild the rows like a session start', () => {
     expect(saved.planned).toEqual({ sets: 2, reps: 10, weight: 40 })
   })
 
+  it('editing or clearing only target RIR keeps all logged and manually entered rows', async () => {
+    const entry = exercise('plain-bench', [true, false], {
+      plan, target: { mode: 'reps', sets: 2, reps: 15, weight: 42.5 },
+      planned: { sets: 2, reps: 15, weight: 40 },
+      sets: [{ w: 42.5, r: 12, rir: 0, done: true }, { w: 45, r: 7, done: false }]
+    })
+    await mount([entry], 0, { targetRirEnabled: true })
+    const before = structuredClone(mocks.S.active.entries[0])
+    await pressProgression()
+    const [, opened, save] = mocks.exConfigSheet.mock.calls.at(-1)
+    await act(async () => { save({ ...opened, rirMin: 0, rirMax: 2 }, { targetRirOnly: true }) })
+    const after = mocks.S.active.entries[0]
+    expect(after.sets).toEqual(before.sets)
+    expect(after.plan).toEqual(before.plan)
+    expect(after.target).toEqual({ ...before.target, rirMin: 0, rirMax: 2 })
+    expect(after.planned).toEqual({ ...before.planned, rirMin: 0, rirMax: 2 })
+    await rerender()
+    expect(container.textContent).toContain('Target RIR 0–2')
+    await pressProgression()
+    const [, cfg, clear] = mocks.exConfigSheet.mock.calls.at(-1)
+    const { rirMin, rirMax, ...rest } = cfg
+    await act(async () => { clear(rest, { targetRirOnly: true }) })
+    expect(mocks.S.active.entries[0]).toEqual(before)
+  })
+
   it('carries last session\'s reps when the profile starts from the last session', async () => {
     const saved = await saveTen({ workouts: history, startFrom: 'last' })
     expect(saved.sets.map(s => s.r)).toEqual([15, 15])

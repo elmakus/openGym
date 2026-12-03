@@ -244,6 +244,15 @@ describe('the root', () => {
 // the one Settings builds (views/Settings.jsx) for the same mocks; push-dependent web rows are
 // the exception the page settles on open (`via`), tested on their own below.
 describe('the search lands on a row', () => {
+  it('finds Target RIR even when the Effort module is off', () => {
+    const hit = searchSettings('target rir', { ...guestWeb, mod: id => id !== 'effort' }, s => s).find(h => h.title === 'Target RIR')
+    expect(hit?.page).toBe('workout')
+    mocks.S.modules = { effort: false }
+    mount('workout')
+    expect(rowTitled('Target RIR')).toBeTruthy()
+    expect(rowTitled('Effort per set')).toBeUndefined()
+  })
+
   // CodeRabbit on #1129: the subscription row sits on the root now, so its hit says Settings, not Look & Home.
   it('finds Use your subscription on the first screen', () => {
     const hit = searchSettings('subscription', guestWeb, s => s).find(h => h.title === 'Use your subscription')

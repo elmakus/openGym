@@ -824,3 +824,16 @@ describe('defaultTrainingDays (the intake pre-selection, #620)', () => {
     expect(defaultTrainingDays(3)).toEqual([1, 3, 5])
   })
 })
+
+it('keeps the prescribed RIR pair in the Coach plan, hash and unrelated exercise revisions', () => {
+  const S = state(), oldHash = planHash(S)
+  Object.assign(S.routines[0].ex[0], { rirMin: 0, rirMax: 2 })
+  expect(canonicalPlan(S)).toEqual(serverPayload.canonicalPlan(S))
+  expect(planHash(S)).toBe(serverHashPlan(serverPayload.canonicalPlan(S)))
+  expect(planHash(S)).not.toBe(oldHash)
+  expect(serverPayload.cleanPlan(S).routines[0].ex[0]).toMatchObject({ rirMin: 0, rirMax: 2 })
+  const edited = apply(S, proposal([change()]), ['c1'])
+  expect(edited.routines[0].ex[0]).toMatchObject({ sets: 4, rirMin: 0, rirMax: 2 })
+  delete S.routines[0].ex[0].rirMax
+  expect(planHash(S)).toBe(oldHash)
+})

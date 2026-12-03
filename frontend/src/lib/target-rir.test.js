@@ -3,6 +3,9 @@ import { targetRirOf, targetRirLabel } from './target-rir.ts'
 import { plannedOf, planChanged } from './progression.js'
 import { plannedConfigOf, buildSessionEntries } from './session-start.js'
 import { buildCompletedWorkout } from './finish-workout.js'
+import { copyRoutine } from './routines.js'
+import { backupSlotConfig } from './routine-backups.js'
+import { dropBrokenRows } from './backup-sane.js'
 import { buildPlanBundle, parsePlan } from './plan-share.js'
 
 const slot = { id: '0025', sets: 2, reps: 10, weight: 50 }
@@ -56,4 +59,16 @@ describe('target RIR is an optional plan, not actual effort', () => {
     expect(imported).not.toHaveProperty('rirMin')
     expect(imported).not.toHaveProperty('rirMax')
   })
+})
+
+it('preserves a healthy backup and independent copied routine, including backup exercise plans', () => {
+  const st = state([{ ...slot, ...goal, subs: ['0043'], subCfg: { '0043': { sets: 2, reps: 8, rirMin: 1, rirMax: 4 } } }])
+  st.targetRirEnabled = false
+  const restored = dropBrokenRows(JSON.parse(JSON.stringify(st))).state
+  expect(restored.targetRirEnabled).toBe(false)
+  const r = restored.routines[0], copied = copyRoutine(r)
+  expect(copied.ex).toEqual(r.ex)
+  copied.ex[0].rirMax = 4
+  expect(r.ex[0].rirMax).toBe(2)
+  expect(backupSlotConfig(r.ex[0], '0043', restored, r.id)).toMatchObject({ rirMin: 1, rirMax: 4 })
 })

@@ -996,3 +996,20 @@ describe('body measurements across devices (#82)', () => {
     expect(next.measurements[0].t).toBe(1000)
   })
 })
+
+it('syncs the Target RIR preference and the optional pair independently, including clear', () => {
+  const original = base({ routines: [{ id: 'r1', ex: [{ id: '0025', sets: 3, rirMin: 0, rirMax: 2 }] }] })
+  const change = (prev, time, mut) => { const n = clone(prev); mut(n); n._ts = stampChange(prev, n, time); return n }
+  const A = change(original, 1000, s => { s.targetRirEnabled = true })
+  const B = change(original, 2000, s => { s.routines[0].ex[0].rirMax = 4 })
+  const m = mergeStates(A, B)
+  expect(m.targetRirEnabled).toBe(true)
+  expect(m.routines[0].ex[0]).toMatchObject({ rirMin: 0, rirMax: 4 })
+  const clear = change(m, 3000, s => { delete s.routines[0].ex[0].rirMin; delete s.routines[0].ex[0].rirMax })
+  const off = change(m, 4000, s => { s.targetRirEnabled = false })
+  for (const s of [mergeStates(clear, off), mergeStates(off, clear)]) {
+    expect(s.targetRirEnabled).toBe(false)
+    expect(s.routines[0].ex[0]).not.toHaveProperty('rirMin')
+    expect(s.routines[0].ex[0]).not.toHaveProperty('rirMax')
+  }
+})

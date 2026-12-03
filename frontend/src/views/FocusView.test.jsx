@@ -57,6 +57,19 @@ afterEach(() => {
 })
 
 describe('Focus workout view', () => {
+  it('shows prescribed RIR independently of logging and converts to RPE without touching ratings', () => {
+    mount({ id: SQUAT, target: { mode: 'reps', sets: 1, reps: 10, rirMin: 0, rirMax: 2 },
+      planned: { sets: 1, reps: 10, rirMin: 0, rirMax: 2 },
+      sets: [{ w: 50, r: 10, rir: 0, done: false }] }, { targetRirEnabled: true, effort: 'none' })
+    expect(container.querySelector('.focus-prescription').textContent).toContain('Target RIR 0–2')
+    act(() => useStore.setState(s => ({ S: { ...s.S, effort: 'rpe' } })))
+    expect(container.querySelector('.focus-prescription').textContent).toContain('Target RPE 8–10')
+    act(() => useStore.setState(s => ({ S: { ...s.S, targetRirEnabled: false } })))
+    expect(container.querySelector('.focus-prescription').textContent).not.toContain('Target RPE')
+    expect(useStore.getState().S.active.entries[0].sets[0].rir).toBe(0)
+    expect(useStore.getState().S.active.entries[0].planned.rirMax).toBe(2)
+  })
+
   // TestFlight 11-08: the band chips were on the set list only.
   it('picks the bands of the set on screen, as the list does', () => {
     mount({ id: SQUAT, target: { sets: 1, reps: 10 }, sets: [{ w: 0, r: 10, done: false }] }, {

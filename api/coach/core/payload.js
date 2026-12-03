@@ -220,6 +220,12 @@ export function stallCount(sessions) {
 }
 
 /* ---------- plan cleaning (mirrors plan-share.js cleanEx) ---------- */
+function prescribedRir(e, mode) {
+  const { rirMin, rirMax } = e;
+  return mode === 'reps' && Number.isFinite(rirMin) && Number.isFinite(rirMax) &&
+    rirMin >= 0 && rirMax <= 10 && rirMin <= rirMax ? { rirMin, rirMax } : {};
+}
+
 function cleanEx(e, custom) {
   const catalogue = exOf(e.id, custom);
   const o = { id: ident(e.id), name: nameOf(e.id, custom), sets: num(e.sets) };
@@ -231,6 +237,7 @@ function cleanEx(e, custom) {
   else { put('reps', e.reps); if (e.weight) put('weight', e.weight); }
   if (policy(e.prog)) o.prog = e.prog;
   if (e.inc > 0) put('inc', e.inc);
+  Object.assign(o, prescribedRir(e, mode));
   put('repsMin', e.repsMin);
   // repsMax is the ceiling that turns "+1 rep forever" into "add a set and start over"; without
   // it the Coach cannot see, or propose, how a bodyweight exercise is meant to progress.
@@ -343,6 +350,7 @@ export function canonicalPlan(S) {
           speed: mode === 'cardio' ? (e.speed || 0) : 0,
           weight: mode === 'cardio' ? 0 : (e.weight || 0),
           prog: e.prog || '', inc: e.inc || 0, repsMin: e.repsMin || 0, repsMax: e.repsMax || 0,
+          ...prescribedRir(e, mode),
           // Resolved rather than copied: the fingerprint has to change when a plan starts
           // disagreeing with the catalogue, and `bodyweight: undefined` and an exercise the
           // dataset already calls bodyweight are the same plan and must hash the same.
