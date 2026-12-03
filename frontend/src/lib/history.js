@@ -1418,7 +1418,7 @@ export function setSpanAt(rows, i) {
 // above it like any inherited row) and the drop/burst sub-rows, which belong to the set that was
 // actually done, and so does the set's form video (lib/set-videos.js). Weight, reps, time,
 // speed, effort, the warm-up phase, a pyramid's Max and the side layout all come along.
-const NOT_COPIED = ['done', 'at', 'planSec', 'weightOrigin', 'adpAnchor', 'adpWeight', 'type', 'drops', 'clusters', 'media']
+const NOT_COPIED = ['done', 'at', 'planSec', 'weightOrigin', 'adpAnchor', 'type', 'drops', 'clusters', 'media']
 const bare = src => {
   const out = { ...src }
   for (const k of NOT_COPIED) delete out[k]
@@ -1448,6 +1448,27 @@ export function copyRowAt(rows, i) {
   const next = rows.slice()
   next.splice(end + 1, 0, ...rows.slice(start, end + 1).map(copyOfRow))
   return next
+}
+
+/** The reps-mode work row "Add set" appends: the last row's numbers, with its reversible ADP
+ *  baseline kept so undoing the anchor also puts this new row back where the plan had it. */
+export function addedWorkRow(entry) {
+  const l = entry.sets[entry.sets.length - 1]
+  const row = { w: l ? l.w : 0, r: l ? l.r : entry.target.reps, done: false, ...(l && l.max ? { max: true } : {}) }
+  const added = isPerSide({ ...(entry.target || {}), id: entry.id })
+    ? (l && isSideSet(l)
+      ? makeSideSet({ w: l.sides.L.w, r: (l.sides.L.r || 0) * 2 })
+      : makeSideSet(row))
+    : row
+  const inherit = (next, prev) => ({ ...next,
+    ...(prev?.adpWeight ? { w: prev.w, adpWeight: prev.adpWeight } : {}),
+    ...(prev?.adpReps && !prev.adpReps.manual ? { r: prev.r, adpReps: prev.adpReps } : {}),
+  })
+  if (entry.planned?.policy !== 'adp') return added
+  if (isSideSet(added)) return syncSideAggregate({ ...added, sides: {
+    L: inherit(added.sides.L, l?.sides?.L), R: inherit(added.sides.R, l?.sides?.R),
+  } })
+  return inherit(added, l)
 }
 
 /** Undo for a removed set: `row` back at index `i` exactly as it was (tick, values, sub-rows).

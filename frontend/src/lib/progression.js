@@ -347,13 +347,31 @@ function adpOpenReps(row, hint) {
   return out
 }
 
+// Clear only ADP-owned live provenance when an entry leaves the policy.
+function adpLeaveWeight(row) {
+  if (!row) return row
+  if (isSideSet(row)) {
+    const L = adpLeaveWeight(row.sides.L), R = adpLeaveWeight(row.sides.R)
+    if (L === row.sides.L && R === row.sides.R && !row.adpWeight && !row.adpReps && !row.adpAnchor) return row
+    const { adpWeight, adpReps, adpAnchor, ...kept } = row
+    return syncSideAggregate({ ...kept, sides: { L, R } })
+  }
+  if (!row.adpWeight && !row.adpReps && !row.adpAnchor) return row
+  const { adpWeight, adpReps, adpAnchor, ...kept } = adpOpenReps(adpOpenWeight(null, null, row, null), null)
+  return kept
+}
+
 // The store calls this after stamping the anchor. Body-load and failure-only decisions
 // need their frozen logging evidence before they can use this same live path.
 export function applyAdpLiveWeights(S) {
   const active = S.active
   if (!active || active.editingWorkoutId) return
   for (const entry of active.entries || []) {
-    if (entry.planned?.policy !== 'adp') continue
+    if (entry.planned?.policy !== 'adp') {
+      if (entry.sets) entry.sets = entry.sets.map(adpLeaveWeight)
+      if (entry.planned) delete entry.planned.adpGoal
+      continue
+    }
     const anchor = entry.sets?.find(r => r.adpAnchor === true)
     const cfg = { ...entry.target, id: entry.id, reps: entry.planned.reps, repsMin: entry.planned.repsMin }
     const eligible = anchor && Object.hasOwn(entry.planned, 'adpGoal') && !entryExcluded(active, entry)

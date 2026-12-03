@@ -138,7 +138,7 @@ describe('ADP live weight corrections at the store boundary', () => {
     edit(0, { done: true, r: 14 })
     expect(weights()).toEqual([50, 55, 55, 55])
     edit(2, { w: 55, weightOrigin: WEIGHT_ORIGIN_MANUAL })
-    edit(3, { w: 60 })
+    edit(3, { w: 60, weightOrigin: WEIGHT_ORIGIN_MANUAL })
     edit(0, { r: 0 })
     expect(weights()).toEqual([50, 47.5, 55, 60])
     edit(0, { r: 14 })
@@ -146,7 +146,8 @@ describe('ADP live weight corrections at the store boundary', () => {
     const completed = buildCompletedWorkout(active(), { end: 4000 })
     expect(completed.entries[0].sets.every(r => !Object.hasOwn(r, 'adpWeight'))).toBe(true)
     expect(rows()[1].adpWeight).toEqual({ before: 47.5, after: 55 })
-    expect(copyRowAt(rows(), 1)[2]).not.toHaveProperty('adpWeight')
+    // A copy starts on the live load but keeps the baseline its anchor can undo to.
+    expect(copyRowAt(rows(), 1)[2]).toMatchObject({ w: 55, adpWeight: { before: 47.5, after: 55 } })
   })
 
   it.each([{ noProg: true }, { planned: { policy: 'adp', programme: true, reps: 12, repsMin: 8 } },

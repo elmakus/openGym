@@ -1594,10 +1594,10 @@ function rowLike (l) {
   if (!l) return { w: null, r: null, done: false }
   if (l.min != null) return { min: l.min, ...(l.speed != null ? { speed: l.speed } : {}), done: false }
   if (isSideSet(l)) {
-    const side = v => ({ w: v?.w ?? null, r: v?.r ?? null, done: false })
-    return { w: l.w ?? null, r: l.r ?? null, done: false, sides: { L: side(l.sides.L), R: side(l.sides.R) } }
+    const side = v => ({ w: v?.w ?? null, r: v?.r ?? null, done: false, ...(v?.adpWeight ? { adpWeight: v.adpWeight } : {}), ...(v?.adpReps && !v.adpReps.manual ? { adpReps: v.adpReps } : {}) })
+    return { w: l.w ?? null, r: l.r ?? null, done: false, ...(l.adpWeight ? { adpWeight: l.adpWeight } : {}), ...(l.adpReps && !l.adpReps.manual ? { adpReps: l.adpReps } : {}), sides: { L: side(l.sides.L), R: side(l.sides.R) } }
   }
-  return { w: l.w ?? null, r: l.r ?? null, ...(l.sec != null ? { sec: l.sec } : {}), done: false }
+  return { w: l.w ?? null, r: l.r ?? null, ...(l.sec != null ? { sec: l.sec } : {}), ...(l.adpWeight ? { adpWeight: l.adpWeight } : {}), ...(l.adpReps && !l.adpReps.manual ? { adpReps: l.adpReps } : {}), done: false }
 }
 
 /** The row for set `setIdx` of `exId` in saved workout `w`, made with its entry when missing. */
