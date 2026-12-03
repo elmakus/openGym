@@ -11,6 +11,10 @@ import { makeSideSet, setSideField, toggleSide, WEIGHT_ORIGIN_MANUAL } from '../
 import { plannedOf } from '../lib/progression.js'
 import { plannedConfigOf } from '../lib/session-start.js'
 import { addWatchSet } from '../lib/watch-sync.js'
+import { applyAdapt } from '../lib/coach-adapt.js'
+import { buildCompletedWorkout } from '../lib/finish-workout.js'
+import { withSessionTarget } from '../lib/session-targets.js'
+import { modeOf, isPerSide } from '../lib/history.js'
 
 const row = (extra = {}) => ({ w: 50, r: 12, done: false, ...extra })
 const entry = (extra = {}) => ({
@@ -268,5 +272,48 @@ describe('ADP exposure and overrides across a plan rebuild', () => {
     expect(weights()).toEqual([50, 50, 52.5])
     update(s => { delete s.active.entries[0].noProg })
     expect(weights()).toEqual([50, 55, 52.5])
+  })
+})
+
+describe('ADP native explicit workout overrides', () => {
+  const accept = changes => update(s => {
+    const p = { kind: 'adapt', activeId: s.active.id, changes: changes.map((c, i) => ({ ...c, id: String(i), entry: 0, exId: '0025' })) }
+    expect(applyAdapt(s, p, p.changes.map(c => c.id)).applied).toHaveLength(changes.length)
+  })
+
+  it('keeps a Coach change accepted before the first logged set when that anchor recommends something else', () => {
+    start([entry()])
+    accept([{ type: 'weight', pct: -20 }, { type: 'reps', reps: 9 }])
+    expect(weights()).toEqual([40, 40, 40])
+    complete(0, { r: 14, rir: 2 })
+    expect(weights()).toEqual([40, 40, 40])
+    expect(rows().map(r => r.r)).toEqual([14, 9, 9])
+  })
+
+  it('keeps an accepted rep change after the anchor, including across anchor edit and undo', () => {
+    start([entry()])
+    complete(0, { r: 14, rir: 2 })
+    accept([{ type: 'reps', reps: 9 }])
+    expect(rows().map(r => r.r)).toEqual([14, 9, 9])
+    editReps(0, 6)
+    expect(rows().map(r => r.r)).toEqual([6, 9, 9])
+    update(s => { s.active.entries[0].sets[0].done = false })
+    expect(rows().map(r => r.r)).toEqual([6, 9, 9])
+  })
+
+  it('preserves the historical ADP scheduled override without changing native non-ADP snapshots', () => {
+    const cfg = { id: '0025', reps: 12, repsMin: 8, sets: 3, weight: 50 }
+    const routine = { id: 'r', ex: [cfg] }
+    const S = { unit: 'kg', sessionTargets: { scheduled: { rid: 'r', d: '2026-12-03', unit: 'kg', ex: [{ id: cfg.id, rows: [{ w: 60, r: 12 }, { w: 60, r: 12 }] }] } } }
+    const build = policy => withSessionTarget(S, routine, [entry({ rid: 'r', target: cfg, planned: { policy, reps: 12, repsMin: 8, first: true } })], '2026-12-03', { modeOf, isPerSide })
+    start(build('adp'))
+    complete(0, { r: 14, rir: 2 })
+    expect(weights()).toEqual([60, 60])
+    const saved = buildCompletedWorkout(active(), { end: 3000 })
+    expect(saved.entries[0].planned.sessionTarget).toBe(true)
+    expect(saved.entries[0]).not.toHaveProperty('sessionTarget')
+    start(build('double'))
+    complete(0, { r: 14, rir: 2 })
+    expect(buildCompletedWorkout(active(), { end: 3000 }).entries[0].planned).not.toHaveProperty('sessionTarget')
   })
 })
