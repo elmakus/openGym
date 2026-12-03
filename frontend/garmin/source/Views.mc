@@ -22,6 +22,9 @@ module Ed {
     var w = null;
     var r = null;
     var focus = :r;
+    //! The weight on this page was stepped down to zero (ADP's zeroEntered proof); a default or
+    //! a clamped no-op zero is not proof, and a new row or side starts without it.
+    var zeroEntered = false;
 
     //! The set on screen: [pos, si, entry, row, side, fixing], or null (end page). si is null when
     //! the exercise has nothing left to do here (cardio, all done).
@@ -85,6 +88,7 @@ module Ed {
         key = k;
         w = ww;
         r = rr;
+        zeroEntered = false;
         var st = Core.dictOf(G.state["set"]);
         focus = (st != null && Core.same(st["crown"], "weight") && hasWeight(e)) ? :w : :r;
     }
@@ -114,7 +118,10 @@ module Ed {
         }
         var e = c[2];
         if (focus == :w && hasWeight(e)) {
-            w = Core.stepWeight(w, Core.stepOf(G.state, e), steps);
+            var next = Core.stepWeight(w, Core.stepOf(G.state, e), steps);
+            // only a real step from a weight to zero proves it; the page's own default zero does not
+            if (next != w) { zeroEntered = w != null && w > 0 && next != null && next == 0.0; }
+            w = next;
         } else {
             r = Core.stepReps(r, Core.isTimed(e) ? steps * 5 : steps);
         }
@@ -163,7 +170,7 @@ module Ed {
             Actions.holdCount();
             return;
         }
-        Actions.tick(c[0], c[1], c[4], w, r, null, Core.toF(e["restSec"]));
+        Actions.tick(c[0], c[1], c[4], w, r, null, Core.toF(e["restSec"]), zeroEntered && w != null && w == 0.0);
     }
 }
 

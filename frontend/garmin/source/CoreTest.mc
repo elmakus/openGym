@@ -78,6 +78,34 @@ module CoreTest {
         return true;
     }
 
+    //! A zero the lifter stepped to goes out with zeroEntered (ADP); an ordinary tick of a zero
+    //! (the snapshot's default) and a positive weight never carry the proof, and the outbox keeps
+    //! it until the phone has the event.
+    (:test)
+    function zeroEnteredOnlyForASteppedZero(logger as Test.Logger) as Boolean {
+        var s = Core.emptyState();
+        Core.applySnapshot(s, coreSnap());
+        var ev = Core.tickZero(s, 0, 1, null, 0.0, 8.0, null, null);
+        Test.assert(Core.isTrue(ev["zeroEntered"]));
+        Test.assertEqual(ev["w"], 0.0);
+        var packed = Core.pack(ev);
+        Test.assert(Core.isTrue(Core.evField(packed, 19)));
+        Test.assert(Core.isTrue(Core.unpack(packed)["zeroEntered"]));
+
+        var plain = Core.emptyState();
+        Core.applySnapshot(plain, coreSnap());
+        Test.assert(!Core.tick(plain, 0, 1, null, 0.0, 8.0, null, null).hasKey("zeroEntered"));
+
+        var positive = Core.emptyState();
+        Core.applySnapshot(positive, coreSnap());
+        Test.assert(!Core.tickZero(positive, 0, 1, null, 62.5, 8.0, null, null).hasKey("zeroEntered"));
+
+        var blank = Core.emptyState();
+        Core.applySnapshot(blank, coreSnap());
+        Test.assert(!Core.tickZero(blank, 0, 1, null, null, 8.0, null, null).hasKey("zeroEntered"));
+        return true;
+    }
+
     //! A snapshot from before the tick does not undo it; one that shows it done clears it.
     (:test)
     function pendingTickSurvivesAStaleSnapshot(logger as Test.Logger) as Boolean {

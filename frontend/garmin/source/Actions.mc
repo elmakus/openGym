@@ -71,10 +71,11 @@ module Actions {
     //! A set done: logged with its heart rate, a lap in Garmin Connect, a short buzz, then the
     //! rest (the exercise's, else the workout's, else the phone's default) or the next set. After
     //! the last set the Overview comes up by itself (its Finish is next).
-    function tick(pos, si, side, w, r, sec, restSec) {
+    function tick(pos, si, side, w, r, sec, restSec, zeroEntered) {
         var s = G.state;
         var e = Core.entryAt(s, pos);
-        var ev = Core.tick(s, pos, si, side, w, r, sec, Workout.hrForSet());
+        var hr = Workout.hrForSet();
+        var ev = zeroEntered ? Core.tickZero(s, pos, si, side, w, r, sec, hr) : Core.tick(s, pos, si, side, w, r, sec, hr);
         if (ev == null) {
             return;
         }
@@ -302,7 +303,7 @@ module Actions {
         var e = Core.entryAt(s, pos);
         var row = Core.dictOf(Core.arrOf(e["sets"])[si]);
         var w = Core.toF(row["w"]);
-        tick(pos, si, at[2], w != null && w > 0 ? w : null, null, sec.toFloat(), Core.toF(e["restSec"]));
+        tick(pos, si, at[2], w != null && w > 0 ? w : null, null, sec.toFloat(), Core.toF(e["restSec"]), false);
     }
 
     //! Where the set a hold is logged on is, as [pos, si, side], or null.

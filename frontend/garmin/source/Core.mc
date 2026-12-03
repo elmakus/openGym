@@ -218,12 +218,12 @@ module Core {
     // a watch with 92 KB about twice the memory, and a workout logged with the phone away can leave
     // dozens there). hr { avg, max } is kept as [avg, max]. Unpacked again only to be sent.
     // (protocol 2's fields last, so an outbox stored by an older app reads the same)
-    const EV_KEYS = ["id", "type", "at", "wid", "exId", "entryIdx", "setIdx", "w", "r", "sec", "side", "hr", "rir", "rpe", "routineIds", "sid", "restEnd", "endsAt", "off"];
+    const EV_KEYS = ["id", "type", "at", "wid", "exId", "entryIdx", "setIdx", "w", "r", "sec", "side", "hr", "rir", "rpe", "routineIds", "sid", "restEnd", "endsAt", "off", "zeroEntered"];
 
-    //! The first 9 values by their place; from the 10th on (`sec`, `side`, `hr` ... `off`), those an
-    //! event has, each after its place as a negative number (-9 .. -18). A set without most of
-    //! them stays short: 9 places plus its restEnd, not 17 (memory, Forerunner 55). An outbox stored
-    //! by an older app has a value or null at the 10th place, never a negative number: read by place.
+    //! The first 9 values by their place; from the 10th on (`sec`, `side`, `hr` ... `zeroEntered`),
+    //! those an event has, each after its place as a negative number (-9 .. -19). A set without most
+    //! of them stays short: 9 places plus its restEnd, not 18 (memory, Forerunner 55). An outbox
+    //! stored by an older app has a value or null at the 10th place, never a negative number: read by place.
     const PLACES = 9;
 
     //! The watches with 128 KB or less ((:small)) keep every value by its place, as before: their
@@ -840,11 +840,19 @@ module Core {
         return tickAt(s, pos, si, side, w, r, sec, hr, [nowMs(), null]);
     }
 
+    //! A tick of a weight the lifter stepped to zero: the same setDone with `zeroEntered` (ADP's
+    //! proof of a deliberate zero load; tickAt still writes it only for a numeric zero).
+    function tickZero(s, pos, si, side, w, r, sec, hr) {
+        return tickAt(s, pos, si, side, w, r, sec, hr, [nowMs(), null, true]);
+    }
+
     //! tick at a given time, with an effort or none: when = [at, [kind, value] or null], the kind
     //! "rir" or "rpe" (older watches allow 9 arguments at most).
     function tickAt(s, pos, si, side, w, r, sec, hr, when) {
         var at = when[0];
         var eff = when[1];
+        // only a numeric zero the lifter stepped to has the proof (a default or no-op zero has none)
+        var zeroEntered = when.size() > 2 && isTrue(when[2]) && isNum(w) && w == 0.0;
         var wk = dictOf(s["w"]);
         var e = entryAt(s, pos);
         if (wk == null || e == null) { return null; }
@@ -866,7 +874,7 @@ module Core {
             if (sec != null) { row["sec"] = sec; }
             row["at"] = pat;
         }
-        s["p"][pkey(e, pos, si, oneSide)] = [w, r, pat, sec];
+        s["p"][pkey(e, pos, si, oneSide)] = zeroEntered ? [w, r, pat, sec, true] : [w, r, pat, sec];
         var ev = {
             "id" => newId(), "type" => "setDone", "wid" => strOf(wk["id"]), "exId" => strOf(e["id"]),
             "entryIdx" => entryIdx(s, pos), "setIdx" => si, "at" => at
@@ -879,6 +887,7 @@ module Core {
         if (oneSide != null) { ev["side"] = oneSide; }
         if (hr != null) { ev["hr"] = { "avg" => hr[0], "max" => hr[1] }; }
         if (eff != null) { ev[eff[0]] = eff[1]; }
+        if (zeroEntered) { ev["zeroEntered"] = true; }
         return ev;
     }
 
@@ -924,7 +933,7 @@ module Core {
         var k = pkey(e, pos, si, oneSide);
         var had = s["p"][k];
         // a tick the phone has not confirmed yet stays one set; a fix of a confirmed set is none
-        var newTick = had != null && had.size() == 4;
+        var newTick = had != null && had.size() >= 4;
         var ev = tickAt(s, pos, si, oneSide, w, r, sec, null, [at, eff]);
         if (!newTick) { s["p"][k].add(true); }
         return ev;
@@ -1126,7 +1135,8 @@ module Core {
                     var row = dictOf(arrOf(e["sets"])[si]);
                     var ev = { "id" => newId(), "type" => "setDone", "wid" => strOf(w["id"]), "exId" => strOf(e["id"]),
                         "entryIdx" => entryIdx(s, pos), "setIdx" => si, "at" => t[2] + o, "w" => t[0], "r" => t[1], "sec" => t[3], "side" => sides[j],
-                        "sid" => row == null ? null : row["sid"], "off" => o == 0 ? null : o };
+                        "sid" => row == null ? null : row["sid"], "off" => o == 0 ? null : o,
+                        "zeroEntered" => (t.size() > 4 && isTrue(t[4])) ? true : null };
                     ob.add(pack(ev));
                     n += 1;
                 }
@@ -1328,7 +1338,7 @@ module Core {
             var ticks = 0;
             var pv = s["p"].values();
             for (var k = 0; k < pv.size(); k += 1) {
-                if (pv[k].size() == 4) { ticks += 1; }
+                if (pv[k].size() >= 4) { ticks += 1; }
             }
             return [toI(pr[0], 0) + ticks, toI(pr[1], all)];
         }

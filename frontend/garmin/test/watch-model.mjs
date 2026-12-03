@@ -13,7 +13,7 @@
 // a hold (#1403): the set it is for (Core.holdFor / holdAt), its end, and its end when the phone
 // logged that set first (Actions.followTick).
 
-export const EV_KEYS = ['id', 'type', 'at', 'wid', 'exId', 'entryIdx', 'setIdx', 'w', 'r', 'sec', 'side', 'hr', 'rir', 'rpe', 'routineIds', 'sid', 'restEnd', 'endsAt', 'off']
+export const EV_KEYS = ['id', 'type', 'at', 'wid', 'exId', 'entryIdx', 'setIdx', 'w', 'r', 'sec', 'side', 'hr', 'rir', 'rpe', 'routineIds', 'sid', 'restEnd', 'endsAt', 'off', 'zeroEntered']
 export const BATCH = 4            // Link.flush: events per message
 export const MAX = 60             // Link.MAX
 export const HARD = 90            // Link.HARD
@@ -393,7 +393,7 @@ export class GarminWatch {
 
   /** Core.tickAt + Actions.tick: the set done here, its event stored and sent. */
   /** `rest`: the rest it starts in seconds (Actions.tick, Core.tickRest), 0 for none; null for a fix (no restEnd). */
-  tick (pos, si, w, r, { hr = null, at = this.nowMs(), eff = null, rest = null, sec = null } = {}) {
+  tick (pos, si, w, r, { hr = null, at = this.nowMs(), eff = null, rest = null, sec = null, zero = false } = {}) {
     const s = this.s
     const wk = dictOf(s.w)
     const e = this.entryAt(pos)
@@ -407,13 +407,14 @@ export class GarminWatch {
     if (r != null) row.r = r
     if (sec != null) row.sec = sec
     row.at = pat
-    s.p[pkey(e, pos, si)] = [w, r, pat, sec]
+    s.p[pkey(e, pos, si)] = zero === true && w === 0 ? [w, r, pat, sec, true] : [w, r, pat, sec]
     const ev = { id: this.newId(), type: 'setDone', wid: strOf(wk.id), exId: strOf(e.id), entryIdx: this.entryIdx(pos), setIdx: si, at }
     if (typeof row.sid === 'string') ev.sid = row.sid
     if (o !== 0) ev.off = o
     if (w != null) ev.w = w
     if (r != null) ev.r = r
     if (sec != null) ev.sec = sec
+    if (zero === true && w === 0) ev.zeroEntered = true
     if (hr != null) ev.hr = { avg: hr[0], max: hr[1] }
     if (eff != null) ev[eff[0]] = eff[1]
     if (rest != null) {
