@@ -999,6 +999,7 @@ enum WidgetLogger {
 
     /// What the widget shows for the set now.
     struct Shown: Hashable {
+        var identity: String?
         var name = ""
         var line = ""
         var weight: String?
@@ -1043,6 +1044,13 @@ enum WidgetLogger {
         return pos >= 0 && pos < all.count ? all[pos] : nil
     }
 
+    // The same snapshot base and position that the rendered button was drawn for.
+    // Local +/- edits do not change either; Log set advances the position.
+    private static func actionIdentity(_ lg: [String: Any], _ st: [String: Any]) -> String? {
+        guard lg["revision"] is String, current(lg, st) != nil, let base = st["base"] as? String else { return nil }
+        return base + "|" + String(int(st["pos"]) ?? 0)
+    }
+
     static func weightIndex(_ set: [String: Any], _ st: [String: Any]) -> Int? {
         guard let w = set["w"] as? [String: Any], let v = w["v"] as? [Any], !v.isEmpty else { return nil }
         let i = int(st["wi"]) ?? int(w["i"]) ?? 0
@@ -1078,6 +1086,7 @@ enum WidgetLogger {
             out.allDoneText = ((lg["more"] as? Bool) == true ? labels["openApp"] : labels["allDone"]) as? String ?? ""
             return out
         }
+        out.identity = actionIdentity(lg, st)
         out.name = (set["name"] as? String) ?? ""
         out.line = (set["line"] as? String) ?? ""
         // The lines picked for the widget in the app's live widget builder (lib/widget-logger.js info).
@@ -1093,11 +1102,12 @@ enum WidgetLogger {
 
     /// One button ("w-", "w+", "r-", "r+", "s-", "s+", "log"). Returns the queued event for Log set.
     @discardableResult
-    static func press(_ op: String, now: Date = Date()) -> [String: Any]? {
+    static func press(_ op: String, identity: String?, now: Date = Date()) -> [String: Any]? {
         lock.lock(); defer { lock.unlock() }
         guard let lg = logger() else { return nil }
         var st = state(for: lg, stored: storedState())
         guard let set = current(lg, st) else { return nil }
+        guard identity == actionIdentity(lg, st) else { return nil }
         var event: [String: Any]?
         switch op {
         case "w-", "w+":
@@ -1182,12 +1192,13 @@ struct WidgetStepIntent: AppIntent {
     static let isDiscoverable = false
 
     @Parameter(title: "Button") var op: String
+    @Parameter(title: "Row") var identity: String?
 
     init() {}
-    init(op: String) { self.op = op }
+    init(op: String, identity: String?) { self.op = op; self.identity = identity }
 
     func perform() async throws -> some IntentResult {
-        WidgetLogger.press(op)
+        WidgetLogger.press(op, identity: identity)
         // Only the widgets that can show the set, not the streak circle as well.
         WidgetLogger.reloadWidgets()
         return .result()
@@ -1203,11 +1214,13 @@ struct WidgetStepIntent: AppIntent {
 struct WidgetLogSetIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Log set"
     static let isDiscoverable = false
+    @Parameter(title: "Row") var identity: String?
 
     init() {}
+    init(identity: String?) { self.identity = identity }
 
     func perform() async throws -> some IntentResult {
-        if let ev = WidgetLogger.press("log") {
+        if let ev = WidgetLogger.press("log", identity: identity) {
             if let wid = ev["wid"] as? String, let exId = ev["exId"] as? String, let e = ev["entryIdx"] as? Int, let s = ev["setIdx"] as? Int {
                 await LiveActivityTick.tick(wid: wid, exId: exId, entryIdx: e, setIdx: s, sid: ev["sid"] as? String, queue: false)
             }

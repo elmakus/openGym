@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import java.util.UUID;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -19,6 +20,7 @@ import org.json.JSONObject;
 public class WidgetActionReceiver extends BroadcastReceiver {
     static final String ACTION = "ch.duartesantos.opengym.WIDGET_SET";
     static final String EXTRA_OP = "op";
+    static final String EXTRA_IDENTITY = "identity";
     static final String[] OPS = { "w-", "w+", "r-", "r+", "s-", "s+", "log" };
     private static final Object LOCK = new Object();
 
@@ -26,13 +28,13 @@ public class WidgetActionReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         if (intent == null || !ACTION.equals(intent.getAction())) return;
         String op = intent.getStringExtra(EXTRA_OP);
-        boolean queued = press(context, op);
+        boolean queued = press(context, op, intent.getStringExtra(EXTRA_IDENTITY));
         OpenGymWidgetProvider.updateAll(context);
         if (queued) WidgetBridgePlugin.eventQueued();
     }
 
     /** Applies one button to the stored state; true when it queued a set for the app. */
-    static boolean press(Context context, String op) {
+    static boolean press(Context context, String op, String identity) {
         synchronized (LOCK) {
             SharedPreferences p = OpenGymWidgetProvider.prefs(context);
             JSONObject lg = WidgetLogger.loggerOf(OpenGymWidgetProvider.snapshot(context));
@@ -40,7 +42,7 @@ public class WidgetActionReceiver extends BroadcastReceiver {
             JSONObject stored = null;
             try { String s = p.getString(WidgetLogger.STATE, null); stored = s == null ? null : new JSONObject(s); } catch (Exception e) { stored = null; }
             JSONObject[] ev = new JSONObject[1];
-            JSONObject next = WidgetLogger.press(lg, stored, op, UUID.randomUUID().toString(), System.currentTimeMillis(), ev);
+            JSONObject next = WidgetLogger.press(lg, stored, identity, op, UUID.randomUUID().toString(), System.currentTimeMillis(), ev);
             SharedPreferences.Editor e = p.edit().putString(WidgetLogger.STATE, next.toString());
             if (ev[0] != null) e.putString(WidgetLogger.EVENTS, WidgetLogger.append(events(p), ev[0]).toString());
             e.apply();
@@ -60,10 +62,15 @@ public class WidgetActionReceiver extends BroadcastReceiver {
     }
 
     /** A button's broadcast, one per widget and button. */
-    static PendingIntent intent(Context context, int widgetId, String op) {
+    static PendingIntent intent(Context context, int widgetId, String op, String identity) {
         int k = 0;
         for (int i = 0; i < OPS.length; i++) if (OPS[i].equals(op)) k = i;
         Intent i = new Intent(context, WidgetActionReceiver.class).setAction(ACTION).putExtra(EXTRA_OP, op);
+        if (identity != null) {
+            i.putExtra(EXTRA_IDENTITY, identity);
+            // Extras alone do not distinguish PendingIntents. An old token must stay old.
+            i.setData(new Uri.Builder().scheme("opengym-widget-action").authority("row").appendPath(identity).build());
+        }
         return PendingIntent.getBroadcast(context, 100000 + widgetId * 16 + k, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 }

@@ -173,7 +173,7 @@ public class OpenGymWidgetProvider extends AppWidgetProvider {
             v.setTextViewText(R.id.lg_name, m.name);
             String nums = m.time ? m.secText : (m.weight ? m.wText : "") + (m.weight && m.reps ? " \u00d7 " : "") + (m.reps ? m.rText : "");
             v.setTextViewText(R.id.lg_line, row ? m.line + " \u00b7 " + nums : m.line);
-            v.setOnClickPendingIntent(R.id.lg_log, WidgetActionReceiver.intent(context, id, "log"));
+            v.setOnClickPendingIntent(R.id.lg_log, WidgetActionReceiver.intent(context, id, "log", m.identity));
             v.setContentDescription(R.id.lg_log, m.logSet + ": " + m.name + ", " + nums);
         }
         if (row) return v;
@@ -191,8 +191,8 @@ public class OpenGymWidgetProvider extends AppWidgetProvider {
         v.setContentDescription(value, label + ": " + text);
         v.setContentDescription(minus, m.less + " " + label);
         v.setContentDescription(plus, m.more + " " + label);
-        v.setOnClickPendingIntent(minus, WidgetActionReceiver.intent(context, id, f + "-"));
-        v.setOnClickPendingIntent(plus, WidgetActionReceiver.intent(context, id, f + "+"));
+        v.setOnClickPendingIntent(minus, WidgetActionReceiver.intent(context, id, f + "-", m.identity));
+        v.setOnClickPendingIntent(plus, WidgetActionReceiver.intent(context, id, f + "+", m.identity));
     }
 
     private static void fill(Context context, RemoteViews v, WidgetContent c, int accent, boolean row,

@@ -30,6 +30,7 @@ final class WidgetLogger {
     static final class View {
         String name = "", line = "", wText = "", rText = "", secText = "", wLabel = "", rLabel = "", secLabel = "";
         boolean weight, reps, time, allDone;
+        String identity;
         String logSet = "Log set", allDoneText = "", less = "-", more = "+";
     }
 
@@ -76,6 +77,13 @@ final class WidgetLogger {
         return pos >= 0 && pos < s.length() ? s.optJSONObject(pos) : null;
     }
 
+    // The existing snapshot base includes the ADP revision. Position changes only on Log set,
+    // so repeated +/- on the same row work but an old button cannot log the following row.
+    static String actionIdentity(JSONObject lg, JSONObject st) {
+        if (lg == null || !lg.has("revision") || currentSet(lg, st) == null) return null;
+        return st.optString("base") + "|" + st.optInt("pos", 0);
+    }
+
     static int weightIndex(JSONObject set, JSONObject state) {
         JSONObject w = set == null ? null : set.optJSONObject("w");
         if (w == null) return -1;
@@ -115,6 +123,7 @@ final class WidgetLogger {
             if (lg != null && lg.optBoolean("more", false) && labels != null) v.allDoneText = labels.optString("openApp", v.allDoneText);
             return v;
         }
+        v.identity = actionIdentity(lg, state);
         v.name = set.optString("name", "");
         v.line = set.optString("line", "");
         // The lines picked for the widget in the app's live widget builder (lib/widget-logger.js info).
@@ -146,10 +155,10 @@ final class WidgetLogger {
      * One button: "w-", "w+", "r-", "r+", "s-", "s+" change the numbers, "log" queues the set and
      * moves on. Returns the new state; `event` (when given and the button was Log set) gets the event.
      */
-    static JSONObject press(JSONObject lg, JSONObject state, String op, String eventId, long now, JSONObject[] event) {
+    static JSONObject press(JSONObject lg, JSONObject state, String identity, String op, String eventId, long now, JSONObject[] event) {
         JSONObject st = stateFor(lg, state);
         JSONObject set = currentSet(lg, st);
-        if (set == null || op == null) return st;
+        if (set == null || op == null || !java.util.Objects.equals(identity, actionIdentity(lg, st))) return st;
         try {
             switch (op) {
                 case "w-": case "w+": {

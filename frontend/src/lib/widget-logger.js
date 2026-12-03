@@ -138,7 +138,7 @@ export function buildLogger (S) {
     unit: profileUnit(S),
     // Any ADP snapshot whose carried rows or numbers change invalidates a local ladder index.
     ...(sets.some(x => A.entries[x.entryIdx].planned?.policy === 'adp') ? {
-      revision: JSON.stringify(sets.map(x => [x.sid, x.k, x.w?.v, x.w?.i, x.r, x.sec, x.zeroIntent, x.rir, x.rpe, x.effort])),
+      revision: JSON.stringify(sets.map(x => [x.sid, x.k, x.exId, x.mode, x.bw, x.w, x.r, x.sec, x.zeroIntent, x.rir, x.rpe, x.effort])),
     } : {}),
     sets,
     // Sets are left after the ones carried: once those are logged the widget says to open the app.

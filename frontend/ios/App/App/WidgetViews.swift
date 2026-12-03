@@ -309,7 +309,7 @@ struct LoggerStepRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Button(intent: WidgetStepIntent(op: field + "-")) {
+            Button(intent: WidgetStepIntent(op: field + "-", identity: shown.identity)) {
                 Image(systemName: "minus").font(.caption.weight(.bold)).frame(maxWidth: 26, maxHeight: .infinity)
             }
             .buttonStyle(.bordered)
@@ -326,7 +326,7 @@ struct LoggerStepRow: View {
                 .invalidatableContent()
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel(Text("\(label): \(value)"))
-            Button(intent: WidgetStepIntent(op: field + "+")) {
+            Button(intent: WidgetStepIntent(op: field + "+", identity: shown.identity)) {
                 Image(systemName: "plus").font(.caption.weight(.bold)).frame(maxWidth: 26, maxHeight: .infinity)
             }
             .buttonStyle(.bordered)
@@ -362,7 +362,7 @@ struct LoggerView: View {
                 if let sec = shown.seconds {
                     LoggerStepRow(label: shown.secLabel, value: "\(sec) s", field: "s", shown: shown, accent: model.accent)
                 }
-                Button(intent: WidgetLogSetIntent()) {
+                Button(intent: WidgetLogSetIntent(identity: shown.identity)) {
                     Label(shown.logSet, systemImage: "checkmark")
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
