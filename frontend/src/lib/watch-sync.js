@@ -44,7 +44,7 @@ import { loadOf, MUSCLES, MUSCLE_NAME } from './muscles.js'
 import { modeOf, setLabel, effectiveRoutineIds, isBw, isPerSide, EFFORT, effortOf } from './history.js'
 import { isWarmupRow, isSideSet, syncSideAggregate } from './workout-model.js'
 import { bestSetFor } from './exercise-history.js'
-import { weightIncrement, lastEntryForPlan } from './progression.js'
+import { weightIncrement, lastEntryForPlan, stampAdpAnchor } from './progression.js'
 import { sessionHistory } from './backfill.js'
 import { buildCombinedEntries, deriveSessionName } from './session-merge.js'
 import { todayISO, exerciseNameText } from './format.js'
@@ -1547,6 +1547,7 @@ export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid =
   // The same event again (the queue handed it over twice): nothing new, so the saved workout is
   // not stamped as edited now, which would let it win over a later edit made on another device.
   if (JSON.stringify(set) === before) return true
+  stampAdpAnchor(w.entries.find(entry => entry.sets?.includes(set)))
   if (recount) recount(w)
   if (stamp) stamp(w)
   return true

@@ -189,6 +189,43 @@ export function adpFirstSetFacts(row, goal, effortEnabled, perSide = false) {
   return effectiveReps == null ? null : { weight: row.w, effectiveReps }
 }
 
+// Keep the chosen row, not its position or a timestamp that a late watch event can change.
+// An invalid edit of the anchor yields no decision until corrected; only removal/undo
+// (or changing its kind) permits another completed ordinary row to take its place.
+export function stampAdpAnchor(entry) {
+  if (entry?.planned?.policy !== 'adp' || !Object.hasOwn(entry.planned, 'adpGoal')) return
+  const rows = entry.sets || []
+  const ordinary = row => row?.done && !isWarmupRow(row) && setType(row) === 'straight'
+  const first = candidates => {
+    // Missing timestamps cannot establish a different order; use the stored order then.
+    if (!candidates.every(row => Number.isFinite(row.at) && row.at > 0)) return candidates[0]
+    return candidates.reduce((a, b) => !a || b.at < a.at ? b : a, undefined)
+  }
+  const marked = rows.filter(row => row.adpAnchor === true && ordinary(row))
+  const anchor = first(marked) || first(rows.filter(row =>
+    adpFirstSetFacts(row, null, false, isPerSide({ ...entry.target, id: entry.id }))))
+  for (const row of rows) {
+    if (row === anchor) row.adpAnchor = true
+    else if (row.adpAnchor === true) delete row.adpAnchor
+  }
+}
+
+// The mode belongs to the whole workout, even if an ADP exercise is added later.
+// A goal is stored separately from the optional configured pair (null = simplified).
+export function stampAdpExposure(active, previous, targetRirEnabled) {
+  if (!active) return
+  if (!active.editingWorkoutId && active.id && active.id !== previous?.id
+    && !Object.hasOwn(active, 'adpTargetRirEnabled')) active.adpTargetRirEnabled = targetRirEnabled === true
+  for (const entry of active.entries || []) {
+    if (entry.planned?.policy !== 'adp') continue
+    if (!active.editingWorkoutId && !Object.hasOwn(entry.planned, 'adpGoal')) {
+      entry.planned.adpGoal = active.adpTargetRirEnabled === true
+        ? targetRirOf(entry.planned) || { rirMin: 0, rirMax: 2 } : null
+    }
+    stampAdpAnchor(entry)
+  }
+}
+
 // The correction and the next exposure are both based on the actual first load, never
 // on the previous recommendation. A rack supplies exact loads; otherwise use the native step.
 export function adpDecision({ weight, effectiveReps, repsMin, reps, step, owned = null, floor = 0, plateLoads }) {
