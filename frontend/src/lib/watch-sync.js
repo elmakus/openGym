@@ -234,6 +234,8 @@ const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const okBw = v => { const n = num(v); return n != null && n > 0 && n < 700 }
 // One side of a per-side set, from the watch: 'L', 'R', or none (the whole set).
 const sideOf = v => (v === 'L' || v === 'R' ? v : null)
+// A set id when the event names one: absent is the legacy positional event, a malformed one names no row.
+const sidOf = ev => (ev?.sid != null ? { sid: ev.sid } : {})
 // What a tick of a hold (`sec`) or of one side carries besides the numbers; nothing for a plain set.
 const zeroOf = ev => ev.w === 0 && ev.zeroEntered === true ? { zeroEntered: true } : {}
 const extraOf = ev => ({ ...(num(ev.sec) != null ? { sec: num(ev.sec) } : {}), ...(sideOf(ev.side) ? { side: sideOf(ev.side) } : {}), ...effortFrom(ev) })
@@ -581,7 +583,7 @@ function tickFields (ev) {
   if (hr) fields.hr = hr
   return fields
 }
-const whereOf = (ev, wid = ev.wid) => ({ wid, exId: ev.exId, entryIdx: ev.entryIdx, setIdx: ev.setIdx, ...(sideOf(ev.side) ? { side: sideOf(ev.side) } : {}), ...(sidOk(ev.sid) ? { sid: ev.sid } : {}) })
+const whereOf = (ev, wid = ev.wid) => ({ wid, exId: ev.exId, entryIdx: ev.entryIdx, setIdx: ev.setIdx, ...(sideOf(ev.side) ? { side: sideOf(ev.side) } : {}), ...sidOf(ev) })
 
 /** The entry an event means: by position when it still holds that exercise, else by the exercise. */
 function entryIndexOf (A, ev) {
@@ -596,7 +598,7 @@ function entryIndexOf (A, ev) {
  * by position, as watches without ids name it.
  */
 function rowOf (A, ev) {
-  if (sidOk(ev.sid)) return rowBySid(A, ev.sid)
+  if (ev?.sid != null) return sidOk(ev.sid) ? rowBySid(A, ev.sid) : null
   const idx = entryIndexOf(A, ev)
   return idx >= 0 && A.entries[idx].sets?.[ev.setIdx] ? [idx, ev.setIdx] : null
 }
@@ -722,6 +724,8 @@ function applyEach (events, getState, now = Date.now()) {
     if (!raw || typeof raw.id !== 'string') continue
     // Its times on this phone's clock (the watch says how far off its own is).
     const ev = phoneClock(raw)
+    // An id that is there but does not hold up names no row, unlike the legacy event without one.
+    const badSid = ev.sid != null && !sidOk(ev.sid)
     // Applied before and sent again (the watch had not heard yet): named as the newest again, so the
     // next snapshot's `acked` carries it even when many came after it (a Garmin's list is short).
     if (applied.includes(ev.id)) { applied.splice(applied.indexOf(ev.id), 1); applied.push(ev.id); done.push(ev.id); continue }
@@ -762,7 +766,7 @@ function applyEach (events, getState, now = Date.now()) {
         }
         if (wid && (!A || A.id === wid)) noteSeen(seen, wid)
         // A workout already running on the phone is kept; one with the watch's id is this one.
-      } else if (ev.type === 'setDone' && saved) {
+      } else if (ev.type === 'setDone' && saved && !badSid) {
         if (!appHandlers) break
         appHandlers.patchSet(whereOf(ev), tickFields(ev), { ifNewer: num(ev.at) })
       } else if (ev.type === 'setDone' && ours) {
@@ -780,7 +784,7 @@ function applyEach (events, getState, now = Date.now()) {
         // deleted) since the watch last heard. A set done at the wrist is never thrown away: the
         // workout gets the row with the set in it, in one change (ensureWatchSet), as a set for a
         // workout already saved does. Only an exercise this phone does not know is let go of.
-        else if (!A.editingWorkoutId && appHandlers?.ensureSet) {
+        else if (!badSid && !A.editingWorkoutId && appHandlers?.ensureSet) {
           appHandlers.ensureSet(whereOf(ev, A.id), tickFields(ev))
           // The rest the watch started for it is the phone's too, as for a set the screen ticks.
           if (uiRef && (ev.restEnd === 0 || num(ev.restEnd))) {
@@ -832,7 +836,7 @@ function applyEach (events, getState, now = Date.now()) {
         // What the watch says about itself, for Settings → Apple Watch. Never queued behind anything.
         // An older one that arrives late (a transfer overtaken by a message) does not undo a newer one.
         if (!(num(ev.at) && num(readWatchStatus()?.at) > num(ev.at))) writeWatchStatus(ev)
-      } else if (ev.type === 'setHr') {
+      } else if (ev.type === 'setHr' && !badSid) {
         // The rest's heart rate comes once the rest is over, maybe after the workout was saved:
         // a field on that set, wherever the set is now. Nothing for a reading that does not hold up.
         const fields = {}
@@ -841,7 +845,7 @@ function applyEach (events, getState, now = Date.now()) {
         if (restHr) fields.restHr = restHr
         if (Object.keys(fields).length) {
           if (!appHandlers) break
-          appHandlers.patchSet({ wid: ev.wid, exId: ev.exId, entryIdx: ev.entryIdx, setIdx: ev.setIdx, ...(sidOk(ev.sid) ? { sid: ev.sid } : {}) }, fields)
+          appHandlers.patchSet({ wid: ev.wid, exId: ev.exId, entryIdx: ev.entryIdx, setIdx: ev.setIdx, ...sidOf(ev) }, fields)
         }
       } else if (ev.type === 'finish' && ours && staleWatchFinish(A, ev)) {
         // The watch took the workout for forgotten while it was being logged here (#904): it keeps
@@ -1446,6 +1450,10 @@ export function _resetWatchSync () { restClock = null; uiRef = null; extraLinks.
  * fields are ever added; nothing is removed or renamed.
  */
 export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid = null }, fields, stamp, { ifNewer = null, recount = null } = {}) {
+  // An id that is there but does not hold up names no row at all, never a neighbour's; without
+  // one the event is the legacy positional kind still sent by older watches.
+  const explicitSid = sid != null
+  if (explicitSid && !sidOk(sid)) return false
   // One side of a per-side set: that side takes the numbers and the tick, the row's own w/r/done
   // follow from both sides (lib/workout-model.js syncSideAggregate).
   const write = (set, fields, entry) => {
@@ -1494,29 +1502,45 @@ export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid =
   const find = w => {
     if (!w || !Array.isArray(w.entries)) return null
     // By the set's own id when the watch sent one (#1162): that row wherever it is, or none.
-    if (sidOk(sid)) { const hit = rowBySid(w, sid); return hit ? w.entries[hit[0]].sets[hit[1]] : null }
+    if (explicitSid) { const hit = rowBySid(w, sid); return hit ? w.entries[hit[0]].sets[hit[1]] : null }
     const i = w.entries[entryIdx] && w.entries[entryIdx].id === exId ? entryIdx : w.entries.findIndex(e => e && e.id === exId)
     return i >= 0 ? w.entries[i].sets?.[setIdx] || null : null
   }
+  // Two changes of the same set: the later one wins (a tick from the watch older than an edit
+  // made on the phone since keeps the phone's numbers; its heart rate still lands). A completed
+  // limb is the change of that side, not of the whole row.
+  const staleFields = set => {
+    const f = {}
+    if (fields.hr) f.hr = fields.hr
+    if (fields.restHr) f.restHr = fields.restHr
+    // the watch's effort still lands on a set that has none
+    if (!(side && isSideSet(set)) && set.rpe == null && set.rir == null) Object.assign(f, effortFrom(fields))
+    return f
+  }
+  const isStale = set => {
+    if (fields?.done !== true) return false
+    const at = ifNewer != null ? ifNewer : num(fields.at)
+    if (at == null) return false
+    const done = side && isSideSet(set) ? set.sides?.[side]?.done === true : set?.done === true
+    return done && setStamp(set) > at
+  }
   if (s.active && s.active.id === wid) {
     const set = find(s.active)
-    if (set) write(set, fields, s.active.entries.find(e => e?.sets?.includes(set)))
+    if (set) {
+      const f = isStale(set) ? staleFields(set) : fields
+      if (f !== fields && !Object.keys(f).length) return true
+      write(set, f, s.active.entries.find(e => e?.sets?.includes(set)))
+    }
     return !!set
   }
   const w = (s.workouts || []).find(x => x && x.id === wid)
   // A set the watch logged after the phone saved the workout, of an exercise the phone had left
   // without a set done (so not in what it saved), or past its last row: it gets its place there.
-  const set = find(w) || (w && Array.isArray(w.entries) && fields.done && exId != null && Number.isInteger(setIdx) && setIdx >= 0 && setIdx < 100 ? lateRow(w, exId, setIdx, sidOk(sid) ? sid : null) : null)
+  const set = find(w) || (w && Array.isArray(w.entries) && fields.done && exId != null && Number.isInteger(setIdx) && setIdx >= 0 && setIdx < 100 ? lateRow(w, exId, setIdx, explicitSid ? sid : null, sideOf(side)) : null)
   if (!set) return false
-  // Two changes of the same set: the later one wins (a tick from the watch older than an edit
-  // made on the phone since keeps the phone's numbers; its heart rate still lands).
   let f = fields
-  if (ifNewer != null && set.done && setStamp(set) > ifNewer) {
-    f = {}
-    if (fields.hr) f.hr = fields.hr
-    if (fields.restHr) f.restHr = fields.restHr
-    // the watch's effort still lands on a set that has none
-    if (set.rpe == null && set.rir == null) Object.assign(f, effortFrom(fields))
+  if (isStale(set)) {
+    f = staleFields(set)
     if (!Object.keys(f).length) return false
   }
   const before = JSON.stringify(set)
@@ -1540,7 +1564,8 @@ export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid =
 export function ensureWatchSet (s, where, build, fields = null, stamp = null, opts = {}) {
   const { exId, setIdx } = where || {}
   const A = s?.active
-  if (!A || !Array.isArray(A.entries) || A.editingWorkoutId || exId == null || !Number.isInteger(setIdx) || setIdx < 0 || setIdx >= 100) return false
+  if (!A || !Array.isArray(A.entries) || A.editingWorkoutId || exId == null || !Number.isInteger(setIdx) || setIdx < 0 || setIdx >= 100 ||
+    (where?.sid != null && !sidOk(where.sid))) return false
   // The exercise at the event's place when it is that one (the same exercise can be in twice).
   let e = A.entries[where.entryIdx]?.id === exId ? A.entries[where.entryIdx] : A.entries.find(x => x && x.id === exId)
   if (!e) {
@@ -1578,15 +1603,24 @@ function rowLike (l) {
 }
 
 /** The row for set `setIdx` of `exId` in saved workout `w`, made with its entry when missing. */
-function lateRow (w, exId, setIdx, sid = null) {
+function lateRow (w, exId, setIdx, sid = null, side = null) {
   let e = w.entries.find(x => x && x.id === exId)
   if (!e) { e = { id: exId, sets: [], topW: null, target: null }; w.entries.push(e) }
   if (!Array.isArray(e.sets)) e.sets = []
+  // A side tick makes a per-side row, as the running workout's own new rows are shaped: the last
+  // row's plan, never its done mark or evidence. Without a side it stays the plain row it was.
+  const blank = withSid => {
+    const out = { w: null, r: null, done: false, ...(withSid ? { sid: withSid } : {}) }
+    if (!side) return out
+    const seed = e.sets[e.sets.length - 1]
+    if (isSideSet(seed)) return { ...rowLike(seed), ...(withSid ? { sid: withSid } : {}) }
+    return { ...out, sides: { L: { w: null, r: null, done: false }, R: { w: null, r: null, done: false } } }
+  }
   // A set with an id that is not there gets its own place: its position when that is past the last
   // row, else a row at the end, never a place another set holds.
-  if (sid && e.sets.length > setIdx) { e.sets.push({ w: null, r: null, done: false, sid }); return e.sets[e.sets.length - 1] }
-  if (sid) { while (e.sets.length < setIdx) e.sets.push({ w: null, r: null, done: false }); e.sets.push({ w: null, r: null, done: false, sid }); return e.sets[setIdx] }
-  while (e.sets.length <= setIdx) e.sets.push({ w: null, r: null, done: false })
+  if (sid && e.sets.length > setIdx) { e.sets.push(blank(sid)); return e.sets[e.sets.length - 1] }
+  if (sid) { while (e.sets.length < setIdx) e.sets.push(blank(null)); e.sets.push(blank(sid)); return e.sets[setIdx] }
+  while (e.sets.length <= setIdx) e.sets.push(blank(null))
   return e.sets[setIdx]
 }
 

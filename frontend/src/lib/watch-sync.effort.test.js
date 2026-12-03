@@ -2,7 +2,7 @@
 // RPE / RIR from the Apple Watch: the phone says which scale the profile logs, the watch's set
 // page offers it, and the rating rides along on the setDone event into the set.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { applyEvents, bindWatchActions, bindWatchAppActions, effortFrom, patchSetIn, watchExtras, _resetWatchSync } from './watch-sync.js'
+import { applyEvents, bindWatchActions, bindWatchAppActions, effortFrom, ensureWatchSet, patchSetIn, watchExtras, _resetWatchSync } from './watch-sync.js'
 
 beforeEach(() => { localStorage.clear(); _resetWatchSync() })
 afterEach(() => _resetWatchSync())
@@ -202,4 +202,87 @@ it('a late native tick with a removed sid never consumes another row zero intent
   expect(e.sets[1]).toMatchObject({ sid: 'removed', w: null, r: 8, done: true })
   expect(e.sets[1]).not.toHaveProperty('adpZero')
   expect(e.sets[1]).not.toHaveProperty('adpAnchor')
+})
+
+describe('ADP delayed watch replay', () => {
+  const where = { wid: 'w', exId: '0841', entryIdx: 0, setIdx: 0 }
+  const state = sets => ({ workouts: [{ id: 'w', entries: [{ id: '0841', planned: { policy: 'adp', adpGoal: null }, sets }] }] })
+  const row = s => s.workouts[0].entries[0].sets[0]
+
+  it('rejects a malformed explicit sid instead of using its place, while an absent sid stays legacy', () => {
+    const s = state([{ sid: 'keep', w: 20, r: 8, done: true, at: 1000 }])
+    const before = JSON.parse(JSON.stringify(s))
+    expect(patchSetIn(s, { ...where, sid: 'bad sid' }, { done: true, w: 25, r: 6, at: 2000 }, null, { ifNewer: 2000 })).toBe(false)
+    expect(s).toEqual(before)
+    expect(patchSetIn(s, where, { done: true, w: 25, r: 6, at: 2000 }, null, { ifNewer: 2000 })).toBe(true)
+    expect(row(s)).toMatchObject({ sid: 'keep', w: 25, r: 6, done: true })
+  })
+
+  it('keeps a malformed sid from the queue off the mounted row and out of a late append', () => {
+    const S = { active: { id: 'w', entries: [{ id: '0841', planned: { policy: 'adp', adpGoal: null }, sets: [{ sid: 'keep', w: 20, r: 8, done: false }] }] } }
+    const setDone = vi.fn()
+    bindWatchActions({ setDone })
+    applyEvents([{ id: 'bad', type: 'setDone', ...where, sid: 'bad sid', w: 25, r: 6, at: 2000 }], () => ({ S }))
+    expect(setDone).not.toHaveBeenCalled()
+    expect(S.active.entries[0].sets).toHaveLength(1)
+    expect(S.active.entries[0].sets[0]).toMatchObject({ sid: 'keep', w: 20, r: 8, done: false })
+  })
+
+  it('does not make a row for a malformed sid when the running workout has none', () => {
+    const S = { active: { id: 'w', entries: [{ id: '0841', sets: [] }] } }
+    expect(ensureWatchSet(S, { exId: '0841', entryIdx: 0, setIdx: 0, sid: 'bad sid' }, id => ({ id, target: null, sets: [] }), { done: true, w: 20, r: 8, at: 2000 })).toBe(false)
+    expect(S.active.entries[0].sets).toEqual([])
+  })
+
+  it('keeps a malformed sid from the queue out of a saved workout', () => {
+    const s = state([{ sid: 'keep', w: 20, r: 8, done: false }])
+    const patchSet = vi.fn()
+    bindWatchAppActions({ start: vi.fn(), patchSet })
+    expect(applyEvents([{ id: 'bad', type: 'setDone', ...where, sid: 'bad sid', w: 25, r: 6, at: 2000 }], () => ({ S: s }))).toEqual(['bad'])
+    expect(patchSet).not.toHaveBeenCalled()
+    expect(row(s)).toEqual({ sid: 'keep', w: 20, r: 8, done: false })
+  })
+
+  it('does not let a delayed per-side tick reopen a newer completed limb', () => {
+    const target = { w: 20, r: 16, done: false, at: 2000, sid: 'keep', sides: {
+      L: { w: 20, r: 8, done: true, adpZero: true, adpEffort: true },
+      R: { w: 20, r: 8, done: false },
+    } }
+    const s = state([target])
+    const before = JSON.parse(JSON.stringify(target))
+    expect(patchSetIn(s, { ...where, sid: 'keep', side: 'L' }, { done: true, w: 15, r: 6, at: 1000, rir: 1 }, null, { ifNewer: 1000 })).toBe(false)
+    expect(row(s)).toEqual(before)
+  })
+
+  it('applies the same completed-limb guard on the running workout without a save stamp', () => {
+    const target = { w: 20, r: 16, done: false, at: 2000, sid: 'keep', sides: {
+      L: { w: 20, r: 8, done: true },
+      R: { w: 20, r: 8, done: false },
+    } }
+    const s = { active: { id: 'w', entries: [{ id: '0841', planned: { policy: 'adp', adpGoal: null }, sets: [target] }] } }
+    const before = JSON.parse(JSON.stringify(target))
+    patchSetIn(s, { ...where, sid: 'keep', side: 'L' }, { done: true, w: 15, r: 6, at: 1000, rir: 1 }, null)
+    expect(target).toEqual(before)
+  })
+
+  it('appends a late per-side tick as a per-side row, never as a whole scalar tick', () => {
+    const first = { sid: 'keep', w: 20, r: 16, done: true, at: 1000, sides: {
+      L: { w: 20, r: 8, done: true },
+      R: { w: 20, r: 8, done: true },
+    } }
+    const s = state([first])
+    expect(patchSetIn(s, { ...where, setIdx: 1, sid: 'gone', side: 'L' }, { done: true, w: 22, r: 7, at: 2000 }, null, { ifNewer: 2000 })).toBe(true)
+    const appended = s.workouts[0].entries[0].sets[1]
+    expect(appended.sides.L).toMatchObject({ done: true, w: 22, r: 7 })
+    expect(appended.sides.R.done).not.toBe(true)
+    expect(appended.done).toBe(false)
+    expect(appended).not.toHaveProperty('adpZero')
+    expect(appended).not.toHaveProperty('adpAnchor')
+  })
+
+  it('still appends an ordinary legacy tick without a sid by its position', () => {
+    const s = state([{ sid: 'keep', w: 20, r: 8, done: true, at: 1000 }])
+    expect(patchSetIn(s, { ...where, setIdx: 1 }, { done: true, w: 30, r: 6, at: 2000 }, null, { ifNewer: 2000 })).toBe(true)
+    expect(s.workouts[0].entries[0].sets[1]).toMatchObject({ w: 30, r: 6, done: true })
+  })
 })
