@@ -226,3 +226,20 @@ it('does not re-complete a limb already done when the live card was drawn', () =
     expect(calls[0][2].sides).toEqual(['R'])
   } finally { unbind() }
 })
+
+it('retains actual flat-event RPE and rejects explicitly invalid source units', () => {
+  localStorage.clear(); L._resetLiveActivity()
+  const row = set({ sid: 'a', w: 60, rir: 3 })
+  const s = S({ id: 'w', entries: [entry('0017', [row])] })
+  const calls = []
+  const unbind = L.bindLiveActions({ setDone: (...args) => calls.push(args) })
+  try {
+    L.applyLiveEvents([{ id: 'flat', type: 'setDone', wid: 'w', sid: 'a', w: 50, r: 8, rpe: 8, effort: false, unit: 'kg' }], () => ({ S: s }))
+    calls[0][2].beforeTick(s)
+    expect(row).toMatchObject({ w: 50, rpe: 8 })
+    expect(row).not.toHaveProperty('rir')
+    L.applyLiveEvents([{ id: 'invalid-unit', type: 'setDone', wid: 'w', sid: 'a', w: 80, r: 8, unit: 'unknown' }], () => ({ S: s }))
+    calls[1][2].beforeTick(s)
+    expect(s.active.entries[0].sets[0]).toMatchObject({ w: 50, adpUnverified: true })
+  } finally { unbind() }
+})

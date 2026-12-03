@@ -1660,7 +1660,7 @@ function ActiveWorkout() {
     // warm-up edit stays on its own row, and the later rungs keep their ramp loads.
     if (field === 'w') {
       e.sets[i].weightOrigin = WEIGHT_ORIGIN_MANUAL
-      stampAdpZero(e.sets[i], prev, e.planned?.policy === 'adp', meta?.blank === true ? false : meta?.blank === false || (v === 0 && prev > 0) ? true : undefined)
+      stampAdpZero(e.sets[i], prev, e.planned?.policy === 'adp', meta?.blank === true ? false : meta?.blank === false || meta?.zeroEntered === true || (meta?.zeroEntered !== false && v === 0 && prev > 0) ? true : undefined)
       // Only the later sets that still held this set's old weight follow (#1166): a pyramid's
       // or last time's per-set loads stay their own.
       e.sets = cascadeWeight(e.sets, i, v, undefined, e.target?.backoffStep, { prev })
@@ -2629,7 +2629,7 @@ function ActiveWorkout() {
       const e = st.active?.entries?.[idx]
       const row = e?.sets?.[i]
       if (!row || row.done || row.sides) return false
-      if (field === 'w') setField(idx, i, 'w', shownWeight(st, e.id, v), meta?.zeroEntered ? { blank: false } : undefined)
+      if (field === 'w') setField(idx, i, 'w', shownWeight(st, e.id, v), meta)
       else if (field === 'r') setField(idx, i, 'r', Math.max(0, Math.round(v)))
       else if (field === 'e') {
         const sc = EFFORT[effortOf(st)]

@@ -271,3 +271,15 @@ it('does not display invented planned numbers for an ADP widget row missing its 
   const s = S({ id: 'w', entries: [entry('0017', [set({ sid: 'stable', r: undefined })], { planned: { policy: 'adp' } })] })
   expect(W.buildLogger(s)).toMatchObject({ sets: [], more: true })
 })
+
+it('ADP widget revision covers later carried rows and the logging-time Effort flag', () => {
+  const rows = [set({ sid: 'a' }), set({ sid: 'b', w: 40 }), set({ sid: 'c', w: 35 })]
+  const a = { id: 'w', cur: 0, entries: [entry('0017', rows, { planned: { policy: 'adp' } })] }
+  const original = W.buildLogger(S(a, { effort: 'rir' }))
+  expect(original.sets.map(x => x.sid)).toEqual(['a', 'b', 'c'])
+  ;[rows[1], rows[2]] = [rows[2], rows[1]]
+  const moved = W.buildLogger(S(a, { effort: 'rir' }))
+  expect(moved.sets[0]).toEqual(original.sets[0])
+  expect(moved.revision).not.toBe(original.revision)
+  expect(W.buildLogger(S(a, { effort: 'none' })).revision).not.toBe(moved.revision)
+})

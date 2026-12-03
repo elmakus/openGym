@@ -547,7 +547,7 @@ export function applyAdjust (s, idx, setIdx, field, value, ev = {}) {
         changed[field] = x
         if (field === 'w' && adp) {
           if (x !== before.w) changed.weightOrigin = WEIGHT_ORIGIN_MANUAL
-          stampAdpZero(changed, before.w, true, v === 0 && (ev.zeroEntered === true || (ev.unit == null && before.w > 0)) ? true : v < 0 ? false : undefined)
+          stampAdpZero(changed, before.w, true, v === 0 && (ev.zeroEntered === true || (ev.zeroEntered !== false && ev.unit == null && before.w > 0)) ? true : v < 0 ? false : undefined)
         }
       }
       return changed
@@ -597,7 +597,9 @@ function liveSnapshotOf (ev) {
   if (num(ev?.w) != null) out.w = num(ev.w)
   if (num(ev?.r) != null) out.r = num(ev.r)
   if (ev?.zeroEntered === true) out.z = true
-  if (ev?.unit === 'kg' || ev?.unit === 'lb') out.u = ev.unit
+  if (ev?.unit != null) out.u = ev.unit
+  const rating = ratingSnapshot(ev)
+  if (rating.f) Object.assign(out, rating)
   if (typeof ev?.effort === 'boolean') out.e = ev.effort
   return Object.keys(out).length ? out : null
 }
@@ -667,7 +669,7 @@ export function applyLiveEvents (events, getState) {
       const value = adp && ev.field === 'w' ? snapshotWeight(st.S, A.entries[idx].id, num(ev.value), ev.unit) : num(ev.value)
       const safeUnit = !adp || ev.field !== 'w' || ev.unit == null || ['kg', 'lb'].includes(ev.unit)
       const own = at && ev.type === 'adjust' && value != null && safeUnit && !(adp && (ev.field === 'e' || ev.side != null)) &&
-        (adp ? handlers?.adjust?.(idx, i, ev.field, value, { zeroEntered: ev.zeroEntered === true && ev.value === 0 }) : handlers?.adjust?.(idx, i, ev.field, value))
+        (adp ? handlers?.adjust?.(idx, i, ev.field, value, { zeroEntered: ev.zeroEntered === true && ev.value === 0 ? true : ev.unit != null || ev.zeroEntered === false ? false : undefined }) : handlers?.adjust?.(idx, i, ev.field, value))
       if (at && !own && st?.update) st.update(s => { if (ev.type === 'warm') applyWarmToggle(s, idx, i); else applyAdjust(s, idx, i, ev.field, ev.value, ev) })
     } else if (ev.type === 'addSet' && ours) {
       if (!handlers) break

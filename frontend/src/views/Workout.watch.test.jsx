@@ -178,6 +178,19 @@ describe('ADP logging-time effort through the mounted workout', () => {
     expect(row()).toMatchObject({ done: true, adpEffort: true })
   })
 
+  it('does not turn an unproven modern live zero adjustment into explicit evidence', () => {
+    configure()
+    const sid = row().sid
+    expect(row().w).toBeGreaterThan(0)
+    act(() => applyLiveEvents([{ id: 'unknown-zero-adjust', type: 'adjust', wid: 'w-watch', sid,
+      exId: '0025', entryIdx: 0, setIdx: 0, field: 'w', value: 0, unit: 'kg' }], useStore.getState))
+    expect(row().w).toBe(0)
+    expect(row()).not.toHaveProperty('adpZero')
+    act(() => applyLiveEvents([{ id: 'known-zero-adjust', type: 'adjust', wid: 'w-watch', sid,
+      exId: '0025', entryIdx: 0, setIdx: 0, field: 'w', value: 0, unit: 'kg', zeroEntered: true }], useStore.getState))
+    expect(row().adpZero).toBe(true)
+  })
+
   it('does not infer an offline watch setting from the enabled phone setting', () => {
     configure()
     act(() => applyEvents([{ id: 'adp-offline', type: 'setDone', wid: 'w-watch', exId: '0025', entryIdx: 0, setIdx: 0, w: 60, r: 8 }], useStore.getState))
