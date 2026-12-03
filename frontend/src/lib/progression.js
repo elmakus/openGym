@@ -265,7 +265,7 @@ export function adpDecision({ weight, effectiveReps, repsMin, reps, step, owned 
     .filter(w => Number.isFinite(w) && (w > 0 || (bodyLoad && w === 0)) && w >= floor
       && (!assisted || !knownBody || w < bodyweight) && dir * (w - weight) > eps)
     .reduce((best, w) => best == null || Math.abs(w - raw) < Math.abs(best - raw) - eps
-      || (Math.abs(Math.abs(w - raw) - Math.abs(best - raw)) <= eps && (assisted ? w > best : w < best)) ? w : best, null)
+      || (Math.abs(Math.abs(w - raw) - Math.abs(best - raw)) <= eps && Math.abs(w - weight) < Math.abs(best - weight)) ? w : best, null)
   return { remaining: deviation ? corrected ?? weight : weight, next: corrected ?? weight, limited: corrected == null }
 }
 

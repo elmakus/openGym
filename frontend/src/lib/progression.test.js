@@ -1264,7 +1264,28 @@ describe('Autoregulated Double Progression: first working set', () => {
     expect(calc({ w: 25, r: 12, rir: 2 }, { owned: [25, 27.5] }).next).toBe(27.5)
     expect(calc({ w: 25, r: 12, rir: 2 }, { owned: [25, 30] }).next).toBe(30)
   })
-  it('respects coarse racks, limits, lighter ties and the bar floor', () => {
+  it.each([
+    [50, 14.5, 55], [50, 15.125, 55], [50, 15.2, 57.5], [50, 15.05, 55],
+    [50, 5.5, 45], [50, 4.875, 45], [50, 4.8, 42.5], [50, 4.95, 45],
+  ])('T69: %s kg, %s effective reps -> %s kg (nearest, minimum change on tie)', (weight, effectiveReps, expected) => {
+    const opts = { weight, effectiveReps, repsMin: 8, reps: 12, step: 2.5 }
+    for (const grid of [{}, { owned: [42.5, 45, 50, 55, 57.5] }, { plateLoads: () => [57.5, 55, 50, 45, 42.5] }]) {
+      expect(adpDecision({ ...opts, ...grid })).toEqual({ remaining: expected, next: expected, limited: false })
+    }
+  })
+  it.each([
+    [15.125, 25], [15.2, 22.5], [15.05, 25],
+    [4.875, 35], [4.8, 37.5], [4.95, 35],
+  ])('T69: assistance with %s effective reps -> %s kg help', (effectiveReps, expected) => {
+    expect(adpDecision({ weight: 30, effectiveReps, repsMin: 8, reps: 12, step: 2.5, assisted: true, bodyweight: 80 }))
+      .toEqual({ remaining: expected, next: expected, limited: false })
+  })
+  it('T69: weighted full-body ties use the same minimum-change rule', () => {
+    const opts = { weight: 20, bodyweight: 80, weighted: true, repsMin: 8, reps: 12, step: 2.5 }
+    expect(adpDecision({ ...opts, effectiveReps: 13.5625 }).next).toBe(25)
+    expect(adpDecision({ ...opts, effectiveReps: 6.4375 }).next).toBe(15)
+  })
+  it('respects coarse racks, limits, directional ties and the bar floor', () => {
     expect(calc({ w: 50, r: 12, rir: 2 }, { owned: [40, 50, 60] })).toMatchObject({ remaining: 50, next: 60 })
     expect(calc({ w: 50, r: 13, rir: 2 }, { owned: [40, 50, 60] })).toMatchObject({ remaining: 60, next: 60 })
     expect(calc({ w: 50, r: 12, rir: 2 }, { owned: [40, 50] })).toMatchObject({ remaining: 50, next: 50, limited: true })
