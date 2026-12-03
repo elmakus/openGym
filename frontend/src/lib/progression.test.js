@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   readSession, sessionsFor, stallCount, nextPrescription, applyPrescription, plannedOf, planChanged,
   policyFor, defaultIncrement, weightIncrement, epley1RM, deloadTarget1RM,
+  adpEffectiveReps, adpDecision,
   deloadFactorOf, DELOAD_FACTOR, POLICIES_FOR, DELOAD_AFTER, MAX_BW_SETS
 } from './progression.js'
 import { entryExcluded } from './history.js'
@@ -1204,5 +1205,71 @@ describe('a weight off the increment grid keeps its offset when it goes up (issu
   it('still snaps from a weight that sits on the grid', () => {
     const p = nextPrescription(hist(LIFT, [[60, 5, 5, 5]]), { id: LIFT, sets: 3, reps: 5, weight: 60, prog: 'linear', inc: 2.5 })
     expect(p.weight).toBe(62.5)
+  })
+})
+
+
+describe('Autoregulated Double Progression: first working set', () => {
+  const goal = { rirMin: 0, rirMax: 2 }
+  const calc = (row, opts = {}, target = goal, effort = true) => {
+    const effectiveReps = adpEffectiveReps(row, target, effort)
+    return effectiveReps == null ? null : {
+      effectiveReps,
+      ...adpDecision({ weight: row.w, effectiveReps, repsMin: 8, reps: 12, step: 2.5, ...opts })
+    }
+  }
+  // T01–T14: same first load, the upper target RIR is the common comparison point.
+  it.each([
+    [6, 2, 6, 45, 45], [8, 1.5, 7.5, 47.5, 47.5],
+    [8, 2, 8, 50, 50], [10, 2, 10, 50, 50],
+    [12, 0, 10, 50, 50], [12, 1, 11, 50, 50],
+    [12, 2, 12, 50, 52.5], [11, 3, 12, 50, 52.5],
+    [12, 2.5, 12.5, 52.5, 52.5], [14, 2, 14, 55, 55],
+    [14, 0, 12, 50, 52.5], [12, undefined, 12, 50, 52.5]
+  ])('%s reps at RIR %s -> %s effective, %s now / %s next', (r, rir, effectiveReps, remaining, next) => {
+    const row = { w: 50, r, ...(rir == null ? {} : { rir }) }
+    const before = structuredClone(row)
+    expect(calc(row)).toEqual({ effectiveReps, remaining, next, limited: false })
+    expect(row).toEqual(before)
+  })
+  it('normalizes RPE, missing effort, custom goals and zero without writing a rating', () => {
+    expect(calc({ w: 50, r: 12, rpe: 8 }).next).toBe(52.5)
+    expect(calc({ w: 50, r: 12 }, {}, goal, false).next).toBe(52.5)
+    expect(calc({ w: 50, r: 12 }, {}, { rirMin: 1, rirMax: 4 }).next).toBe(52.5)
+    expect(calc({ w: 50, r: 12, rir: 2 }, {}, { rirMin: 1, rirMax: 4 }).next).toBe(50)
+    expect(calc({ w: 50, r: 12, rir: 0 }, {}, goal, false).next).toBe(50)
+    expect(calc({ w: 50, r: 12, failure: true }, {}, goal, true).next).toBe(50)
+    expect(calc({ w: 50, r: 12, failure: true }, {}, goal, false).next).toBe(52.5)
+    expect(calc({ w: 50, r: 12, failure: true, rir: 2 }).next).toBe(52.5)
+  })
+  it('ignores actual effort and failure in the simplified mode', () => {
+    for (const facts of [{ rir: 0 }, { rir: 2 }, {}, { failure: true }]) {
+      expect(calc({ w: 50, r: 12, ...facts }, {}, null)).toEqual({
+        effectiveReps: 12, remaining: 50, next: 52.5, limited: false
+      })
+    }
+  })
+  it('increases by 4 percent at MAX and uses the actual load, not the plan', () => {
+    expect(calc({ w: 100, r: 12, rir: 2 }, { step: 1 }).next).toBe(104)
+    expect(calc({ w: 55, r: 12, rir: 2 })).toMatchObject({ remaining: 55, next: 57.5 })
+    expect(calc({ w: 397, r: 12, rir: 2 }, { step: 10 }).next).toBe(417)
+  })
+  it('respects coarse racks, limits, lighter ties and the bar floor', () => {
+    expect(calc({ w: 50, r: 12, rir: 2 }, { owned: [40, 50, 60] })).toMatchObject({ remaining: 50, next: 60 })
+    expect(calc({ w: 50, r: 13, rir: 2 }, { owned: [40, 50, 60] })).toMatchObject({ remaining: 60, next: 60 })
+    expect(calc({ w: 50, r: 12, rir: 2 }, { owned: [40, 50] })).toMatchObject({ remaining: 50, next: 50, limited: true })
+    expect(calc({ w: 50, r: 6, rir: 2 }, { owned: [50, 60] })).toMatchObject({ remaining: 50, next: 50, limited: true })
+    expect(calc({ w: 100, r: 14, rir: 2 }, { owned: [100, 106, 110] })).toMatchObject({ remaining: 106, next: 106 })
+    expect(calc({ w: 50, r: 14, rir: 2 }, { step: 4 })).toMatchObject({ remaining: 54, next: 54 })
+    expect(calc({ w: 20, r: 6, rir: 2 }, { floor: 20 })).toMatchObject({ remaining: 20, next: 20, limited: true })
+    expect(calc({ w: 22.5, r: 6, rir: 2 }, { floor: 20 })).toMatchObject({ remaining: 20, next: 20 })
+  })
+  it('does not prescribe an invalid load or consume invalid facts', () => {
+    for (const w of [0, -5, NaN, Infinity]) expect(adpDecision({ weight: w, effectiveReps: 12, repsMin: 8, reps: 12, step: 2.5 })).toBeNull()
+    expect(adpEffectiveReps({ r: 0 }, goal, true)).toBeNull()
+    expect(adpEffectiveReps({ r: '12' }, goal, true)).toBeNull()
+    expect(adpEffectiveReps({ r: 12 }, { rirMin: 3, rirMax: 2 }, true)).toBeNull()
+    expect(adpEffectiveReps({ r: 12, rir: NaN }, goal, true)).toBe(12)
+    expect(adpDecision({ weight: 50, effectiveReps: -20, repsMin: 8, reps: 12, step: 2.5 })).toBeNull()
   })
 })

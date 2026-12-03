@@ -18,7 +18,8 @@
 
 import { modeOf, repStep, rerampWarmups, isBw, isPerSide, entryExcluded, entryRoutineId, lastAcrossRoutines, lastEntryFor, restPauseGoal } from './history.js'
 import { EXIDX, isAssisted, isLoadedEq, defaultIncrement } from './exercises.js'
-import { isWarmupRow, isSideSet, syncSideAggregate, makeSideSet, isRestPauseSet } from './workout-model.js'
+import { isWarmupRow, isSideSet, syncSideAggregate, makeSideSet, isRestPauseSet, isFailureSet } from './workout-model.js'
+import { rirOf } from './effort.js'
 import { normalizeRepRange } from './rep-range.js'
 import { targetRirOf } from './target-rir.ts'
 import { nextRung } from './ladders.js'
@@ -155,6 +156,50 @@ export function stepWeight(value, step, direction) {
   const v = Number(value) || 0
   return addStep(v, direction * step, step)
 }
+// ADP reads the first working set's actual effort against the exposure's goal.
+// A null goal is the simplified mode; absent ratings never become logged ratings.
+export function adpEffectiveReps(row, goal, effortEnabled) {
+  if (!Number.isFinite(row?.r) || row.r <= 0) return null
+  if (goal == null) return row.r
+  const target = targetRirOf(goal)
+  if (!target) return null
+  const rating = Number.isFinite(row.rir) || (row.rir == null && Number.isFinite(row.rpe)) ? rirOf(row) : null
+  const rir = Number.isFinite(rating) && rating >= 0 && rating <= 10 ? rating
+    : effortEnabled && isFailureSet(row) ? 0 : target.rirMax
+  return row.r + rir - target.rirMax
+}
+
+// The correction and the next exposure are both based on the actual first load, never
+// on the previous recommendation. A rack supplies exact loads; otherwise use the native step.
+export function adpDecision({ weight, effectiveReps, repsMin, reps, step, owned = null, floor = 0 }) {
+  if (![weight, effectiveReps, repsMin, reps, floor].every(Number.isFinite)
+    || weight <= 0 || repsMin <= 0 || reps < repsMin || floor < 0) return null
+  const eps = 1e-9
+  const deviation = effectiveReps < repsMin - eps ? effectiveReps - repsMin
+    : effectiveReps > reps + eps ? effectiveReps - reps : 0
+  const delta = deviation || (Math.abs(effectiveReps - reps) <= eps ? 1 : 0)
+  if (!delta) return { remaining: weight, next: weight, limited: false }
+  const raw = weight * (1 + 0.04 * delta)
+  if (!Number.isFinite(raw) || raw <= 0) return null
+  const dir = Math.sign(delta)
+  let candidates
+  if (owned) candidates = owned
+  else {
+    if (!Number.isFinite(step) || step <= 0) return null
+    const n = Math.abs(raw - weight) / step
+    const limit = dir < 0
+      ? Math.min(Math.ceil(weight / step) - 1, Math.floor((weight - floor + eps) / step))
+      : Infinity
+    candidates = limit < 1 ? [] : [Math.floor(n), Math.ceil(n)]
+      .map(k => addStep(weight, dir * Math.max(1, Math.min(k, limit)) * step, step))
+  }
+  const corrected = candidates
+    .filter(w => Number.isFinite(w) && w > 0 && w >= floor && dir * (w - weight) > eps)
+    .reduce((best, w) => best == null || Math.abs(w - raw) < Math.abs(best - raw) - eps
+      || (Math.abs(Math.abs(w - raw) - Math.abs(best - raw)) <= eps && w < best) ? w : best, null)
+  return { remaining: deviation ? corrected ?? weight : weight, next: corrected ?? weight, limited: corrected == null }
+}
+
 // Back off by a factor, landing on something you can actually load. This remains the old policy
 // used by Greyskull and timed progression; linear/double loaded reps use the Epley selector below.
 export function deloadTo(cur, step, factor = DELOAD_FACTOR) {
