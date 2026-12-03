@@ -40,7 +40,8 @@ describe('ADP live snapshot', () => {
     })
     const missing = { ...paired, sides: { L: side(), R: { w: 20, done: false } } }
     const B = { ...A, entries: [entry('0190', [missing], { target: { mode: 'reps', side: true } })] }
-    expect(L.buildLiveActivity(S(B)).state.cur.adp).toBeUndefined()
+    expect(L.buildLiveActivity(S(B)).state.cur.adp).toMatchObject({L:{w:20,r:4},R:{w:20}})
+    expect(L.buildLiveActivity(S(B)).state.cur.adp.R).not.toHaveProperty('r')
   })
 
   it('stays inside the 4 KB budget with a full ADP card', () => {
@@ -169,4 +170,44 @@ it('captures deliberate zero prescriptions and excludes incomplete positive lega
   expect(s.active.entries[0].sets[0]).toMatchObject({w: 30, adpUnverified: true})
   L.applyLiveSnapshot(s, 0, 0, {w: 25, r: 8, u: 'kg'})
   expect(s.active.entries[0].sets[0]).not.toHaveProperty('adpUnverified')
+})
+
+describe('delayed ADP adjustments retain the captured meaning', () => {
+  const state = () => S({id:'w', entries:[entry('0017',[set({sid:'a',w:100,r:8})])]}, {unit:'lb',effort:'rir'})
+  beforeEach(() => { localStorage.clear(); L._resetLiveActivity() })
+  it('converts the stored weight from the source unit before applying it', () => {
+    const s = state()
+    const ev = {id:'w',type:'adjust',wid:'w',sid:'a',field:'w',value:50,unit:'kg'}
+    L.applyLiveEvents([ev], () => ({S:s,update:fn=>fn(s)}))
+    expect(s.active.entries[0].sets[0].w).toBe(convertWeight(50,'kg','lb'))
+  })
+  it('does not reinterpret an RPE step as RIR after a setting change', () => {
+    const s = state()
+    L.applyLiveEvents([{id:'e',type:'adjust',wid:'w',sid:'a',field:'e',value:8,scale:'rpe'}], () => ({S:s,update:fn=>fn(s)}))
+    expect(s.active.entries[0].sets[0]).toMatchObject({rpe:8})
+    expect(s.active.entries[0].sets[0]).not.toHaveProperty('rir')
+  })
+  it('does not adjust a different limb when the intended one was completed meanwhile', () => {
+    const s = state()
+    s.active.entries[0].sets[0].sides = {L:{w:100,r:4,done:true},R:{w:80,r:4,done:false}}
+    L.applyLiveEvents([{id:'e',type:'adjust',wid:'w',sid:'a',field:'w',value:50,unit:'kg',side:'L'}], () => ({S:s,update:fn=>fn(s)}))
+    expect(s.active.entries[0].sets[0].sides.R.w).toBe(80)
+  })
+  it('uses the rating captured on the card, including a cleared rating', () => {
+    const s = state()
+    const row = s.active.entries[0].sets[0]
+    row.rir=3
+    L.applyLiveSnapshot(s,0,0,{w:100,r:8,u:'lb',f:'rpe',v:8})
+    expect(row).toMatchObject({rpe:8})
+    expect(row).not.toHaveProperty('rir')
+    L.applyLiveSnapshot(s,0,0,{w:100,r:8,u:'lb',v:-1})
+    expect(s.active.entries[0].sets[0]).not.toHaveProperty('rpe')
+  })
+  it('rejects an explicitly malformed sid rather than silently using the old position', () => {
+    const s = state()
+    const calls = []
+    L.bindLiveActions({setDone:(...args)=>calls.push(args)})
+    L.applyLiveEvents([{id:'bad',type:'setDone',wid:'w',sid:'bad sid',exId:'0017',entryIdx:0,setIdx:0}],()=>({S:s}))
+    expect(calls).toEqual([])
+  })
 })

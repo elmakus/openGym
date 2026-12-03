@@ -165,7 +165,7 @@ function entryIndexOf (A, ev) {
 // The row a widget event means: by its own sid wherever it moved, or else by its old place. A
 // row the sid names that is gone is no other row: a replaced or removed set is left alone.
 function rowOf (A, ev) {
-  if (sidOk(ev?.sid)) return rowBySid(A, ev.sid)
+  if (ev?.sid != null) return sidOk(ev.sid) ? rowBySid(A, ev.sid) : null
   const idx = entryIndexOf(A, ev)
   return idx >= 0 && A.entries[idx].sets?.[ev.setIdx] ? [idx, ev.setIdx] : null
 }

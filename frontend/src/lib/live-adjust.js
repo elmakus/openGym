@@ -78,8 +78,9 @@ export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS) {
       out.r = { v, t: v.map(x => fmtNum(x)), i: v.indexOf(r) }
     }
     if (fields.includes('e')) {
-      const lad = effortLadder(S, s.rir ?? s.rpe ?? null)
-      if (lad) out.e = { v: lad.v, t: lad.t, i: lad.i }
+      const fact = e.planned?.policy === 'adp' ? row : s
+      const lad = effortLadder(S, fact.rir ?? fact.rpe ?? null)
+      if (lad) out.e = { v: lad.v, t: lad.t, i: lad.i, ...(e.planned?.policy === 'adp' ? { f: lad.f } : {}) }
     }
   } catch { /* a list that cannot be worked out is left out: its buttons do not show */ }
   return out

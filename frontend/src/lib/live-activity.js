@@ -52,7 +52,7 @@ import { ACTIONS, REST_ADD_SEC } from './live-layout.js'
 import { setBandsOf, bandText, bandsOf } from './bands.js'
 import { glanceOf, kindOf, plainLift, detailsFor, workButtons, restButtons, sessionDetails, detailRoom, bodyweightOf, KINDS } from './live-glance.js'
 import { setValues, sessionValues, heartSource, clip, effortText } from './live-tiles.js'
-import { adjustFor, stepped, NO_EFFORT, withNumbers } from './live-adjust.js'
+import { adjustFor, stepped, NO_EFFORT } from './live-adjust.js'
 import { isPaused } from './workout-pause.js'
 import { liveHeartRate, onLiveHeartRate } from './phone-workout.js'
 import { makeWarmupAt, makeWorkAt, canBeWarmup, modeOf, EFFORT, effortOf } from './history.js'
@@ -161,6 +161,19 @@ function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs = null, wit
 
 const profileUnitOf = S => (S?.unit === 'lb' ? 'lb' : 'kg')
 const zeroFact = row => row?.w === 0 && row?.adpZero === true
+// The rating's own scale, not the setting the phone will have when the tap arrives.
+const ratingSnapshot = row => {
+  for (const f of ['rir', 'rpe']) {
+    const v = num(row?.[f])
+    if (v != null && v >= (f === 'rir' ? 0 : 1) && v <= 10) return { f, v }
+  }
+  return { v: NO_EFFORT }
+}
+function writeRating(row, f, v) {
+  if (v !== NO_EFFORT && (!['rir', 'rpe'].includes(f) || !Number.isFinite(v) || v < (f === 'rir' ? 0 : 1) || v > 10)) return
+  delete row.rir; delete row.rpe
+  if (v !== NO_EFFORT) row[f] = v
+}
 
 /**
  * The ADP facts the phone's surface can log once the page is asleep: the stored numbers it shows,
@@ -179,18 +192,14 @@ export function adpLiveSnapshot (S, A, entryIdx, setIdx) {
   const base = { u: profileUnitOf(S), e: effortOf(S) !== 'none' }
   const sideOf = row => {
     const w = num(row?.w), r = num(row?.r)
-    if (w == null || r == null) return null
-    return { w, r, ...(zeroFact(row) ? { z: true } : {}) }
+    return { ...(w != null ? { w } : {}), ...(r != null ? { r } : {}), ...ratingSnapshot(row), ...(zeroFact(row) ? { z: true } : {}) }
   }
   if (isSideSet(s)) {
     const L = sideOf(s.sides.L), R = sideOf(s.sides.R)
-    if (!L || !R) return null
     const side = !s.sides.L.done ? 'L' : !s.sides.R.done ? 'R' : null
     return { ...base, L, R, ...(side ? { side } : {}) }
   }
-  const w = num(s.w), r = num(s.r)
-  if (w == null || r == null) return null
-  return { ...base, w, r, ...(zeroFact(s) ? { z: true } : {}) }
+  return { ...base, ...sideOf(s) }
 }
 
 // Captured numbers are stored in the profile unit they were shown in. If the profile switched
@@ -227,6 +236,7 @@ export function applyLiveSnapshot (s, idx, setIdx, snapshot, side = null) {
     // A missing weight is unknown, not the open row's recommended zero.
     stampAdpZero(fact, fact.w, true, false)
   }
+  if (num(snap?.v) != null) writeRating(fact, snap.f, snap.v)
   stampAdpUnverified(fact, w, num(snap?.r))
   if (num(snap?.r) != null) {
     fact.r = Math.max(0, Math.round(snap.r))
@@ -510,36 +520,39 @@ export function prevExerciseTarget (A, fromEntryIdx) {
  * 'w' or 'r' (on a per-side set the side still open), 'e' the effort on the profile's scale (-1
  * clears it). Absolute values, so an event applied twice does no harm. False when nothing changed.
  */
-export function applyAdjust (s, idx, setIdx, field, value) {
+export function applyAdjust (s, idx, setIdx, field, value, ev = {}) {
   const A = s?.active
   const e = A?.entries?.[idx]
   const row = e?.sets?.[setIdx]
   const v = num(value)
   if (!row || row.done || v == null || !['w', 'r', 'e'].includes(field)) return false
+  const adp = e.planned?.policy === 'adp'
+  const perSide = isSideSet(row)
+  const side = perSide ? (adp && ev.side ? ev.side : !row.sides.L.done ? 'L' : 'R') : null
+  if (adp && (ev.side != null && (!perSide || !['L', 'R'].includes(ev.side)) || side && row.sides[side].done)) return false
   let next
-  if (field === 'e') {
+  if (field === 'e' && !adp) {
     const sc = EFFORT[effortOf(s)] || EFFORT.rir
     next = { ...row }
     delete next.rir; delete next.rpe
     if (v !== NO_EFFORT) next[sc.f] = Math.max(sc.min, Math.min(sc.max, v))
   } else {
-    const x = field === 'r' ? Math.max(0, Math.round(v)) : Math.max(0, v)
     const change = before => {
-      const changed = { ...before, [field]: x }
-      if (field === 'w' && e.planned?.policy === 'adp') {
-        if (x !== before.w) changed.weightOrigin = WEIGHT_ORIGIN_MANUAL
-        stampAdpZero(changed, before.w, true, v === 0 && before.w > 0 ? true : v < 0 ? false : undefined)
+      const changed = { ...before }
+      if (field === 'e') writeRating(changed, ev.scale, v)
+      else {
+        const x = field === 'r' ? Math.max(0, Math.round(v)) : Math.max(0, adp ? snapshotWeight(s, e.id, v, ev.unit) : v)
+        changed[field] = x
+        if (field === 'w' && adp) {
+          if (x !== before.w) changed.weightOrigin = WEIGHT_ORIGIN_MANUAL
+          stampAdpZero(changed, before.w, true, v === 0 && (ev.zeroEntered === true || (ev.unit == null && before.w > 0)) ? true : v < 0 ? false : undefined)
+        }
       }
       return changed
     }
-    if (row.sides && row.sides.L && row.sides.R) {
-      const side = !row.sides.L.done ? 'L' : 'R'
-      next = withNumbers({ ...row, sides: { ...row.sides, [side]: change(row.sides[side]) } }, {})
-    } else next = change(row)
+    next = side ? syncSideAggregate({ ...row, sides: { ...row.sides, [side]: change(row.sides[side]) } }) : change(row)
   }
-  if (field === 'r' && e.planned?.policy === 'adp' && !isWarmupRow(row)) {
-    next = markAdpRepEdited(next, row.sides ? (!row.sides.L.done ? 'L' : 'R') : undefined)
-  }
+  if (field === 'r' && adp && !isWarmupRow(row)) next = markAdpRepEdited(next, side || undefined)
   e.sets = e.sets.map((y, i) => (i === setIdx ? next : y))
   return true
 }
@@ -566,7 +579,7 @@ function entryIndexOf (A, ev) {
 // A native set's stable id wins over where it sat when the card was drawn; a legacy event without
 // one keeps the old position. A valid id whose row is gone names no row at all (never a neighbour).
 function liveRow (A, ev) {
-  if (sidOk(ev?.sid)) return rowBySid(A, ev.sid)
+  if (ev?.sid != null) return sidOk(ev.sid) ? rowBySid(A, ev.sid) : null
   const idx = entryIndexOf(A, ev)
   const i = ev?.setIdx == null ? null : Number(ev.setIdx)
   return idx >= 0 && Number.isInteger(i) ? [idx, i] : null
@@ -646,8 +659,11 @@ export function applyLiveEvents (events, getState) {
       const idx = at ? at[0] : -1, i = at ? at[1] : -1
       // − + through the workout screen's own setter when it is there (the cascade to the sets after),
       // else straight into the stored workout, as the Home Screen widget's numbers go.
-      const own = at && ev.type === 'adjust' && num(ev.value) != null && handlers?.adjust?.(idx, i, ev.field, ev.value)
-      if (at && !own && st?.update) st.update(s => { if (ev.type === 'warm') applyWarmToggle(s, idx, i); else applyAdjust(s, idx, i, ev.field, ev.value) })
+      const adp = at && A.entries[idx].planned?.policy === 'adp'
+      // A delayed effort/limb adjustment must not go through a setter using today's scale/side.
+      const value = adp && ev.field === 'w' ? snapshotWeight(st.S, A.entries[idx].id, num(ev.value), ev.unit) : num(ev.value)
+      const own = at && ev.type === 'adjust' && value != null && !(adp && (ev.field === 'e' || ev.side != null)) && handlers?.adjust?.(idx, i, ev.field, value)
+      if (at && !own && st?.update) st.update(s => { if (ev.type === 'warm') applyWarmToggle(s, idx, i); else applyAdjust(s, idx, i, ev.field, ev.value, ev) })
     } else if (ev.type === 'addSet' && ours) {
       if (!handlers) break
       const idx = entryIndexOf(A, ev)
@@ -798,7 +814,9 @@ export function liveActionEvent (k, S, { timer = null, now = Date.now() } = {}) 
       const f = FIELD_OF[k]
       if (!f || !at) return null
       const v = stepped(adjustFor(S, A, cur.entryIdx, cur.setIdx, [f], 1), f, /Down$/.test(k) ? -1 : 1)
-      return v == null ? null : { ...base, type: 'adjust', field: f, value: v, ...at }
+      return v == null ? null : { ...base, type: 'adjust', field: f, value: v, ...at,
+        ...(adpEntry ? { unit: profileUnitOf(S), ...(adp?.side ? { side: adp.side } : {}),
+          ...(f === 'e' ? { scale: effortOf(S) } : {}), ...(f === 'w' && v === 0 ? { zeroEntered: true } : {}) } : {}) }
     }
   }
 }
