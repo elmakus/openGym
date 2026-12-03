@@ -208,7 +208,7 @@ export function plateStack(weight, inv) {
  * using the same native bounded-inventory search as the closest load below.
  * Null means no explicit plate grid; an empty list means no load in that direction.
  */
-export function plateLoadsAround(S, cfg, target, current) {
+export function plateLoadsAround(S, cfg, target, current, allowZero = false) {
   const kind = loadKindFor(S, cfg)
   if (!ownsPlates(S) || (kind !== 'pairs' && kind !== 'single')) return null
   if (!Number.isFinite(target) || !Number.isFinite(current) || target === current) return []
@@ -233,7 +233,7 @@ export function plateLoadsAround(S, cfg, target, current) {
   return [...new Set([low, high])]
     .filter(n => n >= min && n <= max)
     .map(n => base + per * n / Q)
-    .filter(w => w > 0 && (up ? w > current : w < current))
+    .filter(w => (w > 0 || (allowZero && w === 0)) && (up ? w > current : w < current))
 }
 
 /**

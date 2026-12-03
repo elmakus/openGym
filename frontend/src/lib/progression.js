@@ -173,19 +173,22 @@ export function adpEffectiveReps(row, goal, effortEnabled) {
 }
 
 // Read the logged anchor without treating the unilateral row's aggregate as one limb.
-// A shared load recommendation is only meaningful once both sides used the same load.
-export function adpFirstSetFacts(row, goal, effortEnabled, perSide = false) {
+// Equal loads share the weaker-side result; unequal loads keep both factual inputs.
+export function adpFirstSetFacts(row, goal, effortEnabled, perSide = false, allowZero = false) {
   if (!row?.done || isWarmupRow(row) || setType(row) !== 'straight') return null
+  const validLoad = w => Number.isFinite(w) && (w > 0 || (allowZero && w === 0))
   if (isSideSet(row)) {
     const { L, R } = row.sides
     if (!L.done || !R.done || setType(L) !== 'straight' || setType(R) !== 'straight'
-      || !Number.isFinite(L.w) || L.w <= 0 || L.w !== R.w) return null
+      || !validLoad(L.w) || !validLoad(R.w)) return null
     const failure = isFailureSet(row)
     const left = adpEffectiveReps({ ...L, failure }, goal, effortEnabled)
     const right = adpEffectiveReps({ ...R, failure }, goal, effortEnabled)
-    return left == null || right == null ? null : { weight: L.w, effectiveReps: Math.min(left, right) }
+    if (left == null || right == null) return null
+    return L.w === R.w ? { weight: L.w, effectiveReps: Math.min(left, right) }
+      : { sides: { L: { weight: L.w, effectiveReps: left }, R: { weight: R.w, effectiveReps: right } } }
   }
-  if (!Number.isFinite(row.w) || row.w <= 0 || !Number.isFinite(row.r)) return null
+  if (!validLoad(row.w) || !Number.isFinite(row.r)) return null
   const effectiveReps = adpEffectiveReps(perSide ? { ...row, r: row.r / 2 } : row, goal, effortEnabled)
   return effectiveReps == null ? null : { weight: row.w, effectiveReps }
 }
@@ -229,34 +232,38 @@ export function stampAdpExposure(active, previous, targetRirEnabled) {
 
 // The correction and the next exposure are both based on the actual first load, never
 // on the previous recommendation. A rack supplies exact loads; otherwise use the native step.
-export function adpDecision({ weight, effectiveReps, repsMin, reps, step, owned = null, floor = 0, plateLoads, assisted = false, bodyweight = null }) {
+export function adpDecision({ weight, effectiveReps, repsMin, reps, step, owned = null, floor = 0, plateLoads, assisted = false, weighted = false, bodyweight = null }) {
+  const bodyLoad = assisted || weighted
   if (![weight, effectiveReps, repsMin, reps, floor].every(Number.isFinite)
-    || weight <= 0 || repsMin <= 0 || reps < repsMin || floor < 0) return null
-  const knownBody = assisted && Number.isFinite(bodyweight) && bodyweight > 0
-  const load = knownBody ? bodyweight - weight : weight
-  if (load <= 0) return null
+    || weight < 0 || (!bodyLoad && weight === 0) || repsMin <= 0 || reps < repsMin || floor < 0) return null
+  const knownBody = bodyLoad && Number.isFinite(bodyweight) && bodyweight > 0
+  const load = knownBody ? bodyweight + (assisted ? -weight : weight) : weight
+  if ((!bodyLoad || knownBody) && load <= 0) return null
   const eps = 1e-9
   const deviation = effectiveReps < repsMin - eps ? effectiveReps - repsMin
     : effectiveReps > reps + eps ? effectiveReps - reps : 0
   const delta = deviation || (Math.abs(effectiveReps - reps) <= eps ? 1 : 0)
-  if (!delta) return { remaining: weight, next: weight, limited: false }
-  const rawLoad = load * (1 + 0.04 * delta)
+  // At zero assistance, only a miss below MIN can change the load; reps progress separately.
+  if (!delta || (assisted && weight === 0 && deviation >= 0)) return { remaining: weight, next: weight, limited: false }
+  const rawLoad = load * (1 + Math.max(-0.2, Math.min(0.2, 0.04 * delta)))
   const dir = Math.sign(delta) * (assisted ? -1 : 1)
-  // Without a known resistance, assistance follows the native single-step direction.
-  const raw = assisted ? (knownBody ? bodyweight - rawLoad : weight + dir * step) : rawLoad
-  if (!Number.isFinite(raw) || ((!assisted || knownBody) && !(rawLoad > 0))) return null
+  // A missing body weight cannot justify a percentage of assistance or added weight.
+  const raw = bodyLoad ? (knownBody ? (assisted ? bodyweight - rawLoad : rawLoad - bodyweight) : weight + dir * step) : rawLoad
+  if (!Number.isFinite(raw) || ((!bodyLoad || knownBody) && !(rawLoad > 0))) return null
   let candidates = owned ?? plateLoads?.(raw, weight)
   if (candidates == null) {
     if (!Number.isFinite(step) || step <= 0) return null
     const n = Math.abs(raw - weight) / step
     const limit = dir < 0
-      ? Math.min(Math.ceil(weight / step) - 1, Math.floor((weight - floor + eps) / step))
-      : knownBody ? Math.floor((bodyweight - weight - eps) / step) : Infinity
+      ? (bodyLoad && floor === 0 ? Math.ceil(weight / step)
+        : Math.min(Math.ceil(weight / step) - 1, Math.floor((weight - floor + eps) / step)))
+      : assisted && knownBody ? Math.floor((bodyweight - weight - eps) / step) : Infinity
     candidates = limit < 1 ? [] : [Math.floor(n), Math.ceil(n)]
       .map(k => addStep(weight, dir * Math.max(1, Math.min(k, limit)) * step, step))
   }
   const corrected = candidates
-    .filter(w => Number.isFinite(w) && w > 0 && w >= floor && (!knownBody || w < bodyweight) && dir * (w - weight) > eps)
+    .filter(w => Number.isFinite(w) && (w > 0 || (bodyLoad && w === 0)) && w >= floor
+      && (!assisted || !knownBody || w < bodyweight) && dir * (w - weight) > eps)
     .reduce((best, w) => best == null || Math.abs(w - raw) < Math.abs(best - raw) - eps
       || (Math.abs(Math.abs(w - raw) - Math.abs(best - raw)) <= eps && (assisted ? w > best : w < best)) ? w : best, null)
   return { remaining: deviation ? corrected ?? weight : weight, next: corrected ?? weight, limited: corrected == null }
@@ -264,24 +271,30 @@ export function adpDecision({ weight, effectiveReps, repsMin, reps, step, owned 
 
 // Read an ordinary loaded rep set on the exercise's native load grid. The caller
 // supplies the exposure's frozen target and logging-time effort state, not today's settings.
-export function adpForSet(S, cfg, row, goal, effortEnabled, bodyweight = null) {
+export function adpForSet(S, cfg, row, goal, effortEnabled, bodyweight = null, confirmedZero = false) {
   const assisted = isAssisted(cfg)
-  if (modeOf(cfg) !== 'reps' || isBw(cfg) || isBodyweightEq(cfg.id) || !isLoadedEq(cfg.id)
+  const weighted = !assisted && (EXIDX[cfg.id]?.eq === 'weighted' || (isBodyweightEq(cfg.id) && cfg.bodyweight === false))
+  const fullBody = bodyLoadOf(cfg.id)?.share === 1
+  if (modeOf(cfg) !== 'reps' || isBw(cfg) || (weighted ? !fullBody : isBodyweightEq(cfg.id) || !isLoadedEq(cfg.id))
     || isPyramid(cfg) || isBackoff(cfg)
     || ['dropset', 'restpause', 'cluster'].includes(cfg.intensifier?.type)
     || usesBands(S, cfg.id, cfg) || setBandsOf(row).length) return null
-  const facts = adpFirstSetFacts(row, goal, effortEnabled, isPerSide(cfg))
+  const facts = adpFirstSetFacts(row, goal, effortEnabled, isPerSide(cfg), (assisted || weighted) && confirmedZero)
   if (!facts) return null
   const stride = repStep(cfg)
   const range = normalizeRepRange(cfg.reps, cfg.repsMin, stride)
-  return adpDecision({
-    ...facts, repsMin: range.repsMin / stride, reps: range.reps / stride,
-    step: weightIncrement(cfg, S.unit || 'kg'),
-    ...(assisted ? { assisted, bodyweight: bodyLoadOf(cfg.id)?.share === 1 ? bodyweight : null } : {
+  const decide = actual => adpDecision({
+    ...actual, repsMin: range.repsMin / stride, reps: range.reps / stride,
+    step: weightIncrement(cfg, S.unit || 'kg'), assisted, weighted,
+    bodyweight: fullBody ? bodyweight : null,
+    ...(!assisted ? {
       floor: barFloor(S, cfg.id), owned: ownedWeightsFor(S, cfg),
-      plateLoads: (raw, current) => plateLoadsAround(S, cfg, raw, current),
-    }),
+      plateLoads: (raw, current) => plateLoadsAround(S, cfg, raw, current, weighted),
+    } : {}),
   })
+  if (!facts.sides) return decide(facts)
+  const L = decide(facts.sides.L), R = decide(facts.sides.R)
+  return L && R ? { sides: { L, R } } : null
 }
 
 // Back off by a factor, landing on something you can actually load. This remains the old policy

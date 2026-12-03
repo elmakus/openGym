@@ -1255,6 +1255,15 @@ describe('Autoregulated Double Progression: first working set', () => {
     expect(calc({ w: 55, r: 12, rir: 2 })).toMatchObject({ remaining: 55, next: 57.5 })
     expect(calc({ w: 397, r: 12, rir: 2 }, { step: 10 }).next).toBe(417)
   })
+  it('caps the raw correction at twenty percent (T61)', () => {
+    expect(calc({ w: 50, r: 32, rir: 2 })).toMatchObject({ remaining: 60, next: 60 })
+    expect(calc({ w: 50, r: 1, rir: 2 })).toMatchObject({ remaining: 40, next: 40 })
+    expect(calc({ w: 50, r: 32, rir: 2 }, { owned: [50, 65] })).toMatchObject({ next: 65 })
+    expect(adpDecision({ weight: 20, effectiveReps: 16.6875, repsMin: 8, reps: 12, step: 2.5 })).toMatchObject({ next: 22.5 })
+    expect(adpDecision({ weight: 30, effectiveReps: 13.5, repsMin: 8, reps: 12, step: 2.5, assisted: true, bodyweight: 92.5 })).toMatchObject({ next: 27.5 })
+    expect(calc({ w: 25, r: 12, rir: 2 }, { owned: [25, 27.5] }).next).toBe(27.5)
+    expect(calc({ w: 25, r: 12, rir: 2 }, { owned: [25, 30] }).next).toBe(30)
+  })
   it('respects coarse racks, limits, lighter ties and the bar floor', () => {
     expect(calc({ w: 50, r: 12, rir: 2 }, { owned: [40, 50, 60] })).toMatchObject({ remaining: 50, next: 60 })
     expect(calc({ w: 50, r: 13, rir: 2 }, { owned: [40, 50, 60] })).toMatchObject({ remaining: 60, next: 60 })
@@ -1271,7 +1280,7 @@ describe('Autoregulated Double Progression: first working set', () => {
     expect(adpEffectiveReps({ r: '12' }, goal, true)).toBeNull()
     expect(adpEffectiveReps({ r: 12 }, { rirMin: 3, rirMax: 2 }, true)).toBeNull()
     expect(adpEffectiveReps({ r: 12, rir: NaN }, goal, true)).toBe(12)
-    expect(adpDecision({ weight: 50, effectiveReps: -20, repsMin: 8, reps: 12, step: 2.5 })).toBeNull()
+    expect(adpDecision({ weight: 50, effectiveReps: -20, repsMin: 8, reps: 12, step: 2.5 })).toMatchObject({ remaining: 40, next: 40 })
   })
 })
 
@@ -1292,9 +1301,11 @@ describe('ADP first-set facts', () => {
     expect(uneven.sides.R.r).toBe(10)
   })
 
-  it('waits for both sides and refuses to invent a common load', () => {
+  it('waits for both sides and reads unequal loads independently', () => {
     expect(adpFirstSetFacts(row(side(12), side(12, { done: false })), goal, true)).toBeNull()
-    expect(adpFirstSetFacts(row(side(12), side(12, { w: 22.5 })), goal, true)).toBeNull()
+    expect(adpFirstSetFacts(row(side(12), side(12, { w: 22.5 })), goal, true)).toEqual({
+      sides: { L: { weight: 20, effectiveReps: 12 }, R: { weight: 22.5, effectiveReps: 12 } }
+    })
   })
 
   it('reads combined unilateral reps in native per-side units, never as one limb', () => {
@@ -1382,16 +1393,54 @@ describe('ADP with native exercise equipment', () => {
       .toEqual({ remaining: 50, next: 50, limited: false })
   })
 
-  it('keeps assistance positive and below known body weight; falls back to one step without a known weight', () => {
+  it('allows legal zero assistance, refuses ambiguous zero, and stays below known body weight', () => {
     const c = { id: '0017', reps: 12, repsMin: 8, inc: 2.5 }
-    const calc = (w, r, bw) => adpForSet({ unit: 'kg' }, c, { done: true, w, r }, null, false, bw)
-    expect(calc(2.5, 12, 80)).toEqual({ remaining: 2.5, next: 2.5, limited: true })
+    const calc = (w, r, bw, confirmed = false) => adpForSet({ unit: 'kg' }, c, { done: true, w, r }, null, false, bw, confirmed)
+    expect(calc(2.5, 12, 80)).toEqual({ remaining: 2.5, next: 0, limited: false })
     expect(calc(77.5, 6, 80)).toEqual({ remaining: 77.5, next: 77.5, limited: true })
     expect(calc(0, 12, 80)).toBeNull()
+    expect(calc(0, 12, 80, true)).toEqual({ remaining: 0, next: 0, limited: false })
+    expect(calc(0, 6, 80, true)).toEqual({ remaining: 7.5, next: 7.5, limited: false })
+    expect(calc(0, 6, null, true)).toEqual({ remaining: 2.5, next: 2.5, limited: false })
+    expect(calc(undefined, 12, 80, true)).toBeNull()
     expect(calc(80, 12, 80)).toBeNull()
     expect(calc(30, 15, null)).toEqual({ remaining: 27.5, next: 27.5, limited: false })
     expect(calc(30, 6, null)).toEqual({ remaining: 32.5, next: 32.5, limited: false })
     expect(calc(30, 12, null)).toEqual({ remaining: 30, next: 27.5, limited: false })
+  })
+
+  it('uses full body plus added weight, including confirmed zero (T62/T68)', () => {
+    const c = { id: '0841', reps: 12, repsMin: 8, inc: 2.5 }
+    const calc = (w, r, bw = 80, confirmed = false, S = { unit: 'kg' }) =>
+      adpForSet(S, c, { done: true, w, r }, null, false, bw, confirmed)
+    expect(calc(20, 12)).toEqual({ remaining: 20, next: 25, limited: false })
+    expect(calc(20, 12, null)).toEqual({ remaining: 20, next: 22.5, limited: false })
+    expect(calc(5, 6)).toEqual({ remaining: 0, next: 0, limited: false })
+    expect(calc(0, 6, 80, true)).toEqual({ remaining: 0, next: 0, limited: true })
+    expect(calc(0, 8, 80, true)).toEqual({ remaining: 0, next: 0, limited: false })
+    expect(calc(0, 10, 80, true)).toEqual({ remaining: 0, next: 0, limited: false })
+    expect(calc(0, 12, 80, true)).toEqual({ remaining: 0, next: 2.5, limited: false })
+    expect(calc(0, 14, 80, true)).toEqual({ remaining: 7.5, next: 7.5, limited: false })
+    expect(calc(0, 12, null, true)).toEqual({ remaining: 0, next: 2.5, limited: false })
+    expect(calc(0, 12)).toBeNull()
+    expect(calc(undefined, 12, 80, true)).toBeNull()
+    expect(calc(5, 6, 80, false, { unit: 'kg', plates: { kg: { 2.5: 1 } } }))
+      .toEqual({ remaining: 0, next: 0, limited: false })
+    expect(adpForSet({ unit: 'kg' }, { ...c, bodyweight: true }, { done: true, w: 5, r: 12 }, null, false, 80)).toBeNull()
+    const partial = EXDB.find(e => e.eq === 'weighted' && /push.up/i.test(e.n))
+    expect(adpForSet({ unit: 'kg' }, { ...c, id: partial.id }, { done: true, w: 5, r: 12 }, null, false, 80)).toBeNull()
+  })
+
+  it('decides separately for unequal completed side loads (T57)', () => {
+    const c = { ...cfg, side: true, repsMin: 16, reps: 24 }
+    const row = { done: true, w: 25, r: 22, sides: {
+      L: { done: true, w: 20, r: 10, rir: 2 }, R: { done: true, w: 25, r: 12, rir: 2 }
+    } }
+    expect(decide({ unit: 'kg' }, c, row)).toEqual({ sides: {
+      L: { remaining: 20, next: 20, limited: false },
+      R: { remaining: 25, next: 27.5, limited: false }
+    } })
+    expect(decide({ unit: 'kg' }, c, { ...row, sides: { ...row.sides, R: { ...row.sides.R, done: false } } })).toBeNull()
   })
 
   it('uses native assistance identity without assuming every assisted lift moves the whole body', () => {
