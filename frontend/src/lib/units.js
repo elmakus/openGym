@@ -47,6 +47,13 @@ export function exUnitPin(S, exId) {
   return u === 'kg' || u === 'lb' ? u : null
 }
 
+// Convert a stored exercise load exactly as a profile-unit switch does, including pins.
+export function convertStoredLoad(S, id, value, from, to = S.unit || 'kg') {
+  const pin = exUnitPin(S, id)
+  return pin ? convertExact(value, from, to, pin === to ? EXACT_VIEW : EXACT_STORE)
+    : convertWeight(value, from, to)
+}
+
 // Body weight is not loaded on a bar: the weigh-in sheet steps and stores it at 0.1, so plate
 // rounding would move most weigh-ins on a kg → lb → kg round trip (78.6 → 173.5 → 78.75; QA C15).
 // A tenth in either unit is fine enough that kg → lb → kg comes home for every 0.1-kg value.
@@ -128,14 +135,10 @@ const convBarWeights = (bw, from, to, own, convOf = () => v => convertWeight(v, 
 export function convertStateUnit(S, to) {
   const from = S.unit || 'kg'
   if (from === to) return S
-  const grid = v => convertWeight(v, from, to)
   // A pinned exercise (#657) converts exactly, so its own unit still reads the numbers it showed:
   // a 35 kg dumbbell on a profile switched to lb is 77.1618, not 77 (which reads 34.9 kg). One
   // pinned to the unit the profile is switching to lands back on that unit's own numbers.
-  const convOf = id => {
-    const pin = exUnitPin(S, id)
-    return pin ? v => convertExact(v, from, to, pin === to ? EXACT_VIEW : EXACT_STORE) : grid
-  }
+  const convOf = id => v => convertStoredLoad(S, id, v, from, to)
   // A step is not a load on the bar: its usual counterpart, else exact to the hundredth. The plate
   // grid made a 0.1 kg step 0 lb (and so the default again) and a 2.5 kg one 5.5 lb.
   const incOf = id => (exUnitPin(S, id) ? v => convertStep(v, from, to) : v => convertStep(v, from, to, 2))
