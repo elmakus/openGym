@@ -837,6 +837,49 @@ export function densityRestOf(S, cfg) {
   return { start, floor }
 }
 
+function bodyweightPrescription(cfg, last, policy) {
+  const goal = last.goal || cfg.reps || 0
+  // The set count this has reached: the plan's, or more once the ceiling below added sets.
+  // Read off the last session's target, or the added set lasted one session and the next
+  // clean one dropped back to the plan's count (issue #33 means it to stay). Only a session
+  // that stamped its plan can say so — this plan, or it would have restarted above. An older
+  // one's target may hold a set count from a plan cut since, and it would be kept for good.
+  const planSets = Math.max(1, cfg.sets || 1)
+  const reached = last.planned ? Math.max(planSets, (last.target && last.target.sets) || 0) : planSets
+  const keep = reached > planSets ? { sets: reached } : {}
+  if (!last.ok || goal <= 0) return { policy, kind: 'hold', weight: 0, reps: goal || undefined, ...keep, why: ['Bodyweight: same target again until every set is clean.'] }
+  // A ceiling turns "+1 rep forever" into a plan (issue #33). Past the top of the range the
+  // reps go back to the bottom and a set is added instead, which is how bodyweight work
+  // actually progresses once a set of 30 push-ups stops being a strength stimulus.
+  const top = cfg.repsMax > 0 ? cfg.repsMax : 0
+  if (top > 0 && goal >= top) {
+    const sets = reached + 1
+    const bottom = Math.max(1, Math.min(cfg.reps || top, top))
+    if (sets <= MAX_BW_SETS) return { policy, kind: 'up', weight: 0, reps: bottom, sets, why: ['{0} reps in every set! Add a set and go back to {1}.', goal, bottom] }
+    // Out of sets worth adding: more volume is no longer the answer, load or a harder
+    // variation is — and that is a decision for a person, not a policy.
+    return { policy, kind: 'hold', weight: 0, reps: goal, ...keep, why: ['{0} sets of {1}. Time to add weight or try a harder variation.', sets - 1, goal] }
+  }
+  // Unilateral work steps by two, so the total stays even and both sides get the rep.
+  const next = goal + repStep(cfg)
+  return { policy, kind: 'up', weight: 0, reps: next, ...keep, why: ['Bodyweight: every rep last time, so go for {0} this time.', next] }
+}
+
+// The caller has a valid assisted anchor and a legal zero-help next load. Only
+// the prescribed zero-help rows may earn a rep/sets increase, using the same
+// native bodyweight ceiling. The effective anchor is an additional gate.
+export function adpZeroClimb(cfg, last, firstEffectiveReps, allAtZero) {
+  const stride = repStep(cfg)
+  const { repsMin, reps } = normalizeRepRange(cfg.reps, cfg.repsMin, stride)
+  if (!isAssisted(cfg) || !Number.isFinite(firstEffectiveReps) || firstEffectiveReps < repsMin / stride) return null
+  if (last.target?.weight !== 0 || !last.planned || !(last.goal >= repsMin && last.goal <= reps) || last.goal % stride !== 0) {
+    return { policy: 'adp', kind: 'hold', weight: 0, reps: repsMin, sets: Math.max(1, cfg.sets || 1) }
+  }
+  return bodyweightPrescription({ ...cfg, reps: repsMin, repsMax: reps }, {
+    ...last, ok: last.ok && allAtZero === true && firstEffectiveReps >= last.goal / stride,
+  }, 'adp')
+}
+
 /**
  * The next prescription for one exercise.
  *
@@ -973,33 +1016,7 @@ export function nextPrescription(S, cfg, routine, { compareBorrowedPlan = false 
   // of the individual policies because it is true for all of them. The trigger is work with no
   // load to enter logged without one (climbsReps): a dip done with a belt has a load to progress
   // and belongs on the normal policies.
-  if (w <= 0 && climbsReps(cfg)) {
-    const goal = last.goal || cfg.reps || 0
-    // The set count this has reached: the plan's, or more once the ceiling below added sets.
-    // Read off the last session's target, or the added set lasted one session and the next
-    // clean one dropped back to the plan's count (issue #33 means it to stay). Only a session
-    // that stamped its plan can say so — this plan, or it would have restarted above. An older
-    // one's target may hold a set count from a plan cut since, and it would be kept for good.
-    const planSets = Math.max(1, cfg.sets || 1)
-    const reached = last.planned ? Math.max(planSets, (last.target && last.target.sets) || 0) : planSets
-    const keep = reached > planSets ? { sets: reached } : {}
-    if (!last.ok || goal <= 0) return { policy, kind: 'hold', weight: 0, reps: goal || undefined, ...keep, why: ['Bodyweight: same target again until every set is clean.'] }
-    // A ceiling turns "+1 rep forever" into a plan (issue #33). Past the top of the range the
-    // reps go back to the bottom and a set is added instead, which is how bodyweight work
-    // actually progresses once a set of 30 push-ups stops being a strength stimulus.
-    const top = cfg.repsMax > 0 ? cfg.repsMax : 0
-    if (top > 0 && goal >= top) {
-      const sets = reached + 1
-      const bottom = Math.max(1, Math.min(cfg.reps || top, top))
-      if (sets <= MAX_BW_SETS) return { policy, kind: 'up', weight: 0, reps: bottom, sets, why: ['{0} reps in every set! Add a set and go back to {1}.', goal, bottom] }
-      // Out of sets worth adding: more volume is no longer the answer, load or a harder
-      // variation is — and that is a decision for a person, not a policy.
-      return { policy, kind: 'hold', weight: 0, reps: goal, ...keep, why: ['{0} sets of {1}. Time to add weight or try a harder variation.', sets - 1, goal] }
-    }
-    // Unilateral work steps by two, so the total stays even and both sides get the rep.
-    const next = goal + repStep(cfg)
-    return { policy, kind: 'up', weight: 0, reps: next, ...keep, why: ['Bodyweight: every rep last time, so go for {0} this time.', next] }
-  }
+  if (w <= 0 && climbsReps(cfg)) return bodyweightPrescription(cfg, last, policy)
   // A loaded lift logged at 0 had its weight never typed in — a quick-added exercise starts at
   // 0 kg. Climbing its reps as though it were a push-up turned a 2 × 10 bench into 2 × 11, 12…
   // There is nothing to progress from, so it asks for the weight: the plan's, when it has one.

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   readSession, sessionsFor, stallCount, nextPrescription, applyPrescription, plannedOf, planChanged,
   policyFor, defaultIncrement, weightIncrement, epley1RM, deloadTarget1RM,
-  adpEffectiveReps, adpDecision, adpFirstSetFacts, adpForSet,
+  adpEffectiveReps, adpDecision, adpFirstSetFacts, adpForSet, adpZeroClimb,
   deloadFactorOf, DELOAD_FACTOR, POLICIES_FOR, DELOAD_AFTER, MAX_BW_SETS
 } from './progression.js'
 import { entryExcluded } from './history.js'
@@ -1480,5 +1480,36 @@ describe('ADP with native exercise equipment', () => {
     }
     expect(decide({ unit: 'kg', bandEx: { [id]: true } })).toBeNull()
     expect(decide({ unit: 'kg' }, cfg, { ...set, bands: ['red'] })).toBeNull()
+  })
+})
+
+describe('ADP zero-assistance climb (T58–T60)', () => {
+  const cfg = { id: '0017', sets: 3, reps: 12, repsMin: 8 }
+  const history = (goal, sets = 3, weight = 0, ok = true) => ({
+    target: { weight, reps: goal, sets }, planned: { reps: 12, repsMin: 8, sets: 3 },
+    goal, ok,
+  })
+  it('opens at the original minimum when a positive-assistance exposure reaches zero', () => {
+    expect(adpZeroClimb(cfg, history(12, 4, 2.5), 12, true)).toMatchObject({ weight: 0, reps: 8, sets: 3 })
+  })
+  it('uses the native rep step, then the native set ceiling', () => {
+    expect(adpZeroClimb(cfg, history(8), 8, true)).toMatchObject({ weight: 0, reps: 9, kind: 'up' })
+    expect(adpZeroClimb(cfg, history(12), 12, true)).toMatchObject({ weight: 0, reps: 8, sets: 4 })
+    expect(adpZeroClimb(cfg, history(12, 6), 12, true)).toMatchObject({ weight: 0, reps: 12, sets: 6, kind: 'hold' })
+    expect(adpZeroClimb({ ...cfg, sets: 7 }, history(12, 7), 12, true)).toMatchObject({ weight: 0, reps: 12, kind: 'hold' })
+  })
+  it('holds the higher goal when the anchor misses that goal, a later row misses, or a row still uses help', () => {
+    expect(adpZeroClimb(cfg, history(12), 10, true)).toMatchObject({ weight: 0, reps: 12, kind: 'hold' })
+    expect(adpZeroClimb(cfg, history(10), 10, false)).toMatchObject({ weight: 0, reps: 10, kind: 'hold' })
+    expect(adpZeroClimb(cfg, history(10, 3, 0, false), 10, true)).toMatchObject({ weight: 0, reps: 10, kind: 'hold' })
+  })
+  it('does not advance below the original minimum, or on an ordinary weighted exercise', () => {
+    expect(adpZeroClimb(cfg, history(10), 6, true)).toBeNull()
+    expect(adpZeroClimb({ ...cfg, id: '0841' }, history(10), 10, true)).toBeNull()
+  })
+  it('uses one additional rep per limb and keeps an already added set', () => {
+    const side = { ...cfg, side: true, reps: 24, repsMin: 16 }
+    expect(adpZeroClimb(side, history(16, 4), 8, true)).toMatchObject({ weight: 0, reps: 18, sets: 4 })
+    expect(adpZeroClimb(side, history(24, 4), 12, true)).toMatchObject({ weight: 0, reps: 16, sets: 5 })
   })
 })
