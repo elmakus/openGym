@@ -122,7 +122,9 @@ export function policyFor(cfg, routine, mode, fallback = 'linear') {
   const m = mode || modeOf(cfg || {})
   const allowed = POLICIES_FOR[m] || ['off']
   const pick = (cfg && cfg.prog) || (routine && routine.prog) || (m === 'reps' ? fallback || 'linear' : 'off')
-  return allowed.includes(pick) ? pick : 'off'
+  // ADP is resolved for internal integration tests and explicit configs only;
+  // it is not yet in the selectable policies.
+  return allowed.includes(pick) || (m === 'reps' && pick === 'adp') ? pick : 'off'
 }
 
 const round1 = v => Math.round(v * 10) / 10
@@ -327,8 +329,10 @@ const sameAdpGoal = (a, b) => (a == null || b == null
 
 // Full mode starts at the implicit 0–2 when the slot has no explicit pair. Simplified mode
 // is null. A recorded pair is authoritative even when today's Effort setting differs.
-function adpGoalNow(S, cfg) {
-  return S?.targetRirEnabled === true ? targetRirOf(cfg) || ADP_DEFAULT_GOAL : null
+export function adpGoalNow(S, cfg) {
+  const enabled = S?.active?.id && !S.active.editingWorkoutId
+    ? S.active.adpTargetRirEnabled : S?.targetRirEnabled
+  return enabled === true ? targetRirOf(cfg) || ADP_DEFAULT_GOAL : null
 }
 function adpGoalThen(planned) {
   if (!planned || !Object.hasOwn(planned, 'adpGoal')) return { known: false }
@@ -1088,12 +1092,16 @@ export function adpZeroClimb(cfg, last, firstEffectiveReps, allAtZero) {
  * planned sessions from the last session, in which case the rows keep last time's (see
  * startsFromLast in session-start.js).
  */
-export function nextPrescription(S, cfg, routine, { compareBorrowedPlan = false } = {}) {
+export function nextPrescription(S, cfg, routine, { compareBorrowedPlan = false, planned = null } = {}) {
   // An exercise kept per gym (#988, lib/gym-split.js) progresses from this gym's (or brand's)
   // sessions only: 15 kg on one cable stack says nothing about the next weight on another.
   S = gymSplitView(S, cfg?.id)
   const mode = modeOf(cfg)
   const policy = policyFor(cfg, routine, mode, profileRule(S))
+  if (policy === 'adp') {
+    if (!adpSupported(S, cfg)) return { policy: 'off', kind: 'off' }
+    return nextAdpPrescription(S, cfg, routine, planned) || { policy, kind: 'first' }
+  }
   const unit = S.unit || 'kg'
   const inc = mode === 'time'
     ? (cfg.inc > 0 ? cfg.inc : DEFAULT_SEC_INCREMENT)

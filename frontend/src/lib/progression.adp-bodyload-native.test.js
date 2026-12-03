@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { applyAdpLiveWeights, applyPrescription, nextAdpPrescription, stampAdpAnchor } from './progression.js'
 import { bodyLoadOf } from './bw-load.js'
+import { buildSessionEntries } from './session-start.js'
+import { buildCompletedWorkout } from './finish-workout.js'
 import { EXDB } from './exercises.js'
 import { storedWeight, viewRow } from './ex-unit.js'
 
@@ -237,5 +239,63 @@ describe('intended zero is not a completed fact until the row is logged', () => 
     expect(r.sides.L).toMatchObject({ w: 0, adpZero: true, done: false })
     expect(r.sides.R).not.toHaveProperty('adpZero')
     expect(r).not.toHaveProperty('adpZero')
+  })
+})
+
+
+describe('ADP through the native session builder and finish', () => {
+  const routine = cfg => ({ id: 'routine', ex: [cfg] })
+  const build = (s, cfg) => buildSessionEntries(s, routine(cfg))[0]
+  const complete = (e, n, bw = 80) => buildCompletedWorkout({
+    id: 'done', d: '2026-12-03', start: 1000, adpBw: bw,
+    routineIds: ['routine'], entries: [{ ...e, sets: e.sets.map(r => ({ ...r, done: true, r: n })) }],
+  }, { end: 2000 })
+
+  it('starts from legal zero after positive assistance and advances the next real session', () => {
+    const cfg = config(assisted, { weight: 2.5 })
+    const previous = entry(assisted, [row(2.5, 12)], { weight: 2.5 })
+    const s = history(previous, 80)
+    const e = build(s, cfg)
+    expect(e.planned).toMatchObject({ policy: 'adp', adpGoal: goal, reps: 12, repsMin: 8 })
+    expect(e.target).toMatchObject({ weight: 0, reps: 8, sets: 3 })
+    expect(e.sets).toHaveLength(3)
+    expect(e.sets.every(r => r.w === 0 && r.adpZero && !r.done)).toBe(true)
+    const done = complete(e, 8)
+    expect(done.adpBw).toBe(80)
+    expect(done.entries[0].sets.every(r => r.done && r.adpZero)).toBe(true)
+    const next = build({ ...s, workouts: [...s.workouts, done] }, cfg)
+    expect(next.target).toMatchObject({ weight: 0, reps: 9, sets: 3 })
+    expect(next.sets.every(r => r.r === 9 && r.w === 0 && r.adpZero && !r.done)).toBe(true)
+  })
+
+  it('uses the frozen mode on mid-session rebuilds and new slots', () => {
+    const cfg = config(assisted)
+    const e = entry(assisted, [row(30, 12, { rir: 0 })])
+    const s = history(e, 80, { targetRirEnabled: false, active: { id: 'current', adpTargetRirEnabled: true } })
+    const full = build(s, cfg)
+    expect(full.planned.adpGoal).toEqual(goal)
+    expect(full.target.weight).toBe(30)
+    const simplified = build({ ...s, targetRirEnabled: true, active: { id: 'current', adpTargetRirEnabled: false } }, cfg)
+    expect(simplified.planned.adpGoal).toBeNull()
+  })
+
+  it('does not borrow an unrelated load when no eligible anchor exists', () => {
+    const cfg = config(weighted, { weight: 0 })
+    const e = entry(weighted, [row(0, 12), row(20, 0)], { weight: 0 })
+    const s = history(e, 80, { exWeights: { [weighted]: 30 } })
+    const fresh = build(s, cfg)
+    expect(fresh.planned.policy).toBe('adp')
+    expect(fresh.sets.every(r => !r.w && !r.adpZero)).toBe(true)
+  })
+
+  it('does not mark excluded routines or unsupported exercises as a zero recommendation', () => {
+    const cfg = config(assisted, { weight: 2.5 })
+    const s = history(entry(assisted, [row(2.5, 12)], { weight: 2.5 }), 80)
+    const [excluded] = buildSessionEntries(s, { ...routine(cfg), excludeFromProgression: true })
+    expect(excluded.noProg).toBe(true)
+    expect(excluded.sets.every(r => !r.adpZero)).toBe(true)
+    const plain = build({ unit: 'kg', workouts: [] }, config('0841', { bodyweight: true, weight: 0 }))
+    expect(plain.planned.policy).toBe('off')
+    expect(plain.sets.every(r => !r.adpZero)).toBe(true)
   })
 })
