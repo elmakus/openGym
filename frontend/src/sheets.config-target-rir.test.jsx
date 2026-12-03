@@ -57,6 +57,14 @@ describe('Target RIR exercise settings', () => {
     save()
     expect(saved).toHaveBeenCalledWith(expect.objectContaining(goal), { targetRirOnly: true })
   })
+  it.each([slot, { ...slot, ...goal }])('does not save a live draft when a target toggle is undone', cfg => {
+    useStore.setState(s => ({ S: { ...s.S, targetRirEnabled: true } }))
+    const saved = open(cfg, { keepOnClose: true, freestyle: 'edit' })
+    act(() => toggle().click())
+    act(() => toggle().click())
+    save()
+    expect(saved).not.toHaveBeenCalled()
+  })
   it('clears both fields when the slot target is turned off', () => {
     useStore.setState(s => ({ S: { ...s.S, targetRirEnabled: true } }))
     const saved = open({ ...slot, ...goal })
