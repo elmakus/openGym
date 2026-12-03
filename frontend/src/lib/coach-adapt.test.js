@@ -55,6 +55,20 @@ describe('applying the Coach’s changes to the workout in progress', () => {
     expect(S.active.entries[1].sets[3]).toEqual({ w: 14, r: 10, done: false })
   })
 
+  it('sets: a new row from a logged zero does not inherit its proof or effort evidence', () => {
+    const S = session()
+    const e = S.active.entries[1]
+    e.planned = { policy: 'adp', reps: 10, repsMin: 8, adpGoal: null }
+    e.sets = [
+      row(14, 10, true),
+      row(0, 12),
+      row(0, 12, true, { adpZero: true, adpEffort: true, adpAnchor: true }),
+    ]
+    const p = proposal([{ type: 'sets', entry: 1, exId: CURL, sets: 2 }])
+    expect(applyAdapt(S, p, ids(p)).applied).toEqual(['a0'])
+    expect(S.active.entries[1].sets[3]).toEqual({ w: 0, r: 12, done: false })
+  })
+
   it('reps and rest are today’s numbers only; the routine keeps its own', () => {
     const S = session()
     const p = proposal([{ type: 'reps', entry: 1, exId: CURL, reps: 8 }, { type: 'rest', entry: 2, exId: SQUAT, rest: 180 }])

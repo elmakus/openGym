@@ -244,6 +244,13 @@ describe('makeSideSet', () => {
     expect(s.rir).toBeUndefined()
     expect(s.rpe).toBeUndefined()
   })
+
+  it('does not turn an aggregate zero into proof for either limb', () => {
+    const s = makeSideSet({ w: 0, r: 16, adpZero: true })
+    expect(s.sides.L.adpZero).toBeUndefined()
+    expect(s.sides.R.adpZero).toBeUndefined()
+    expect(s.adpZero).toBeUndefined()
+  })
 })
 
 describe('syncSideAggregate', () => {
