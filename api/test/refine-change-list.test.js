@@ -140,7 +140,7 @@ test('a refine change list places target RIR pairs and explicit clears, refusing
   assert.equal(withRir.routines[0].ex[0].rirMax, 3);
 });
 
-test('a whole-plan refine keeps an omitted target RIR across an unrelated edit, even with the setting off', async () => {
+test('a whole-plan refine keeps a pending target when enabled and omits it when disabled', async () => {
   const withRir = structuredClone(previous);
   withRir.routines[0].ex[0].rirMin = 0;
   withRir.routines[0].ex[0].rirMax = 2;
@@ -149,13 +149,17 @@ test('a whole-plan refine keeps an omitted target RIR across an unrelated edit, 
   delete routines[0].ex[0].rirMax;
   routines[0].ex[0].sets = 5;
   const answer = { coach_contract: 1, name: 'Upper / lower', summary: 'More sets.', week: { 1: 'r1', 4: 'r2' }, routines };
-  const s = stub([JSON.stringify(answer)]);
-  const r = await runPipeline({ adapter: s.adapter, cfg: {}, kind: 'create', payload: payloadFor(['cable', 'barbell'], withRir) });
-  assert.equal(r.ok, true, (r.errors || []).join(' | '));
-  assert.equal(s.calls.length, 1, 'an unchanged pair is not a repair round');
-  assert.equal(r.result.bundle.routines[0].ex[0].sets, 5);
-  assert.equal(r.result.bundle.routines[0].ex[0].rirMin, 0);
-  assert.equal(r.result.bundle.routines[0].ex[0].rirMax, 2);
+  for (const enabled of [true, false]) {
+    const s = stub([JSON.stringify(answer)]);
+    const payload = payloadFor(['cable', 'barbell'], withRir);
+    payload.meta.targetRir = enabled;
+    const r = await runPipeline({ adapter: s.adapter, cfg: {}, kind: 'create', payload });
+    assert.equal(r.ok, true, (r.errors || []).join(' | '));
+    assert.equal(s.calls.length, 1, 'an unchanged pair is not a repair round');
+    assert.equal(r.result.bundle.routines[0].ex[0].sets, 5);
+    assert.equal(r.result.bundle.routines[0].ex[0].rirMin, enabled ? 0 : undefined);
+    assert.equal(r.result.bundle.routines[0].ex[0].rirMax, enabled ? 2 : undefined);
+  }
 });
 
 test('a whole-plan refine refuses a new target RIR behind the setting, and lets an enabled clear remove one', async () => {

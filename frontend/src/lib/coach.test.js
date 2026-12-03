@@ -10,6 +10,7 @@ import { registerCustom } from './exercises.js'
 
 // The two runtimes share no build step, so the client's copy of the fingerprint logic is
 // checked against the server's actual source rather than against a transcribed expectation.
+import { validatePlan as validateServerPlan } from '../../../api/coach/core/validate.js'
 import * as serverPayload from '../../../api/coach/core/payload.js'
 import { hashPlan as serverHashPlan } from '../../../api/coach/core/plan-hash.js'
 
@@ -572,6 +573,20 @@ describe('created plans', () => {
     expect(JSON.stringify(S.routines.slice(0, 2))).toBe(before)
     expect(revertLast(S)).toBe(true)
     expect(JSON.stringify(S.routines)).toBe(before)
+  })
+
+  it('imports a revised pending plan with Target RIR off without touching saved targets', () => {
+    const S = state({ targetRirEnabled: false })
+    Object.assign(S.routines[0].ex[0], { rirMin: 1, rirMax: 3 })
+    const before = structuredClone(S.routines)
+    const previous = structuredClone(bundle)
+    Object.assign(previous.routines[0].ex[0], { rirMin: 0, rirMax: 2 })
+    const checked = validateServerPlan(bundle, { previous, targetRir: false })
+    expect(checked.ok).toBe(true)
+    applyCreatedPlan(S, { id: 'p1', kind: 'create', iteration: 2, bundle: checked.bundle }, {})
+    expect(S.routines.slice(0, 2)).toEqual(before)
+    expect(S.routines[2].ex[0]).not.toHaveProperty('rirMin')
+    expect(S.routines[2].ex[0]).not.toHaveProperty('rirMax')
   })
 
   it('refuses a hidden, partial or non-reps target before changing the plan', () => {

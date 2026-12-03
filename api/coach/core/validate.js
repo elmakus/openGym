@@ -269,9 +269,8 @@ export function validatePlan(data, ctx = {}) {
       const clean = { id: eid, sets: isInt(e.sets, 1, 10) ? e.sets : 3 };
       const mode = MODES.includes(e.mode) ? e.mode : 'reps';
       const perSide = !!e.side;
-      // Prescribed effort is optional and only on reps work. In a whole-plan revision an omitted
-      // pair keeps the previous one; only an explicit clear removes it, and adding or changing one
-      // still needs Settings → Target RIR (meta.targetRir) switched on.
+      // A revision is an unaccepted plan. Keep its omitted RIR pair only while Target RIR is on;
+      // with the setting off the revised plan must be importable without adding hidden targets.
       const previousRir = targetRirOf((previousRoutine?.ex || []).find(x => x && x.id === eid));
       const hasRir = e.rirMin !== undefined || e.rirMax !== undefined;
       const nullPair = e.rirMin === null && e.rirMax === null;
@@ -285,15 +284,17 @@ export function validatePlan(data, ctx = {}) {
         if (mode !== 'reps' || (e.mode != null && e.mode !== 'reps')) { errors.push(PLAN_RIR_REPS(where)); return; }
       } else if (clearRir) {
         if (ctx.targetRir !== true) { errors.push(PLAN_RIR_OFF(where)); return; }
-      } else if (previousRir) {
+      } else if (previousRir && ctx.targetRir === true) {
         if (mode !== 'reps' || (e.mode != null && e.mode !== 'reps')) { errors.push(PLAN_RIR_REPS(where)); return; }
         rir = previousRir;
       }
       if (rir) {
         const unchanged = previousRir && previousRir.rirMin === rir.rirMin && previousRir.rirMax === rir.rirMax;
         if (!unchanged && ctx.targetRir !== true) { errors.push(PLAN_RIR_OFF(where)); return; }
-        clean.rirMin = rir.rirMin;
-        clean.rirMax = rir.rirMax;
+        if (ctx.targetRir === true) {
+          clean.rirMin = rir.rirMin;
+          clean.rirMax = rir.rirMax;
+        }
       }
       if (mode === 'cardio') {
         // Written out like 'time' below: without it every reader falls back to the catalogue,

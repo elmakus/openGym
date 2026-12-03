@@ -2710,6 +2710,7 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
   const ranged = mode === 'reps' && climbsRange(activePolicy)
   const triple = mode === 'reps' && activePolicy === 'triple'
   const rirGoal = targetRirOf(c)
+  const lastRir = useRef(null)
   // Keep whatever the other mode already had (sets, weight) and fill only what is missing.
   const setMode = m => setC(x => {
     // Intervals and sets count different things: crossing into or out of cardio starts from the
@@ -2977,10 +2978,13 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
       <div className="sect-b" style={{ marginBottom: 8 }}>
         <Row icon="gauge" iconTint="var(--purple)" title={t('Target RIR')}>
           <Switch aria-label={t('Target RIR')} checked={!!rirGoal}
-            onChange={on => setC(x => {
-              const { rirMin, rirMax, ...rest } = x
-              return on ? { ...rest, rirMin: 0, rirMax: 2 } : rest
-            })} />
+            onChange={on => {
+              if (!on) lastRir.current = rirGoal
+              setC(x => {
+                const { rirMin, rirMax, ...rest } = x
+                return on ? { ...rest, ...(lastRir.current || { rirMin: 0, rirMax: 2 }) } : rest
+              })
+            }} />
         </Row>
       </div>
       {rirGoal && <div className="row cfgrow" style={{ marginBottom: 18 }}>

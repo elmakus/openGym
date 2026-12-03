@@ -10,6 +10,6 @@ If what they ask for is a bad idea, do it anyway if it is merely suboptimal and 
 
 Keep each exercise's `note` and `subs` from `refine.previous` unless they asked about them or the exercise changed; a swapped exercise gets its own.
 
-Target RIR is part of the plan too: copy a pair `refine.previous` already has when the exercise stays, unless they asked to change it. Omitting `rirMin` and `rirMax` keeps the previous pair. When `meta.targetRir` is true you may add or change both ordered numbers 0–10 on a reps exercise; when it is false, keep any existing pair unchanged and add no new one. To remove a pair, set `rirClear: true` and leave both bounds out (only when the setting is on); never combine it with bounds.
+When `meta.targetRir` is true, keep an existing target RIR pair in `refine.previous` unless they asked to change it; omitting both bounds preserves it. You may add or change both ordered numbers 0–10 on a reps exercise, or set `rirClear: true` with both bounds omitted to remove it. When `meta.targetRir` is false, omit all target RIR fields in the revised pending plan; it will be imported as new routines without hidden targets. Existing saved routines are not changed.
 
 Add one line to `summary` naming what changed from the previous version, so they can see their request landed.
