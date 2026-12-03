@@ -117,6 +117,46 @@ public class WidgetLoggerTest {
     }
 
     @Test
+    public void logSetCarriesTheRowsProvenance() throws Exception {
+        JSONObject lg = new JSONObject("{\"wid\":\"w1\",\"unit\":\"kg\",\"labels\":{},\"sets\":[{\"k\":\"w1:0:0\",\"sid\":\"set-a\",\"exId\":\"0025\",\"entryIdx\":0,\"setIdx\":0,"
+                + "\"name\":\"Bench\",\"line\":\"Set 1 of 1\",\"mode\":\"reps\",\"bw\":true,\"rir\":1.5,\"rpe\":8,"
+                + "\"w\":{\"v\":[57.5,60],\"t\":[\"57.5 kg\",\"60 kg\"],\"i\":1},\"r\":{\"v\":8,\"step\":1}}]}");
+        JSONObject[] out = new JSONObject[1];
+        WidgetLogger.press(lg, null, "log", "ev1", 1234, out);
+        assertEquals("set-a", out[0].getString("sid"));
+        assertEquals("kg", out[0].getString("unit"));
+        assertEquals("reps", out[0].getString("mode"));
+        assertTrue(out[0].getBoolean("bw"));
+        assertEquals(1.5, out[0].getDouble("rir"), 1e-9);
+        assertEquals(8, out[0].getDouble("rpe"), 1e-9);
+    }
+
+    @Test
+    public void aNewFirstRowOrUnitStartsTheDraftOver() throws Exception {
+        JSONObject lg = logger();
+        lg.put("unit", "kg");
+        lg.getJSONArray("sets").getJSONObject(0).put("sid", "set-a");
+        JSONObject st = WidgetLogger.press(lg, null, "w+", "x", 0, null);
+        assertEquals(2, st.getInt("wi"));
+
+        JSONObject moved = new JSONObject(lg.toString());
+        moved.getJSONArray("sets").getJSONObject(0).put("sid", "set-b");
+        assertEquals(0, WidgetLogger.stateFor(moved, st).getInt("pos"));
+        assertFalse(WidgetLogger.stateFor(moved, st).has("wi"));
+
+        JSONObject switched = new JSONObject(lg.toString());
+        switched.put("unit", "lb");
+        assertEquals(0, WidgetLogger.stateFor(switched, st).getInt("pos"));
+
+        JSONObject reshaped = new JSONObject(lg.toString());
+        reshaped.getJSONArray("sets").getJSONObject(0).put("mode", "time");
+        assertEquals(0, WidgetLogger.stateFor(reshaped, st).getInt("pos"));
+        JSONObject bodyweight = new JSONObject(lg.toString());
+        bodyweight.getJSONArray("sets").getJSONObject(0).put("bw", true);
+        assertEquals(0, WidgetLogger.stateFor(bodyweight, st).getInt("pos"));
+    }
+
+    @Test
     public void aNewSnapshotStartsOver() throws Exception {
         JSONObject lg = logger();
         JSONObject st = WidgetLogger.press(lg, null, "log", "e", 0, new JSONObject[1]);

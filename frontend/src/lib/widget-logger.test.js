@@ -131,6 +131,71 @@ describe('applying the widget\'s taps', () => {
   })
 })
 
+describe('ADP native provenance in widget logging', () => {
+  it('carries the row sid, stored-profile unit, mode and numeric ratings', () => {
+    const A = { id: 'w1', cur: 0, entries: [entry('0025', [set({ sid: 'set-a', rir: 2, rpe: 8 })])] }
+    const lg = W.buildLogger(S(A))
+    expect(lg.unit).toBe('kg')
+    expect(lg.sets[0]).toMatchObject({ sid: 'set-a', mode: 'reps', rir: 2, rpe: 8 })
+  })
+
+  it('marks a bodyweight set in the snapshot, and drops a sid that cannot name a row', () => {
+    const A = { id: 'w1', entries: [entry('0025', [set({ sid: 'bad sid' })], { target: { bodyweight: true } })] }
+    const cur = W.buildLogger(S(A)).sets[0]
+    expect(cur).toMatchObject({ bw: true })
+    expect(cur).not.toHaveProperty('sid')
+  })
+
+  it('matches a logged set by its sid wherever the rows moved', () => {
+    const st = store(S({ id: 'w1', entries: [entry('0043', [set()]), entry('0025', [set({ sid: 'moved' })])] }))
+    W.applyWidgetEvents([{ id: 's1', type: 'setDone', wid: 'w1', exId: '0043', entryIdx: 0, setIdx: 0, sid: 'moved', w: 12, r: 6, at: 1 }], () => st)
+    expect(st.S.active.entries[0].sets[0].done).toBe(false)
+    expect(st.S.active.entries[1].sets[0]).toMatchObject({ sid: 'moved', w: 12, r: 6, done: true })
+  })
+
+  it('never falls back to the old place when the logged sid is gone or replaced', () => {
+    const st = store(S({ id: 'w1', entries: [entry('0017', [set({ sid: 'replacement', w: 0, r: 12, adpZero: true })], { planned: { policy: 'adp' } })] }))
+    const out = W.applyWidgetEvents([{ id: 'gone', type: 'setDone', wid: 'w1', exId: '0017', entryIdx: 0, setIdx: 0, sid: 'removed', w: 0, r: 8, zeroEntered: true, at: 1 }], () => st)
+    expect(out).toEqual(['gone'])
+    expect(st.S.active.entries[0].sets[0]).toMatchObject({ sid: 'replacement', w: 0, r: 12, done: false, adpZero: true })
+  })
+
+  it('converts a weight captured before a kg/lb profile switch into the stored unit', () => {
+    const s = S({ id: 'w1', entries: [entry('0025', [set({ w: 60, sid: 'u1' })])] }, { unit: 'lb' })
+    W.applyWidgetSet(s, { id: 'u1', type: 'setDone', wid: 'w1', exId: '0025', entryIdx: 0, setIdx: 0, sid: 'u1', w: 60, unit: 'kg', r: 8, at: 1 })
+    expect(s.active.entries[0].sets[0]).toMatchObject({ w: 132.5, r: 8, done: true })
+  })
+
+  it('keeps an explicit numeric zero after the same conversion, and does not invent zero from a missing weight', () => {
+    const s = S({ id: 'w1', entries: [entry('0017', [set({ w: 0, sid: 'z1' })], { planned: { policy: 'adp' } })] }, { unit: 'lb' })
+    W.applyWidgetSet(s, { id: 'z1', type: 'setDone', wid: 'w1', exId: '0017', entryIdx: 0, setIdx: 0, sid: 'z1', w: 0, unit: 'kg', r: 8, zeroEntered: true, at: 1 })
+    expect(s.active.entries[0].sets[0]).toMatchObject({ w: 0, done: true, adpZero: true })
+    const noWeight = S({ id: 'w2', entries: [entry('0017', [set({ w: 0, sid: 'z2', adpZero: true })], { planned: { policy: 'adp' } })] })
+    W.applyWidgetSet(noWeight, { id: 'z2', type: 'setDone', wid: 'w2', exId: '0017', entryIdx: 0, setIdx: 0, sid: 'z2', unit: 'kg', r: 8, at: 1 })
+    expect(noWeight.active.entries[0].sets[0]).toMatchObject({ done: true })
+    expect(noWeight.active.entries[0].sets[0]).not.toHaveProperty('adpZero')
+  })
+
+  it('leaves an untouched ADP per-side set to the app instead of inventing equal limbs', () => {
+    const side = { w: 20, r: 16, done: false, sides: { L: { w: 20, r: 8, done: false }, R: { w: 15, r: 8, done: false } } }
+    const A = { id: 'w1', entries: [entry('0017', [side], { planned: { policy: 'adp' }, target: { side: true } })] }
+    expect(W.buildLogger(S(A)).sets).toHaveLength(0)
+    const st = store(S(A))
+    W.applyWidgetEvents([{ id: 'side', type: 'setDone', wid: 'w1', exId: '0017', entryIdx: 0, setIdx: 0, w: 20, r: 16, at: 1 }], () => st)
+    expect(st.S.active.entries[0].sets[0]).toMatchObject({
+      done: false, sides: { L: { w: 20, r: 8, done: false }, R: { w: 15, r: 8, done: false } },
+    })
+  })
+
+  it('applies a numeric RIR or RPE instead of a logging-time flag, preferring RIR', () => {
+    const st = store(S({ id: 'w1', entries: [entry('0017', [set({ sid: 'e1', adpEffort: true })], { planned: { policy: 'adp' } })] }))
+    W.applyWidgetEvents([{ id: 'e1', type: 'setDone', wid: 'w1', exId: '0017', entryIdx: 0, setIdx: 0, sid: 'e1', w: 20, r: 8, rir: 1.5, rpe: 8, at: 1 }], () => st)
+    expect(st.S.active.entries[0].sets[0]).toMatchObject({ done: true, rir: 1.5 })
+    expect(st.S.active.entries[0].sets[0]).not.toHaveProperty('rpe')
+    expect(st.S.active.entries[0].sets[0]).not.toHaveProperty('adpEffort')
+  })
+})
+
 describe('ADP zero evidence in widget replay', () => {
   it.each([false, true])('requires an explicit numeric zero on either tick path (open=%s)', open => {
     const st = store(S({ id: 'w1', entries: [entry('0017', [set(), set(), set({ w: 20, adpZero: true }), set()], { planned: { policy: 'adp' } })] }))

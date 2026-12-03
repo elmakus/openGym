@@ -891,9 +891,9 @@ enum LiveActivityTick {
  * units. The widget's own copy, { base, pos, wi, r, sec, ze }, lives in the App Group: `base` names
  * the snapshot it was made from (a new one starts over), `pos` the set shown, the rest the numbers
  * changed on it (`ze`: the weight was stepped to 0). Log set queues
- * { id, type: "setDone", wid, exId, entryIdx, setIdx, w, r, sec, at } for the page
- * (WidgetBridgePlugin drain/ack), with `zeroEntered` only for a weight it stepped to 0, and moves
- * on. Android does the same in WidgetLogger.java.
+ * { id, type: "setDone", wid, exId, entryIdx, setIdx, sid, unit, mode, bw, w, r, sec, at, rir?,
+ * rpe? } for the page (WidgetBridgePlugin drain/ack), with `zeroEntered` only for a weight it
+ * stepped to 0, and moves on. Android does the same in WidgetLogger.java.
  */
 enum WidgetLogger {
     static let stateKey = "widgetLoggerState"
@@ -939,7 +939,8 @@ enum WidgetLogger {
     private static func sets(_ lg: [String: Any]) -> [[String: Any]] { (lg["sets"] as? [[String: Any]]) ?? [] }
 
     private static func base(_ lg: [String: Any]) -> String {
-        "\((lg["wid"] as? String) ?? "")|\((sets(lg).first?["k"] as? String) ?? "")"
+        let first = sets(lg).first
+        return "\((lg["wid"] as? String) ?? "")|\((first?["k"] as? String) ?? "")|\((first?["sid"] as? String) ?? "")|\((lg["unit"] as? String) ?? "")|\((first?["mode"] as? String) ?? "")|\(((first?["bw"] as? Bool) == true) ? "1" : "0")"
     }
 
     static func state(for lg: [String: Any], stored: [String: Any]?) -> [String: Any] {
@@ -1039,6 +1040,15 @@ enum WidgetLogger {
                 "exId": (set["exId"] as? String) ?? "", "entryIdx": int(set["entryIdx"]) ?? 0, "setIdx": int(set["setIdx"]) ?? 0,
                 "at": (now.timeIntervalSince1970 * 1000).rounded(),
             ]
+            // The row's own id, the unit its numbers are stored in, and the set's frozen shape: a
+            // late tick still means the row it named, in the unit it showed.
+            if let sid = set["sid"] as? String, !sid.isEmpty { ev["sid"] = sid }
+            let unit = (set["unit"] as? String) ?? (lg["unit"] as? String) ?? ""
+            if !unit.isEmpty { ev["unit"] = unit }
+            if let mode = set["mode"] as? String, !mode.isEmpty { ev["mode"] = mode }
+            if let bw = set["bw"] as? Bool { ev["bw"] = bw }
+            if let rir = set["rir"] as? NSNumber { ev["rir"] = rir }
+            if let rpe = set["rpe"] as? NSNumber { ev["rpe"] = rpe }
             if let i = weightIndex(set, st), let v = (set["w"] as? [String: Any])?["v"] as? [NSNumber], i < v.count {
                 ev["w"] = v[i]
                 if v[i].doubleValue == 0, (st["ze"] as? Bool) == true { ev["zeroEntered"] = true }

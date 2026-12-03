@@ -14,9 +14,10 @@ import org.json.JSONObject;
  * The state is { base, pos, wi, r, sec, ze }: `base` is the key of the snapshot's first set it was
  * made from (a new snapshot, one the app wrote after applying the taps, starts over), `pos` the set
  * shown, the rest the numbers changed on it, absent while untouched (`ze`: the weight was stepped
- * to 0). Log set queues an event for the app, with `zeroEntered` only for a weight it stepped to 0,
- * and moves on to the next set. Pure: OpenGymWidgetProvider draws, WidgetActionReceiver stores;
- * tested in WidgetLoggerTest.
+ * to 0). Log set queues an event for the app, with the row's `sid`, the snapshot's `unit` and the
+ * set's frozen `mode`/`bw` (and any numeric rating) carried with it, `zeroEntered` only for a
+ * weight it stepped to 0, and moves on to the next set. Pure: OpenGymWidgetProvider draws,
+ * WidgetActionReceiver stores; tested in WidgetLoggerTest.
  */
 final class WidgetLogger {
     private WidgetLogger() {}
@@ -47,7 +48,11 @@ final class WidgetLogger {
     private static String baseOf(JSONObject lg) {
         JSONArray s = sets(lg);
         JSONObject first = s.length() > 0 ? s.optJSONObject(0) : null;
-        return (lg == null ? "" : lg.optString("wid", "")) + "|" + (first == null ? "" : first.optString("k", ""));
+        return (lg == null ? "" : lg.optString("wid", "")) + "|" + (first == null ? "" : first.optString("k", ""))
+                + "|" + (first == null ? "" : first.optString("sid", ""))
+                + "|" + (lg == null ? "" : lg.optString("unit", ""))
+                + "|" + (first == null ? "" : first.optString("mode", ""))
+                + "|" + (first != null && first.optBoolean("bw", false) ? "1" : "0");
     }
 
     /** The state for this logger: the stored one while it was made from the same snapshot, else a fresh one. */
@@ -184,6 +189,21 @@ final class WidgetLogger {
                     ev.put("exId", set.optString("exId", ""));
                     ev.put("entryIdx", set.optInt("entryIdx"));
                     ev.put("setIdx", set.optInt("setIdx"));
+                    // The row's own id, the unit its numbers are stored in, and the set's frozen
+                    // shape: a late tick still means the row it named, in the unit it showed.
+                    if (!set.optString("sid", "").isEmpty()) ev.put("sid", set.optString("sid", ""));
+                    String unit = set.optString("unit", lg.optString("unit", ""));
+                    if (!unit.isEmpty()) ev.put("unit", unit);
+                    if (set.has("mode")) ev.put("mode", set.optString("mode", ""));
+                    if (set.has("bw")) ev.put("bw", set.optBoolean("bw", false));
+                    if (set.has("rir") && !set.isNull("rir")) {
+                        double rir = set.optDouble("rir", Double.NaN);
+                        if (!Double.isNaN(rir)) ev.put("rir", rir);
+                    }
+                    if (set.has("rpe") && !set.isNull("rpe")) {
+                        double rpe = set.optDouble("rpe", Double.NaN);
+                        if (!Double.isNaN(rpe)) ev.put("rpe", rpe);
+                    }
                     int wi = weightIndex(set, st);
                     if (wi >= 0) {
                         double w = set.optJSONObject("w").optJSONArray("v").optDouble(wi);
