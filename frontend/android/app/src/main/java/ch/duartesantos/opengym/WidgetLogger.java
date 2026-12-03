@@ -11,11 +11,12 @@ import org.json.JSONObject;
  * (2 on a per-side exercise), seconds for a hold. So nothing here knows about plates or units; it
  * only moves along those lists.
  *
- * The state is { base, pos, wi, r, sec }: `base` is the key of the snapshot's first set it was made
- * from (a new snapshot, one the app wrote after applying the taps, starts over), `pos` the set
- * shown, and the rest the numbers changed on it, absent while untouched. Log set queues an event
- * for the app and moves on to the next set. Pure: OpenGymWidgetProvider draws, WidgetActionReceiver
- * stores; tested in WidgetLoggerTest.
+ * The state is { base, pos, wi, r, sec, ze }: `base` is the key of the snapshot's first set it was
+ * made from (a new snapshot, one the app wrote after applying the taps, starts over), `pos` the set
+ * shown, the rest the numbers changed on it, absent while untouched (`ze`: the weight was stepped
+ * to 0). Log set queues an event for the app, with `zeroEntered` only for a weight it stepped to 0,
+ * and moves on to the next set. Pure: OpenGymWidgetProvider draws, WidgetActionReceiver stores;
+ * tested in WidgetLoggerTest.
  */
 final class WidgetLogger {
     private WidgetLogger() {}
@@ -148,8 +149,16 @@ final class WidgetLogger {
                 case "w-": case "w+": {
                     int i = weightIndex(set, st);
                     if (i < 0) break;
-                    int n = set.optJSONObject("w").optJSONArray("v").length();
-                    st.put("wi", Math.max(0, Math.min(n - 1, i + ("w+".equals(op) ? 1 : -1))));
+                    JSONArray v = set.optJSONObject("w").optJSONArray("v");
+                    int n = v == null ? 0 : v.length();
+                    if (n == 0) break;
+                    int j = Math.max(0, Math.min(n - 1, i + ("w+".equals(op) ? 1 : -1)));
+                    st.put("wi", j);
+                    // The ladder's own 0 is a default; only a step that lands on 0 proves it.
+                    if (j != i) {
+                        if (v.optDouble(j) == 0) st.put("ze", true);
+                        else st.remove("ze");
+                    }
                     break;
                 }
                 case "r-": case "r+": {
@@ -176,7 +185,11 @@ final class WidgetLogger {
                     ev.put("entryIdx", set.optInt("entryIdx"));
                     ev.put("setIdx", set.optInt("setIdx"));
                     int wi = weightIndex(set, st);
-                    if (wi >= 0) ev.put("w", set.optJSONObject("w").optJSONArray("v").optDouble(wi));
+                    if (wi >= 0) {
+                        double w = set.optJSONObject("w").optJSONArray("v").optDouble(wi);
+                        ev.put("w", w);
+                        if (w == 0 && st.optBoolean("ze", false)) ev.put("zeroEntered", true);
+                    }
                     int r = reps(set, st);
                     if (r >= 0) ev.put("r", r);
                     int sec = seconds(set, st);
@@ -187,6 +200,7 @@ final class WidgetLogger {
                     st.remove("wi");
                     st.remove("r");
                     st.remove("sec");
+                    st.remove("ze");
                     break;
                 }
                 default:

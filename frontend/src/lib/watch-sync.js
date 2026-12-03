@@ -42,7 +42,7 @@ import { getState as animPacks } from './anim-packs.js'
 import { getLang, baseLang, onLangChange, t } from './i18n.js'
 import { loadOf, MUSCLES, MUSCLE_NAME } from './muscles.js'
 import { modeOf, setLabel, effectiveRoutineIds, isBw, isPerSide, EFFORT, effortOf } from './history.js'
-import { isWarmupRow, isSideSet, syncSideAggregate } from './workout-model.js'
+import { isWarmupRow, isSideSet, syncSideAggregate, stampAdpZero } from './workout-model.js'
 import { bestSetFor } from './exercise-history.js'
 import { weightIncrement, lastEntryForPlan, stampAdpAnchor } from './progression.js'
 import { sessionHistory } from './backfill.js'
@@ -281,6 +281,7 @@ const okBw = v => { const n = num(v); return n != null && n > 0 && n < 700 }
 // One side of a per-side set, from the watch: 'L', 'R', or none (the whole set).
 const sideOf = v => (v === 'L' || v === 'R' ? v : null)
 // What a tick of a hold (`sec`) or of one side carries besides the numbers; nothing for a plain set.
+const zeroOf = ev => ev.w === 0 && ev.zeroEntered === true ? { zeroEntered: true } : {}
 const extraOf = ev => ({ ...(num(ev.sec) != null ? { sec: num(ev.sec) } : {}), ...(sideOf(ev.side) ? { side: sideOf(ev.side) } : {}), ...effortFrom(ev) })
 // The effort the watch logged on a set: { rpe } or { rir } on the half-point grid, inside the
 // phone's own scale (lib/history.js EFFORT); nothing for none, or for a number that does not hold up.
@@ -621,7 +622,7 @@ export function inWatchOrder (events) {
 // A tick as the fields of a set, for a set that is written directly (a saved workout's, or a row
 // the running workout had to be given): what the workout screen's own tick would have put there.
 function tickFields (ev) {
-  const fields = { done: true, ...(num(ev.w) != null ? { w: num(ev.w) } : {}), ...(num(ev.r) != null ? { r: num(ev.r) } : {}), ...(num(ev.sec) != null ? { sec: num(ev.sec) } : {}), ...(num(ev.at) ? { at: num(ev.at) } : {}), ...effortFrom(ev) }
+  const fields = { done: true, ...(num(ev.w) != null ? { w: num(ev.w) } : {}), ...(num(ev.r) != null ? { r: num(ev.r) } : {}), ...(num(ev.sec) != null ? { sec: num(ev.sec) } : {}), ...(num(ev.at) ? { at: num(ev.at) } : {}), ...effortFrom(ev), ...zeroOf(ev) }
   const hr = sanitizeHr(ev.hr)
   if (hr) fields.hr = hr
   return fields
@@ -819,7 +820,7 @@ function applyEach (events, getState, now = Date.now()) {
         const hit = rowOf(A, ev)
         // `restEnd`: the end of the rest the watch started for this set (0: none), for the phone's
         // to end with it (watchTickRest).
-        if (hit) handlers.setDone(hit[0], hit[1], { w: num(ev.w), r: num(ev.r), at: num(ev.at), hr: sanitizeHr(ev.hr), ...extraOf(ev), ...(ev.restEnd === 0 || num(ev.restEnd) ? { restEnd: num(ev.restEnd) } : {}) })
+        if (hit) handlers.setDone(hit[0], hit[1], { w: num(ev.w), r: num(ev.r), at: num(ev.at), hr: sanitizeHr(ev.hr), ...extraOf(ev), ...zeroOf(ev), ...(ev.restEnd === 0 || num(ev.restEnd) ? { restEnd: num(ev.restEnd) } : {}) })
         // The workout here has no such row: the exercise was taken out on the phone while the watch
         // logged it, a row was removed, or the watch started a routine the phone has changed (or
         // deleted) since the watch last heard. A set done at the wrist is never thrown away: the
@@ -1493,7 +1494,10 @@ export function _resetWatchSync () { restClock = null; uiRef = null; extraLinks.
 export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid = null }, fields, stamp, { ifNewer = null, recount = null } = {}) {
   // One side of a per-side set: that side takes the numbers and the tick, the row's own w/r/done
   // follow from both sides (lib/workout-model.js syncSideAggregate).
-  const write = (set, given) => {
+  const write = (set, fields, entry) => {
+    const { zeroEntered, ...given } = fields
+    const adp = entry?.planned?.policy === 'adp'
+    const explicitZero = given.w === 0 && zeroEntered === true ? true : undefined
     // A weight from the watch is in the exercise's own unit (#657), the one it was sent in.
     const f = given.w != null ? { ...given, w: storedWeight(s, exId, given.w, side && isSideSet(set) ? set.sides[side]?.w : set.w) } : given
     // A warm-up whose numbers the watch changed is set by hand, as on the phone (#525).
@@ -1502,7 +1506,10 @@ export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid =
     if (side && isSideSet(set)) {
       const { w, r, done, rpe, rir, ...rest } = f
       const one = { ...set.sides[side] }
-      if (w != null) one.w = w
+      if (w != null) {
+        one.w = w
+        stampAdpZero(one, cur.w, adp, explicitZero)
+      }
       if (r != null) one.r = r
       if (done) one.done = true
       // a side's effort is that side's (the row's follows from both, as on the phone)
@@ -1512,7 +1519,11 @@ export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid =
       const agg = syncSideAggregate(set)
       for (const k of Object.keys(set)) if (!(k in agg)) delete set[k]
       Object.assign(set, agg, rest)
-    } else Object.assign(set, f)
+    } else {
+      const prev = set.w
+      Object.assign(set, f)
+      if (f.w != null) stampAdpZero(set, prev, adp, explicitZero)
+    }
   }
   const find = w => {
     if (!w || !Array.isArray(w.entries)) return null
@@ -1523,7 +1534,7 @@ export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid =
   }
   if (s.active && s.active.id === wid) {
     const set = find(s.active)
-    if (set) write(set, fields)
+    if (set) write(set, fields, s.active.entries.find(e => e?.sets?.includes(set)))
     return !!set
   }
   const w = (s.workouts || []).find(x => x && x.id === wid)
@@ -1543,7 +1554,7 @@ export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid =
     if (!Object.keys(f).length) return false
   }
   const before = JSON.stringify(set)
-  write(set, f)
+  write(set, f, w.entries.find(e => e?.sets?.includes(set)))
   // The same event again (the queue handed it over twice): nothing new, so the saved workout is
   // not stamped as edited now, which would let it win over a later edit made on another device.
   if (JSON.stringify(set) === before) return true

@@ -888,10 +888,12 @@ enum LiveActivityTick {
  * The Home Screen widget's set buttons while a workout runs (lib/widget-logger.js): the snapshot
  * carries the next sets, each with what − and + walk through (weights already on the exercise's
  * step or the bells you own, reps with their step, seconds), so nothing here knows about plates or
- * units. The widget's own copy, { base, pos, wi, r, sec }, lives in the App Group: `base` names the
- * snapshot it was made from (a new one starts over), `pos` the set shown, the rest the numbers
- * changed on it. Log set queues { id, type: "setDone", wid, exId, entryIdx, setIdx, w, r, sec, at }
- * for the page (WidgetBridgePlugin drain/ack) and moves on. Android does the same in WidgetLogger.java.
+ * units. The widget's own copy, { base, pos, wi, r, sec, ze }, lives in the App Group: `base` names
+ * the snapshot it was made from (a new one starts over), `pos` the set shown, the rest the numbers
+ * changed on it (`ze`: the weight was stepped to 0). Log set queues
+ * { id, type: "setDone", wid, exId, entryIdx, setIdx, w, r, sec, at } for the page
+ * (WidgetBridgePlugin drain/ack), with `zeroEntered` only for a weight it stepped to 0, and moves
+ * on. Android does the same in WidgetLogger.java.
  */
 enum WidgetLogger {
     static let stateKey = "widgetLoggerState"
@@ -1013,7 +1015,13 @@ enum WidgetLogger {
         switch op {
         case "w-", "w+":
             if let i = weightIndex(set, st), let v = (set["w"] as? [String: Any])?["v"] as? [Any] {
-                st["wi"] = max(0, min(v.count - 1, i + (op == "w+" ? 1 : -1)))
+                let j = max(0, min(v.count - 1, i + (op == "w+" ? 1 : -1)))
+                st["wi"] = j
+                // The ladder's own 0 is a default; only a step that lands on 0 proves it.
+                if j != i {
+                    if let n = v[j] as? NSNumber, n.doubleValue == 0 { st["ze"] = true }
+                    else { st.removeValue(forKey: "ze") }
+                }
             }
         case "r-", "r+":
             if let r = reps(set, st) {
@@ -1031,7 +1039,10 @@ enum WidgetLogger {
                 "exId": (set["exId"] as? String) ?? "", "entryIdx": int(set["entryIdx"]) ?? 0, "setIdx": int(set["setIdx"]) ?? 0,
                 "at": (now.timeIntervalSince1970 * 1000).rounded(),
             ]
-            if let i = weightIndex(set, st), let v = (set["w"] as? [String: Any])?["v"] as? [NSNumber], i < v.count { ev["w"] = v[i] }
+            if let i = weightIndex(set, st), let v = (set["w"] as? [String: Any])?["v"] as? [NSNumber], i < v.count {
+                ev["w"] = v[i]
+                if v[i].doubleValue == 0, (st["ze"] as? Bool) == true { ev["zeroEntered"] = true }
+            }
             if let r = reps(set, st) { ev["r"] = r }
             if let s = seconds(set, st) { ev["sec"] = s }
             var list = events()
@@ -1042,6 +1053,7 @@ enum WidgetLogger {
             st.removeValue(forKey: "wi")
             st.removeValue(forKey: "r")
             st.removeValue(forKey: "sec")
+            st.removeValue(forKey: "ze")
             event = ev
         default:
             break

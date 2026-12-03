@@ -40,7 +40,7 @@ import { t } from './i18n.js'
 import { exerciseNameText, fmtNum } from './format.js'
 import { setLabel, supersetUnits, fmtSec, fmtMetres } from './history.js'
 import { viewRow, exUnitTag, exUnitOf } from './ex-unit.js'
-import { isWarmupRow, markAdpRepEdited } from './workout-model.js'
+import { isWarmupRow, markAdpRepEdited, stampAdpZero, WEIGHT_ORIGIN_MANUAL } from './workout-model.js'
 import { nextUnfinishedUnit, restSecFor } from './supersetFlow.js'
 import { speedUnitOf, fmtSpeed } from './speed.js'
 import { fmtDist, distUnitOf } from './distance.js'
@@ -442,10 +442,18 @@ export function applyAdjust (s, idx, setIdx, field, value) {
     if (v !== NO_EFFORT) next[sc.f] = Math.max(sc.min, Math.min(sc.max, v))
   } else {
     const x = field === 'r' ? Math.max(0, Math.round(v)) : Math.max(0, v)
+    const change = before => {
+      const changed = { ...before, [field]: x }
+      if (field === 'w' && e.planned?.policy === 'adp') {
+        if (x !== before.w) changed.weightOrigin = WEIGHT_ORIGIN_MANUAL
+        stampAdpZero(changed, before.w, true, v === 0 && before.w > 0 ? true : v < 0 ? false : undefined)
+      }
+      return changed
+    }
     if (row.sides && row.sides.L && row.sides.R) {
       const side = !row.sides.L.done ? 'L' : 'R'
-      next = withNumbers({ ...row, sides: { ...row.sides, [side]: { ...row.sides[side], [field]: x } } }, {})
-    } else next = { ...row, [field]: x }
+      next = withNumbers({ ...row, sides: { ...row.sides, [side]: change(row.sides[side]) } }, {})
+    } else next = change(row)
   }
   if (field === 'r' && e.planned?.policy === 'adp' && !isWarmupRow(row)) {
     next = markAdpRepEdited(next, row.sides ? (!row.sides.L.done ? 'L' : 'R') : undefined)

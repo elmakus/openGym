@@ -80,6 +80,42 @@ public class WidgetLoggerTest {
         assertNull(ev[0]);
     }
 
+    private static JSONObject zeroLogger() throws Exception {
+        return new JSONObject("{\"wid\":\"w1\",\"labels\":{},\"sets\":[{\"k\":\"w1:0:0\",\"exId\":\"0025\",\"entryIdx\":0,\"setIdx\":0,"
+                + "\"name\":\"Assisted pull-up\",\"line\":\"Set 1 of 1\",\"mode\":\"reps\","
+                + "\"w\":{\"v\":[0,2.5,5],\"t\":[\"0 kg\",\"2.5 kg\",\"5 kg\"],\"i\":1},\"r\":{\"v\":8,\"step\":1}}]}");
+    }
+
+    @Test
+    public void aDefaultZeroIsNotProofAndAPositiveStartStaysUnmarked() throws Exception {
+        JSONObject[] out = new JSONObject[1];
+        JSONObject lg = zeroLogger();
+        lg.getJSONArray("sets").getJSONObject(0).getJSONObject("w").put("i", 0);
+        WidgetLogger.press(lg, null, "log", "ev1", 0, out);
+        assertEquals(0, out[0].getDouble("w"), 1e-9);
+        assertFalse(out[0].has("zeroEntered"));
+        out[0] = null;
+        WidgetLogger.press(zeroLogger(), null, "log", "ev2", 0, out);
+        assertEquals(2.5, out[0].getDouble("w"), 1e-9);
+        assertFalse(out[0].has("zeroEntered"));
+    }
+
+    @Test
+    public void anEnteredZeroIsSentAndSteppingAwayClearsIt() throws Exception {
+        JSONObject lg = zeroLogger();
+        JSONObject st = WidgetLogger.press(lg, null, "w-", "x", 0, null);
+        JSONObject[] out = new JSONObject[1];
+        WidgetLogger.press(lg, st, "log", "ev1", 1, out);
+        assertEquals(0, out[0].getDouble("w"), 1e-9);
+        assertTrue(out[0].getBoolean("zeroEntered"));
+        // Moving back up to a real load drops the proof.
+        JSONObject up = WidgetLogger.press(lg, st, "w+", "x", 0, null);
+        out[0] = null;
+        WidgetLogger.press(lg, up, "log", "ev2", 2, out);
+        assertEquals(2.5, out[0].getDouble("w"), 1e-9);
+        assertFalse(out[0].has("zeroEntered"));
+    }
+
     @Test
     public void aNewSnapshotStartsOver() throws Exception {
         JSONObject lg = logger();

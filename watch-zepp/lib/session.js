@@ -207,7 +207,7 @@ function withRow (s0, ei, si, row) {
  * A set ticked here: [state with it done, the event for the phone (watch-sync.js setDone)].
  * `hr` is { avg, max } measured during the set, or null.
  */
-export function tick (s0, { ei, si, side = null, w = null, r = null, sec = null, at, id, hr = null }) {
+export function tick (s0, { ei, si, side = null, w = null, r = null, sec = null, at, id, hr = null, zeroEntered = false }) {
   const workout = s0.workout
   const e = workout && workout.entries[ei]
   const row = e && e.sets[si]
@@ -222,6 +222,7 @@ export function tick (s0, { ei, si, side = null, w = null, r = null, sec = null,
   }
   const ev = { id, type: 'setDone', wid: workout.id || '', exId: e.id, entryIdx: ei, setIdx: si, at: Math.round(at) }
   if (w != null) ev.w = w
+  if (w === 0 && zeroEntered === true) ev.zeroEntered = true
   if (r != null) ev.r = r
   if (sec != null) ev.sec = sec
   if (oneSide) ev.side = oneSide

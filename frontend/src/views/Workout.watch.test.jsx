@@ -184,3 +184,43 @@ describe('ADP logging-time effort through the mounted workout', () => {
     expect(row()).not.toHaveProperty('adpEffort')
   })
 })
+
+describe('ADP explicit zero in mounted watch replay', () => {
+  it('accepts a proven zero, not a default zero, and clears it on a newer positive edit', () => {
+    act(() => useStore.getState().update(s => {
+      s.active.entries[0].planned = { policy: 'adp', reps: 8, repsMin: 6, adpGoal: null }
+    }))
+    const row = () => useStore.getState().S.active.entries[0].sets[0]
+    const send = (id, extra) => act(() => applyEvents([{ id, type: 'setDone', wid: 'w-watch', exId: '0025', entryIdx: 0, setIdx: 0, w: 0, r: 8, ...extra }], useStore.getState))
+    send('default-z', {})
+    expect(row()).not.toHaveProperty('adpZero')
+    send('explicit-z', { zeroEntered: true })
+    expect(row()).toMatchObject({ done: true, w: 0, adpZero: true })
+    send('positive-z', { w: 5 })
+    expect(row()).not.toHaveProperty('adpZero')
+  })
+})
+
+describe('ADP load evidence in the mounted set list', () => {
+  it('records typed zero, not blank, and does not mark a different policy', () => {
+    act(() => useStore.getState().update(s => {
+      s.active.entries[0].planned = { policy: 'adp', reps: 8, repsMin: 6, adpGoal: null }
+    }))
+    const row = () => useStore.getState().S.active.entries[0].sets[0]
+    const type = value => act(() => {
+      const input = container.querySelector('input[aria-label^="Set 1: Weight"]')
+      expect(input).toBeTruthy()
+      Object.getOwnPropertyDescriptor(input.constructor.prototype, 'value').set.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    type('')
+    expect(row()).not.toHaveProperty('adpZero')
+    type('0')
+    expect(row()).toMatchObject({ w: 0, adpZero: true })
+    type('5')
+    expect(row()).not.toHaveProperty('adpZero')
+    act(() => useStore.getState().update(s => { s.active.entries[0].planned.policy = 'double' }))
+    type('0')
+    expect(row()).not.toHaveProperty('adpZero')
+  })
+})

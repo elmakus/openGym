@@ -223,3 +223,10 @@ test('the watch speaks the app\'s language, close matches included', async () =>
   assert.equal(t('set_of', 2, 4), 'Set 2 of 4')
   assert.equal(t('nope'), 'nope')
 })
+
+test('only an explicitly edited zero is sent as zero-load evidence', () => {
+  const s = started(squat())
+  assert.equal(C.tick(s, { ei: 0, si: 0, w: 0, r: 5, at: 1, id: 'a' })[1].zeroEntered, undefined)
+  assert.equal(C.tick(s, { ei: 0, si: 0, w: 0, r: 5, at: 1, id: 'a', zeroEntered: true })[1].zeroEntered, true)
+  assert.equal(C.tick(s, { ei: 0, si: 0, w: 5, r: 5, at: 1, id: 'a', zeroEntered: true })[1].zeroEntered, undefined)
+})

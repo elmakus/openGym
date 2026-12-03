@@ -240,3 +240,16 @@ describe('the buttons, from any surface', () => {
     expect(calls).toEqual([['finish']])
   })
 })
+
+it('requires a real live weight edit to prove an ADP zero and keeps its manual provenance', () => {
+  const row = { w: 0, r: 8, done: false }
+  const e = { id: '0017', planned: { policy: 'adp' }, sets: [row] }
+  const s = { active: { entries: [e] } }
+  LA.applyAdjust(s, 0, 0, 'w', 0)
+  expect(e.sets[0]).not.toHaveProperty('adpZero')
+  LA.applyAdjust(s, 0, 0, 'w', 5)
+  LA.applyAdjust(s, 0, 0, 'w', 0)
+  expect(e.sets[0]).toMatchObject({ w: 0, adpZero: true, weightOrigin: 'manual' })
+  LA.applyAdjust(s, 0, 0, 'w', 5)
+  expect(e.sets[0]).not.toHaveProperty('adpZero')
+})

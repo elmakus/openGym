@@ -242,6 +242,15 @@ export function completedVolumeOf(set) {
   return (Number(set.w) || 0) * (Number(set.r) || 0) + extraVolumeOf(set)
 }
 
+// A missing/default zero is not a measured load. Preserve proof only on the same zero,
+// or record an explicit zero edit. An explicit false (cleared input) revokes the proof.
+export function stampAdpZero(row, previousWeight, adp, zeroEntered) {
+  if (adp && row.w === 0 && (zeroEntered === true ||
+    (zeroEntered !== false && previousWeight === 0 && row.adpZero === true))) row.adpZero = true
+  else delete row.adpZero
+  return row
+}
+
 const sideOf = value => {
   const v = objectOf(value)
   const out = { w: Number(v.w) || 0, r: Number(v.r) || 0, done: v.done === true }
@@ -251,6 +260,7 @@ const sideOf = value => {
   if (v.adpWeight) out.adpWeight = v.adpWeight
   if (v.adpReps) out.adpReps = v.adpReps
   if (typeof v.adpEffort === 'boolean') out.adpEffort = v.adpEffort
+  if (v.w === 0 && v.adpZero === true) out.adpZero = true
   // A side can carry its own intensifier (issue #60): drop-sets and rest-pause bursts are logged
   // per limb, exactly like the main set, so the same {type, drops, clusters} shape rides on the
   // side. Reuses the row-level helpers below (addDrop/dropsOf/…), which read this very shape.
@@ -284,6 +294,8 @@ export function syncSideAggregate(row) {
   const L = sideOf(base.sides.L)
   const R = sideOf(base.sides.R)
   const out = { ...base, sides: { L, R }, r: L.r + R.r, w: Math.max(L.w, R.w), done: L.done && R.done }
+  if (L.adpZero === true && R.adpZero === true) out.adpZero = true
+  else delete out.adpZero
   // The row's effort tail shows the harder side: fewer reps in reserve (lower RIR) or a higher RPE.
   // Only one scale is ever in play, matching how a straight row carries rir XOR rpe.
   delete out.rir; delete out.rpe

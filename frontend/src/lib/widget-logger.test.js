@@ -130,3 +130,35 @@ describe('applying the widget\'s taps', () => {
     expect(bridge.ack).not.toHaveBeenCalled()
   })
 })
+
+describe('ADP zero evidence in widget replay', () => {
+  it.each([false, true])('requires an explicit numeric zero on either tick path (open=%s)', open => {
+    const st = store(S({ id: 'w1', entries: [entry('0017', [set(), set(), set({ w: 20, adpZero: true }), set()], { planned: { policy: 'adp' } })] }))
+    const unbind = open ? W.bindWidgetActions({ setDone: (i, j) => st.update(s => { s.active.entries[i].sets[j].done = true }) }) : null
+    try {
+      const tick = (j, extra = {}) => W.applyWidgetEvents([{ id: 'z'+j, type: 'setDone', wid: 'w1', exId: '0017', entryIdx: 0, setIdx: j, w: 0, r: 8, ...extra }], () => st)
+      tick(0)
+      tick(1, { zeroEntered: true })
+      tick(2)
+      tick(3, { w: '0', zeroEntered: true })
+      const rows = st.S.active.entries[0].sets
+      expect(rows[0]).not.toHaveProperty('adpZero')
+      expect(rows[1]).toMatchObject({ w: 0, done: true, adpZero: true })
+      expect(rows[2]).not.toHaveProperty('adpZero')
+      expect(rows[3]).not.toHaveProperty('adpZero')
+      expect(rows.every(r => !Object.hasOwn(r, 'zeroEntered'))).toBe(true)
+    } finally { unbind?.() }
+  })
+})
+
+it('keeps a completed ADP limb factual when the widget logs the other limb', () => {
+  const before = { w: 20, r: 8, done: true, rir: 1, adpEffort: true }
+  const row = { w: 20, r: 16, done: false, sides: { L: before, R: { w: 5, r: 8, done: false } } }
+  const s = S({ id: 'w1', entries: [entry('0017', [row], { planned: { policy: 'adp' }, target: { side: true } })] })
+  W.applyWidgetSet(s, { id: 's', type: 'setDone', wid: 'w1', exId: '0017', entryIdx: 0, setIdx: 0, w: 0, r: 16, zeroEntered: true })
+  const out = s.active.entries[0].sets[0]
+  expect(out.sides.L).toEqual(before)
+  expect(out.sides.R).toMatchObject({ w: 0, r: 8, done: true, adpZero: true })
+  expect(out).toMatchObject({ w: 20, r: 16, done: true })
+  expect(out).not.toHaveProperty('adpZero')
+})

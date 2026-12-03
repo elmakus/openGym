@@ -16,7 +16,7 @@ import { progressionGuidance } from '../lib/progression-copy.js'
 import {
   addCluster, addDrop, addSideCluster, addSideDrop, clustersOf, dropsOf, isClusterSet,
   isFailureSet, isSideSet, isWarmupRow, nextBurstReps, toggleFailure, nextDropWeight, setClusterAt,
-  setDropAt, setSideClusterAt, setSideDropAt, setSideField, markAdpRepEdited,
+  setDropAt, setSideClusterAt, setSideDropAt, setSideField, markAdpRepEdited, stampAdpZero, syncSideAggregate, WEIGHT_ORIGIN_MANUAL,
 } from '../lib/workout-model.js'
 import { weightIncrement, stepWeight, lastEntryForPlan } from '../lib/progression.js'
 import { speedUnitOf, toSpeed, fromSpeed } from '../lib/speed.js'
@@ -198,8 +198,14 @@ export default function FocusView({
 
   const sideFields = side => {
     const sideSet = set.sides[side]
-    const change = (field, value) => onMutateSet(setIdx, row => {
+    const change = (field, value, meta) => onMutateSet(setIdx, row => {
       const next = setSideField(row, side, field, value)
+      if (field === 'w' && entry.planned?.policy === 'adp') {
+        const prev = row.sides[side].w
+        next.sides[side].weightOrigin = WEIGHT_ORIGIN_MANUAL
+        stampAdpZero(next.sides[side], prev, true, meta?.blank === true ? false : meta?.blank === false || (value === 0 && prev > 0) ? true : undefined)
+        return syncSideAggregate(next)
+      }
       return field === 'r' && entry.planned?.policy === 'adp' && !isWarmupRow(row) ? markAdpRepEdited(next, side) : next
     })
     const sideDrops = dropsOf(sideSet).length ? dropsOf(sideSet) : Array.isArray(sideSet.drops) ? sideSet.drops : []
@@ -213,7 +219,7 @@ export default function FocusView({
             !sideSet.done && (set.sides.L.done || set.sides.R.done) ? onProgress : undefined)}><Icon name="check" /></button>
       </div>
       <Stepper label={t('Load ({0})', S.unit)} ariaLabel="load" value={sideSet.w || 0} step={loadStep} onStep={stepLoad} disabled={readOnly || sideSet.done}
-        onChange={value => change('w', value)} />
+        reportInput onChange={(value, meta) => change('w', value, meta)} />
       <Stepper label={t('Reps')} ariaLabel="reps" value={sideSet.r || 0} step={1} decimal={false} disabled={readOnly || sideSet.done}
         onChange={value => change('r', value)} />
       <div className="focus-extras">
@@ -372,7 +378,7 @@ export default function FocusView({
               onChange={value => onField(setIdx, 'level', clampLevel(value))} />}
           </> : <>
             <Stepper label={t('Load ({0})', S.unit)} ariaLabel="load" value={set.w || 0} step={loadStep} onStep={stepLoad} disabled={readOnly}
-              onChange={value => onField(setIdx, 'w', value)} />
+              reportInput onChange={(value, meta) => onField(setIdx, 'w', value, meta)} />
           {mode === 'time' ? <div className="focus-timed">
             <strong>{t('{0}s hold', set.sec || entry.target?.sec || 45)}</strong>
             <Button icon="play" aria-label={t('Start set')} disabled={readOnly || busy}

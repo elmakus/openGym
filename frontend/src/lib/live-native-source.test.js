@@ -288,3 +288,14 @@ describe('what Settings says about a locked phone', () => {
     expect(activity).not.toMatch(/authenticationPolicy|openAppWhenRun/)
   })
 })
+
+it('widget producers attach zero evidence only after a changed weight step and clear it on the next set', () => {
+  const android = read('../../android/app/src/main/java/ch/duartesantos/opengym/WidgetLogger.java')
+  const swift = activity.slice(activity.indexOf('enum WidgetLogger'))
+  expect(android).toMatch(/if \(j != i\) \{[\s\S]*?v\.optDouble\(j\) == 0\) st\.put\("ze", true\)/)
+  expect(android).toContain('if (w == 0 && st.optBoolean("ze", false)) ev.put("zeroEntered", true)')
+  expect(android.match(/st\.remove\("ze"\)/g)).toHaveLength(2)
+  expect(swift).toContain('if j != i {')
+  expect(swift).toContain('if v[i].doubleValue == 0, (st["ze"] as? Bool) == true { ev["zeroEntered"] = true }')
+  expect(swift.match(/st\.removeValue\(forKey: "ze"\)/g)).toHaveLength(2)
+})

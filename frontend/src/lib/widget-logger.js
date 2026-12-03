@@ -137,7 +137,7 @@ export function applyWidgetSet (s, ev) {
   const e = idx >= 0 ? A.entries[idx] : null
   const row = e?.sets?.[ev.setIdx]
   if (!row || row.done) return false
-  let next = widgetNumbers(e, row, { w: num(ev.w), r: num(ev.r), sec: num(ev.sec) })
+  let next = widgetNumbers(e, row, { w: num(ev.w), r: num(ev.r), sec: num(ev.sec) }, ev.w === 0 && ev.zeroEntered === true)
   if (isSideSet(next)) next = syncSideAggregate({ ...next, sides: { L: { ...next.sides.L, done: true }, R: { ...next.sides.R, done: true } } })
   next = { ...next, done: true, at: num(ev.at) || Date.now() }
   delete next.planSec
@@ -152,9 +152,14 @@ export function applyWidgetSet (s, ev) {
  * Applies the events not applied yet, in order, and returns the ids done with: applied now,
  * applied before, or about a workout that is not running any more.
  */
-function widgetNumbers(entry, row, nums) {
-  const next = withNumbers(row, nums)
-  return nums.r != null && entry.planned?.policy === 'adp' && !isWarmupRow(row) ? markAdpRepEdited(next) : next
+function widgetNumbers(entry, row, nums, entered) {
+  const adp = entry.planned?.policy === 'adp'
+  let next = withNumbers(row, nums, { adp, entered })
+  if (nums.r != null && adp && !isWarmupRow(row)) {
+    if (!isSideSet(row)) return markAdpRepEdited(next)
+    for (const side of ['L', 'R']) if (!row.sides[side].done) next = markAdpRepEdited(next, side)
+  }
+  return next
 }
 
 export function applyWidgetEvents (events, getState) {
@@ -175,7 +180,7 @@ export function applyWidgetEvents (events, getState) {
           st.update(s => {
             const a = s.active
             const nums = { w: num(ev.w), r: num(ev.r), sec: num(ev.sec) }
-            s.active = { ...a, entries: a.entries.map((x, k) => (k === idx ? { ...x, sets: x.sets.map((y, i) => (i === ev.setIdx ? widgetNumbers(x, y, nums) : y)) } : x)) }
+            s.active = { ...a, entries: a.entries.map((x, k) => (k === idx ? { ...x, sets: x.sets.map((y, i) => (i === ev.setIdx ? widgetNumbers(x, y, nums, ev.w === 0 && ev.zeroEntered === true) : y)) } : x)) }
           })
           handlers.setDone(idx, ev.setIdx, { at: num(ev.at) })
         } else {

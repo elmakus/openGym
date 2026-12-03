@@ -1188,6 +1188,7 @@ export function cascadeWeight(rows, from, value, side, backoffStep = 0, opts = {
     const out = { ...row }
     if (value == null) delete out.w
     else out.w = stepDown ? backoffAt(value, k, backoffStep) : value
+    if (out.w !== 0 || row.w !== 0) delete out.adpZero
     return out
   }
   const setSideWeight = (row, key) => {
@@ -1418,7 +1419,7 @@ export function setSpanAt(rows, i) {
 // above it like any inherited row) and the drop/burst sub-rows, which belong to the set that was
 // actually done, and so does the set's form video (lib/set-videos.js). Weight, reps, time,
 // speed, effort, the warm-up phase, a pyramid's Max and the side layout all come along.
-const NOT_COPIED = ['done', 'at', 'planSec', 'weightOrigin', 'adpAnchor', 'adpEffort', 'type', 'drops', 'clusters', 'media']
+const NOT_COPIED = ['done', 'at', 'planSec', 'weightOrigin', 'adpAnchor', 'adpEffort', 'adpZero', 'type', 'drops', 'clusters', 'media']
 const bare = src => {
   const out = { ...src }
   for (const k of NOT_COPIED) delete out[k]

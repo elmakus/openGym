@@ -408,8 +408,11 @@ Page(
 
       const turn = steps => {
         const dd = this.state.draft
-        if (this.state.focus === 'w') dd.w = S.stepWeight(dd.w, S.stepOf(e, w.unit), steps)
-        else if (this.state.focus === 's') dd.sec = Math.max(0, Math.min(3600, (dd.sec || 0) + steps * 5))
+        if (this.state.focus === 'w') {
+          const next = S.stepWeight(dd.w, S.stepOf(e, w.unit), steps)
+          if (next !== dd.w) dd.zeroEntered = next === 0
+          dd.w = next
+        } else if (this.state.focus === 's') dd.sec = Math.max(0, Math.min(3600, (dd.sec || 0) + steps * 5))
         else dd.r = S.stepReps(dd.r, steps)
         this.refreshTiles()
         buzz(VIBRATOR_SCENE_SHORT_STRONG)
@@ -468,6 +471,7 @@ Page(
         ei: d.ei, si: d.si, side: d.side,
         w: timed ? null : d.w, r: timed ? null : d.r, sec: timed ? (secOverride != null ? secOverride : d.sec) : null,
         at: now, id: S.makeId('ev', now), hr: S.hrOf(this.hrSamples),
+        zeroEntered: !timed && d.zeroEntered === true && d.w === 0,
       })
       if (!ev) return
       buzz(VIBRATOR_SCENE_SHORT_STRONG)
