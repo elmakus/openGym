@@ -17,6 +17,7 @@ import { todayISO } from './format.js'
 import { exConverted, exView, viewTarget, storedTarget, storedRow } from './ex-unit.js'
 import { warmupSource, warmupModeOf, withWarmupBlock } from './warmup-ramp.js'
 import { withSessionTarget } from './session-targets.js'
+import { targetRirOf } from './target-rir.ts'
 
 /**
  * Where a planned session's reps come from (Settings → During a workout). 'plan', the default:
@@ -163,7 +164,8 @@ function planEntry(stored, cfg, routine, { noProg = false } = {}) {
     : block ? withWarmupBlock(st, cfg, shaped, { grid: dropGrid(st, cfg), floor: barFloor(st, cfg.id), unit: st.unit })
       : shaped
   // `preType` is the routine editor's memory of the slot before a routine type (lib/circuit.js), not a target.
-  const { preType: _preType, ...target } = cfg
+  const { preType: _preType, rirMin: _rirMin, rirMax: _rirMax, ...target } = cfg
+  if (modeOf(cfg) === 'reps') Object.assign(target, targetRirOf(cfg))
   // Stamped on the session, so the meaning it was logged with stays with it (dumbbells.js).
   if (meaning !== 'as') target.dbLoad = meaning
   // The target says what the rows open at, so it sits on the same rack (rowsOnOwned above).
@@ -253,6 +255,9 @@ export function plannedConfigOf(entry) {
   const out = { ...(entry?.target || {}) }
   const planned = entry?.planned
   if (!planned) return out
+  delete out.rirMin
+  delete out.rirMax
+  Object.assign(out, targetRirOf(planned))
   for (const key of ['sets', 'reps', 'repsMin', 'sec']) {
     if (planned[key] != null) out[key] = planned[key]
     // A plan with no range has no bottom to keep.

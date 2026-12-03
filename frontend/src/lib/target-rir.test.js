@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest'
+import { targetRirOf } from './target-rir.ts'
+import { plannedOf, planChanged } from './progression.js'
+import { plannedConfigOf, buildSessionEntries } from './session-start.js'
+import { buildCompletedWorkout } from './finish-workout.js'
+import { buildPlanBundle, parsePlan } from './plan-share.js'
+
+const slot = { id: '0025', sets: 2, reps: 10, weight: 50 }
+const goal = { rirMin: 0, rirMax: 2 }
+const state = ex => ({ unit: 'kg', workouts: [], week: {}, dayPlan: {}, exWeights: {}, customEx: [], routines: [{ id: 'r', name: 'Push', ex }] })
+
+describe('target RIR is an optional plan, not actual effort', () => {
+  it.each([[0, 0], [0, 2], [1.5, 3.5], [10, 10]])('accepts %s to %s', (rirMin, rirMax) => {
+    expect(targetRirOf({ rirMin, rirMax })).toEqual({ rirMin, rirMax })
+  })
+  it.each([null, {}, { rirMin: 0 }, { rirMax: 2 }, { rirMin: null, rirMax: 2 },
+    { rirMin: '0', rirMax: 2 }, { rirMin: -1, rirMax: 2 }, { rirMin: 3, rirMax: 2 },
+    { rirMin: 0, rirMax: 11 }, { rirMin: NaN, rirMax: 2 }, { rirMin: 0, rirMax: Infinity }])('rejects invalid or absent pair %j', x => {
+    expect(targetRirOf(x)).toBeNull()
+  })
+  it('stamps a prescribed pair without changing existing plan grading', () => {
+    const old = plannedOf(slot)
+    const plan = plannedOf({ ...slot, ...goal })
+    expect(plan).toEqual({ ...old, ...goal })
+    expect(planChanged(old, { ...slot, ...goal }, 'double')).toBe(false)
+    expect(planChanged(plan, slot, 'linear')).toBe(false)
+    expect(plannedOf({ ...slot, mode: 'time', sec: 30, ...goal })).not.toHaveProperty('rirMin')
+  })
+  it('restores the stamped plan and clears stale target values', () => {
+    expect(plannedConfigOf({ target: { ...slot, ...goal }, planned: plannedOf(slot) })).not.toHaveProperty('rirMin')
+    expect(plannedConfigOf({ target: slot, planned: plannedOf({ ...slot, ...goal }) })).toMatchObject(goal)
+  })
+  it('preserves independent slots and actual ratings in a completed workout', () => {
+    const st = state([{ ...slot, ...goal }, { ...slot, rirMin: 2, rirMax: 4 }])
+    const entries = buildSessionEntries(st, st.routines[0])
+    expect(entries[0].planned).toMatchObject(goal)
+    expect(entries[1].planned).toMatchObject({ rirMin: 2, rirMax: 4 })
+    expect(entries[0].sets[0]).not.toHaveProperty('rir')
+    const done = entries.map(e => ({ ...e, sets: e.sets.map(s => ({ ...s, done: true, rir: 0 })) }))
+    const saved = buildCompletedWorkout({ id: 'w', d: '2026-12-03', start: 1, routineIds: ['r'], entries: done }, { end: 2 })
+    expect(saved.entries[0].planned).toMatchObject(goal)
+    expect(saved.entries[0].sets[0].rir).toBe(0)
+    expect(saved.entries[1].planned).toMatchObject({ rirMin: 2, rirMax: 4 })
+  })
+  it('round-trips through shared plans in another weight unit and strips invalid targets', () => {
+    const bundle = buildPlanBundle(state([{ ...slot, ...goal }]), 'Push')
+    expect(parsePlan(bundle, 'lb').routines[0].ex[0]).toMatchObject(goal)
+    bundle.routines[0].ex[0].rirMax = -1
+    const imported = parsePlan(bundle).routines[0].ex[0]
+    expect(imported).not.toHaveProperty('rirMin')
+    expect(imported).not.toHaveProperty('rirMax')
+  })
+})
