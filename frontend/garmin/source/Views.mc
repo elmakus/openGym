@@ -56,7 +56,7 @@ module Ed {
             if (Core.toF(one["w"]) != null) { ww = Core.toF(one["w"]); }
             if (Core.toF(one["r"]) != null) { rr = Core.toF(one["r"]); }
         }
-        load(Core.key(e["id"], si, side), e, ww, rr);
+        load(Core.strOf(s["w"]["id"]) + ":" + Core.pkey(e, pos, si, side), e, ww, rr);
         return [pos, si, e, row, side, false];
     }
 
@@ -76,7 +76,7 @@ module Ed {
             return null;
         }
         var fe = Core.entryAt(s, p);
-        load("f" + Core.key(f[0], f[1], f[2]), fe, n[0], Core.isTimed(fe) ? n[2] : n[1]);
+        load("f" + Core.strOf(s["w"]["id"]) + ":" + Core.pkey(fe, p, f[1], f[2]), fe, n[0], Core.isTimed(fe) ? n[2] : n[1]);
         return [p, f[1], fe, Core.dictOf(Core.arrOf(fe["sets"])[f[1]]), f[2], true];
     }
 
@@ -146,7 +146,7 @@ module Ed {
     function save() {
         var c = cur();
         if (c != null && c[5]) {
-            Actions.saveFix(hasWeight(c[2]) || Core.isTimed(c[2]) ? w : null, r);
+            Actions.saveFix(hasWeight(c[2]) || Core.isTimed(c[2]) ? w : null, r, zeroEntered);
         }
     }
 

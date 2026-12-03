@@ -19,7 +19,7 @@
 //   rd   what can be started (`ready`)      set  the phone's watch settings   u  "kg" or "lb"
 //   rs   rest seconds                       stk  the week streak            sy  heard from the phone
 //   sh   id of a workout started here the phone has not reported back yet
-//   fh   ids of workouts finished here       p    pending ticks, "exId#si[#side]" → [w, r, at, sec]
+//   fh   ids of workouts finished here       p    pending ticks → [w, r, at, sec, correction?, zeroEntered?]
 //   pos  the exercise on screen (window position; entries.size() is the end page)
 //   sk   sets passed over here ("exId#si")    rest when the rest ends (ms), or null
 //   ob   events not yet handed to the phone  rec  id of the workout Garmin Connect records
@@ -874,7 +874,7 @@ module Core {
             if (sec != null) { row["sec"] = sec; }
             row["at"] = pat;
         }
-        s["p"][pkey(e, pos, si, oneSide)] = zeroEntered ? [w, r, pat, sec, true] : [w, r, pat, sec];
+        s["p"][pkey(e, pos, si, oneSide)] = zeroEntered ? [w, r, pat, sec, false, true] : [w, r, pat, sec];
         var ev = {
             "id" => newId(), "type" => "setDone", "wid" => strOf(wk["id"]), "exId" => strOf(e["id"]),
             "entryIdx" => entryIdx(s, pos), "setIdx" => si, "at" => at
@@ -914,6 +914,11 @@ module Core {
     //! and without `hr`, so the phone keeps the set's own heart rate. Null for a set not done.
     (:fixui)
     function fix(s, pos, si, side, w, r, sec, eff) {
+        return fixEntered(s, pos, si, side, w, r, sec, eff, false);
+    }
+
+    (:fixui)
+    function fixEntered(s, pos, si, side, w, r, sec, eff, zeroEntered) {
         var e = entryAt(s, pos);
         var was = logged(s, pos, si, side);
         if (was == null) { return null; }
@@ -933,9 +938,13 @@ module Core {
         var k = pkey(e, pos, si, oneSide);
         var had = s["p"][k];
         // a tick the phone has not confirmed yet stays one set; a fix of a confirmed set is none
-        var newTick = had != null && had.size() >= 4;
-        var ev = tickAt(s, pos, si, oneSide, w, r, sec, null, [at, eff]);
-        if (!newTick) { s["p"][k].add(true); }
+        var newTick = had != null && (had.size() == 4 || !isTrue(had[4]));
+        var proved = zeroEntered || (had != null && had.size() > 5 && isTrue(had[5]) && had[0] == 0.0);
+        var ev = tickAt(s, pos, si, oneSide, w, r, sec, null, [at, eff, proved]);
+        if (!newTick) {
+            var pending = s["p"][k];
+            if (pending.size() == 4) { pending.add(true); } else { pending[4] = true; }
+        }
         return ev;
     }
 
@@ -1136,7 +1145,7 @@ module Core {
                     var ev = { "id" => newId(), "type" => "setDone", "wid" => strOf(w["id"]), "exId" => strOf(e["id"]),
                         "entryIdx" => entryIdx(s, pos), "setIdx" => si, "at" => t[2] + o, "w" => t[0], "r" => t[1], "sec" => t[3], "side" => sides[j],
                         "sid" => row == null ? null : row["sid"], "off" => o == 0 ? null : o,
-                        "zeroEntered" => (t.size() > 4 && isTrue(t[4])) ? true : null };
+                        "zeroEntered" => (t.size() > 5 && isTrue(t[5]) && isNum(t[0]) && t[0] == 0.0) ? true : null };
                     ob.add(pack(ev));
                     n += 1;
                 }
@@ -1338,7 +1347,7 @@ module Core {
             var ticks = 0;
             var pv = s["p"].values();
             for (var k = 0; k < pv.size(); k += 1) {
-                if (pv[k].size() >= 4) { ticks += 1; }
+                if (pv[k].size() == 4 || !isTrue(pv[k][4])) { ticks += 1; }
             }
             return [toI(pr[0], 0) + ticks, toI(pr[1], all)];
         }

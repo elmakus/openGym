@@ -407,7 +407,7 @@ export class GarminWatch {
     if (r != null) row.r = r
     if (sec != null) row.sec = sec
     row.at = pat
-    s.p[pkey(e, pos, si)] = zero === true && w === 0 ? [w, r, pat, sec, true] : [w, r, pat, sec]
+    s.p[pkey(e, pos, si)] = zero === true && w === 0 ? [w, r, pat, sec, false, true] : [w, r, pat, sec]
     const ev = { id: this.newId(), type: 'setDone', wid: strOf(wk.id), exId: strOf(e.id), entryIdx: this.entryIdx(pos), setIdx: si, at }
     if (typeof row.sid === 'string') ev.sid = row.sid
     if (o !== 0) ev.off = o
@@ -486,13 +486,19 @@ export class GarminWatch {
   }
 
   /** Core.fix: a done set with new numbers, a moment later than its own tick, without hr. */
-  fix (pos, si, w, r) {
+  fix (pos, si, w, r, { zero = false } = {}) {
     const row = this.entryAt(pos)?.sets?.[si]
     if (!row || !isTrue(row.done)) return null
     let at = this.nowMs()
     const o = this.off()
     if (isNum(row.at) && row.at + o + 1 > at) at = row.at + o + 1
-    return this.tick(pos, si, w, r, { at })
+    const k = pkey(this.entryAt(pos), pos, si)
+    const had = this.s.p[k]
+    const newTick = had != null && (had.length === 4 || !isTrue(had[4]))
+    const ev = this.tick(pos, si, w, r, { at, zero: zero || (had?.[5] === true && had[0] === 0) })
+    if (ev && !newTick) this.s.p[k][4] = true
+    this.save()
+    return ev
   }
 
   /** Core.start + Actions.startNow. */

@@ -382,18 +382,18 @@ module Actions {
     }
 
     (:nofixui)
-    function saveFix(w, r) {
+    function saveFix(w, r, zeroEntered) {
     }
     //! Save on a set being fixed: the phone gets it as that set done again (Core.fix).
     (:fixui)
-    function saveFix(w, r) {
+    function saveFix(w, r, zeroEntered) {
         var f = G.fix;
         var s = G.state;
         var pos = f == null ? null : Core.posOf(s, f[0]);
         G.fix = null;
         if (pos != null) {
             var timed = Core.isTimed(Core.entryAt(s, pos));
-            Link.send(Core.fix(s, pos, f[1], f[2], w, timed ? null : r, timed ? r : null, null));
+            Link.send(Core.fixEntered(s, pos, f[1], f[2], w, timed ? null : r, timed ? r : null, null, zeroEntered));
             Rest.buzz([[40, 60]]);
         }
         G.changed();

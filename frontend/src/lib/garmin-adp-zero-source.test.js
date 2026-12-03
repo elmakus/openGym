@@ -30,10 +30,10 @@ describe('the Garmin watch sends zeroEntered only for a stepped zero', () => {
     expect(core).toMatch(/var zeroEntered = when\.size\(\) > 2 && isTrue\(when\[2\]\) && isNum\(w\) && w == 0\.0;/)
     expect(core).toMatch(/if \(zeroEntered\) \{ ev\["zeroEntered"\] = true; \}/)
     // a pending tick keeps the proof too (the full outbox's set waits there, Core.refill)
-    expect(core).toMatch(/s\["p"\]\[pkey\(e, pos, si, oneSide\)\] = zeroEntered \? \[w, r, pat, sec, true\] : \[w, r, pat, sec\];/)
-    expect(core).toMatch(/"zeroEntered" => \(t\.size\(\) > 4 && isTrue\(t\[4\]\)\) \? true : null/)
-    expect(core).toMatch(/had != null && had\.size\(\) >= 4/)
-    expect(core).toMatch(/pv\[k\]\.size\(\) >= 4/)
+    expect(core).toMatch(/s\["p"\]\[pkey\(e, pos, si, oneSide\)\] = zeroEntered \? \[w, r, pat, sec, false, true\] : \[w, r, pat, sec\];/)
+    expect(core).toMatch(/"zeroEntered" => \(t\.size\(\) > 5 && isTrue\(t\[5\]\) && isNum\(t\[0\]\) && t\[0\] == 0\.0\) \? true : null/)
+    expect(core).toMatch(/had != null && \(had\.size\(\) == 4 \|\| !isTrue\(had\[4\]\)\)/)
+    expect(core).toMatch(/pv\[k\]\.size\(\) == 4 \|\| !isTrue\(pv\[k\]\[4\]\)/)
   })
 
   it('tracks a changed draft step, resets it on a new row or side, and clears it on a positive weight', () => {
@@ -68,11 +68,29 @@ describe('the Garmin watch sends zeroEntered only for a stepped zero', () => {
     const stepped = new GarminWatch({ radio: { transmit () {} }, now: () => 1000 })
     stepped.s.w = { id: 'w', unit: 'kg', count: 1, cur: 0, entries: [{ id: '0017', i: 0, name: 'x', sets: [{ w: 0, r: 8 }] }] }
     expect(stepped.tick(0, 0, 0, 8, { zero: true })).toMatchObject({ w: 0, r: 8, zeroEntered: true })
-    expect(stepped.s.p['e0:0017#0']).toEqual([0, 8, 1000, null, true])
+    expect(stepped.s.p['e0:0017#0']).toEqual([0, 8, 1000, null, false, true])
 
     const ordinary = new GarminWatch({ radio: { transmit () {} }, now: () => 1000 })
     ordinary.s.w = { id: 'w', unit: 'kg', count: 1, cur: 0, entries: [{ id: '0017', i: 0, name: 'x', sets: [{ w: 0, r: 8 }] }] }
     expect(ordinary.tick(0, 0, 0, 8)).not.toHaveProperty('zeroEntered')
     expect(ordinary.s.p['e0:0017#0']).toEqual([0, 8, 1000, null])
   })
+})
+
+it('does not treat old corrections as new ticks or invent proof; keeps proof across corrections', () => {
+  const watch = new GarminWatch({ radio: { transmit () {} }, now: () => 1000 })
+  watch.s.w = { id: 'w', unit: 'kg', count: 1, cur: 0, entries: [{ id: '0017', i: 0, name: 'x', sets: [{ w: 0, r: 8, done: true }] }] }
+  const k = 'e0:0017#0'
+  watch.s.p[k] = [0, 8, 999, null, true]
+  expect(watch.fix(0, 0, 0, 9)).not.toHaveProperty('zeroEntered')
+  expect(watch.s.p[k][4]).toBe(true)
+  expect(watch.s.p[k][5]).toBeUndefined()
+  expect(watch.fix(0, 0, 0, 9, { zero: true }).zeroEntered).toBe(true)
+  expect(watch.s.p[k].slice(4)).toEqual([true, true])
+  expect(watch.fix(0, 0, 0, 10).zeroEntered).toBe(true)
+  expect(watch.fix(0, 0, 5, 10)).not.toHaveProperty('zeroEntered')
+  expect(watch.s.p[k].slice(4)).toEqual([true])
+  watch.tick(0, 0, 0, 8, { zero: true })
+  expect(watch.fix(0, 0, 0, 9).zeroEntered).toBe(true)
+  expect(watch.s.p[k].slice(4)).toEqual([false, true])
 })
