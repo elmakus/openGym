@@ -499,12 +499,15 @@ function adpOpenWeight(S, id, row, recommendation) {
   }
   if (recommendation == null && !prior) return row
   const before = prior ? prior.before : row.w
+  const beforeZero = before === 0 && (prior ? prior.beforeZero === true : row.adpZero === true)
   const w = recommendation == null ? before : storedWeight(S, id, recommendation, row.w)
   const out = { ...row }
   if (w === undefined) delete out.w
   else out.w = w
+  if (w === 0 && (beforeZero || (row.w === 0 && row.adpZero === true))) out.adpZero = true
+  else delete out.adpZero
   if (recommendation == null) delete out.adpWeight
-  else out.adpWeight = { before, after: w }
+  else out.adpWeight = { before, after: w, ...(beforeZero ? { beforeZero: true } : {}) }
   return out
 }
 

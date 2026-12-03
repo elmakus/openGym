@@ -70,6 +70,7 @@ export const mapSetWeights = (set, c, prev) => {
   } })
   if (out.w != null) out.w = c(out.w, p?.w)
   if (out.adpWeight) out.adpWeight = {
+    ...out.adpWeight,
     before: c(out.adpWeight.before, p?.adpWeight?.before),
     after: c(out.adpWeight.after, p?.adpWeight?.after),
   }

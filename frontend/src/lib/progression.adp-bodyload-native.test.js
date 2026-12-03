@@ -158,3 +158,16 @@ describe('ADP body-load boundaries and independent limbs', () => {
     expect(next(e, 80, config(assisted, { assisted: false, weight: 30 }))).toMatchObject({ kind: 'first', weight: 30 })
   })
 })
+
+it('keeps the original verified zero reversible without making a positive recommendation a zero fact', () => {
+  const e = entry(assisted, [row(0, 6, { adpZero: true }), open(0, { adpZero: true })])
+  const s = active(e, 80)
+  apply(s)
+  expect(e.sets[1].w).toBe(7.5)
+  expect(e.sets[1]).not.toHaveProperty('adpZero')
+  expect(e.sets[1].adpWeight).toMatchObject({ before: 0, after: 7.5, beforeZero: true })
+  e.sets[0].done = false
+  apply(s)
+  expect(e.sets[1]).toMatchObject({ w: 0, adpZero: true })
+  expect(e.sets[1]).not.toHaveProperty('adpWeight')
+})
