@@ -69,6 +69,10 @@ export const mapSetWeights = (set, c, prev) => {
     L: mapSetWeights(set.sides.L, c, p?.sides?.L), R: mapSetWeights(set.sides.R, c, p?.sides?.R),
   } })
   if (out.w != null) out.w = c(out.w, p?.w)
+  if (out.adpWeight) out.adpWeight = {
+    before: c(out.adpWeight.before, p?.adpWeight?.before),
+    after: c(out.adpWeight.after, p?.adpWeight?.after),
+  }
   if (Array.isArray(out.drops)) out.drops = out.drops.map((d, i) => ({ ...d, w: c(d.w, p?.drops?.[i]?.w) }))
   return out
 }

@@ -5,6 +5,9 @@ vi.mock('../lib/api.js', () => ({ api: vi.fn() }))
 
 import { DEF, useStore } from './useStore.js'
 import { copyRowAt } from '../lib/history.js'
+import { makeSideSet, setSideField, toggleSide, WEIGHT_ORIGIN_MANUAL } from '../lib/workout-model.js'
+import { inEntryUnit, storedTarget, storedWeight, viewRow } from '../lib/ex-unit.js'
+import { convertStateUnit } from '../lib/units.js'
 import { buildCompletedWorkout } from '../lib/finish-workout.js'
 import { patchSetIn } from '../lib/watch-sync.js'
 
@@ -91,5 +94,95 @@ describe('ADP exposure and anchor at the real store boundary', () => {
     expect(active()).not.toHaveProperty('adpTargetRirEnabled')
     expect(active().entries[0].planned).not.toHaveProperty('adpGoal')
     expect(anchors(active().entries[0])).toEqual([])
+  })
+})
+
+describe('ADP live weight corrections at the store boundary', () => {
+  const rows = () => active().entries[0].sets
+  const weights = () => rows().map(r => r.w)
+  const edit = (i, fields) => update(s => { Object.assign(s.active.entries[0].sets[i], fields) })
+  it('corrects inherited rows once, protects completed and manual rows, and restores on edit/undo', () => {
+    start([entry({ sets: [row(), row(), row({ w: 52.5, weightOrigin: WEIGHT_ORIGIN_MANUAL }), row(), row()] })])
+    edit(0, { done: true, r: 14, rir: 2 })
+    expect(weights()).toEqual([50, 55, 52.5, 55, 55])
+    edit(3, { done: true, r: 7, rir: 0 })
+    expect(weights()).toEqual([50, 55, 52.5, 55, 55])
+    edit(0, { r: 6 })
+    expect(weights()).toEqual([50, 45, 52.5, 55, 45])
+    edit(0, { r: 12 })
+    expect(weights()).toEqual([50, 50, 52.5, 55, 50])
+    edit(0, { r: 14 })
+    expect(weights()).toEqual([50, 55, 52.5, 55, 55])
+    edit(3, { done: false })
+    edit(0, { done: false })
+    expect(weights()).toEqual([50, 50, 52.5, 50, 50])
+    expect(rows().every(r => !Object.hasOwn(r, 'adpWeight'))).toBe(true)
+  })
+
+  it('uses the first watch completion after reload and restores open loads when excluded', () => {
+    start([entry({ sets: [row({ warmup: true, w: 25 }), row(), row(), row()] })])
+    update(s => { patchSetIn(s, { wid: 'w', exId: '0025', entryIdx: 0, setIdx: 2 }, { done: true, w: 50, r: 14, at: 2000 }) })
+    expect(weights()).toEqual([25, 55, 50, 55])
+    useStore.setState({ S: JSON.parse(localStorage.getItem('gym_state_v1')) })
+    update(s => { patchSetIn(s, { wid: 'w', exId: '0025', entryIdx: 0, setIdx: 1 }, { done: true, w: 45, r: 6, at: 1500 }) })
+    expect(anchors(active().entries[0])).toEqual([2])
+    expect(weights()).toEqual([25, 45, 50, 55])
+    update(s => { s.active.entries[0].noProg = true })
+    expect(weights()).toEqual([25, 45, 50, 50])
+  })
+
+  it('restores different original open loads, preserves manual edits and strips live provenance at finish', () => {
+    start([entry({ sets: [row(), row({ w: 47.5 }), row({ w: 0 }), row({ w: 40 })] })])
+    edit(0, { done: true, r: 14 })
+    expect(weights()).toEqual([50, 55, 55, 55])
+    edit(2, { w: 55, weightOrigin: WEIGHT_ORIGIN_MANUAL })
+    edit(3, { w: 60 })
+    edit(0, { r: 0 })
+    expect(weights()).toEqual([50, 47.5, 55, 60])
+    edit(0, { r: 14 })
+    expect(weights()).toEqual([50, 55, 55, 60])
+    const completed = buildCompletedWorkout(active(), { end: 4000 })
+    expect(completed.entries[0].sets.every(r => !Object.hasOwn(r, 'adpWeight'))).toBe(true)
+    expect(rows()[1].adpWeight).toEqual({ before: 47.5, after: 55 })
+    expect(copyRowAt(rows(), 1)[2]).not.toHaveProperty('adpWeight')
+  })
+
+  it.each([{ noProg: true }, { planned: { policy: 'adp', programme: true, reps: 12, repsMin: 8 } },
+    { plan: { kind: 'programme' } }, { sessionTarget: { id: 'scheduled' } }])('leaves overrides alone (%j)', extra => {
+    start([entry(extra)])
+    edit(0, { done: true, r: 14 })
+    expect(weights()).toEqual([50, 50, 50])
+    expect(rows().every(r => !Object.hasOwn(r, 'adpWeight'))).toBe(true)
+  })
+
+  it('waits for both sides, adjusts each open limb independently and preserves side metadata through edits', () => {
+    const paired = () => makeSideSet(row({ w: 20, r: 20 }))
+    start([entry({ id: '0190', target: { side: true, reps: 24, repsMin: 16, inc: 2.5 },
+      planned: { policy: 'adp', reps: 24, repsMin: 16 },
+      sets: [paired(), paired(), paired()] })])
+    update(s => { const e = s.active.entries[0]; e.sets[0] = toggleSide(setSideField(e.sets[0], 'L', 'r', 6), 'L') })
+    expect(rows()[1].sides.L.w).toBe(20)
+    update(s => { const e = s.active.entries[0]; e.sets[0] = toggleSide(setSideField(setSideField(e.sets[0], 'R', 'w', 25), 'R', 'r', 14), 'R') })
+    expect(rows()[1].sides.L.w).toBe(17.5)
+    expect(rows()[1].sides.R.w).toBe(27.5)
+    update(s => { const e = s.active.entries[0]; e.sets[1] = toggleSide(e.sets[1], 'L'); e.sets[2] = setSideField(e.sets[2], 'R', 'weightOrigin', WEIGHT_ORIGIN_MANUAL) })
+    update(s => { const e = s.active.entries[0]; e.sets[0] = toggleSide(e.sets[0], 'R') })
+    expect(rows()[1].sides).toMatchObject({ L: { w: 17.5, done: true }, R: { w: 20, done: false } })
+    expect(rows()[2].sides).toMatchObject({ L: { w: 20 }, R: { w: 27.5, weightOrigin: WEIGHT_ORIGIN_MANUAL } })
+    expect(buildCompletedWorkout(active(), { end: 4000 }).entries[0].sets[1].sides.L).not.toHaveProperty('adpWeight')
+  })
+
+  it('keeps the original load in the stored unit when the exercise is pinned and the profile unit changes', () => {
+    update(s => { s.exUnit = { '0025': { unit: 'lb' } } })
+    const S = state(), w = storedWeight(S, '0025', 100)
+    start([entry({ target: storedTarget(S, '0025', { reps: 12, repsMin: 8, inc: 5 }), sets: [row({ w }), row({ w }), row({ w })] })])
+    edit(0, { done: true, r: 14 })
+    expect(viewRow(state(), '0025', rows()[1]).w).toBe(110)
+    update(s => { inEntryUnit(s, 0, e => { e.sets[1].r = 11 }) })
+    expect(viewRow(state(), '0025', rows()[1]).adpWeight).toEqual({ before: 100, after: 110 })
+    update(s => { Object.assign(s, convertStateUnit(s, 'lb')) })
+    expect(rows()[1].w).toBe(110)
+    edit(0, { done: false })
+    expect(weights()).toEqual([100, 100, 100])
   })
 })

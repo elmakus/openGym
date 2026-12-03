@@ -18,7 +18,7 @@
 
 import { modeOf, repStep, rerampWarmups, isBw, isPerSide, barFloor, entryExcluded, entryRoutineId, lastAcrossRoutines, lastEntryFor, restPauseGoal } from './history.js'
 import { EXIDX, isAssisted, isLoadedEq, isBodyweightEq, defaultIncrement } from './exercises.js'
-import { isWarmupRow, isSideSet, syncSideAggregate, makeSideSet, isRestPauseSet, isFailureSet, setType } from './workout-model.js'
+import { isWarmupRow, isSideSet, syncSideAggregate, makeSideSet, isRestPauseSet, isFailureSet, setType, WEIGHT_ORIGIN_MANUAL } from './workout-model.js'
 import { rirOf } from './effort.js'
 import { normalizeRepRange } from './rep-range.js'
 import { targetRirOf } from './target-rir.ts'
@@ -29,6 +29,7 @@ import { backoffAt, isBackoff } from './backoff.js'
 import { usesBands, setBandsOf } from './bands.js'
 import { plateLoadsAround } from './plates.js'
 import { bodyLoadOf } from './bw-load.js'
+import { exView, viewTarget, viewRow, storedWeight } from './ex-unit.js'
 import { ownedWeightsFor, ownedKindFor, ownedUp, ownedDeload, ownedAround } from './dumbbells.js'
 
 export const POLICIES = ['off', 'linear', 'greyskull', 'double', 'steady', 'triple', 'undulating', 'density', 'ladder', 'time']
@@ -295,6 +296,51 @@ export function adpForSet(S, cfg, row, goal, effortEnabled, bodyweight = null, c
   if (!facts.sides) return decide(facts)
   const L = decide(facts.sides.L), R = decide(facts.sides.R)
   return L && R ? { sides: { L, R } } : null
+}
+
+// Reversible recommendations belong only to untouched open rows, in the stored unit.
+function adpOpenWeight(S, id, row, recommendation) {
+  if (row.done) return row
+  const prior = row.adpWeight
+  if (row.weightOrigin === WEIGHT_ORIGIN_MANUAL || (prior && row.w !== prior.after)) {
+    if (!prior) return row
+    const { adpWeight, ...kept } = row
+    return { ...kept, weightOrigin: WEIGHT_ORIGIN_MANUAL }
+  }
+  if (recommendation == null && !prior) return row
+  const before = prior ? prior.before : row.w
+  const w = recommendation == null ? before : storedWeight(S, id, recommendation, row.w)
+  if (!prior && w === row.w) return row
+  const out = { ...row }
+  if (w === undefined) delete out.w
+  else out.w = w
+  if (w === before) delete out.adpWeight
+  else out.adpWeight = { before, after: w }
+  return out
+}
+
+// The store calls this after stamping the anchor. Body-load and failure-only decisions
+// need their frozen logging evidence before they can use this same live path.
+export function applyAdpLiveWeights(S) {
+  const active = S.active
+  if (!active || active.editingWorkoutId) return
+  for (const entry of active.entries || []) {
+    if (entry.planned?.policy !== 'adp') continue
+    const anchor = entry.sets?.find(r => r.adpAnchor === true)
+    const cfg = { ...entry.target, id: entry.id, reps: entry.planned.reps, repsMin: entry.planned.repsMin }
+    const eligible = anchor && Object.hasOwn(entry.planned, 'adpGoal') && !entryExcluded(active, entry)
+      && !entry.planned.programme && entry.plan?.kind !== 'programme' && !entry.sessionTarget
+      && !isAssisted(cfg) && !isBodyweightEq(cfg.id) && EXIDX[cfg.id]?.eq !== 'weighted'
+    const decision = eligible ? adpForSet(exView(S, entry.id), viewTarget(S, entry.id, cfg),
+      viewRow(S, entry.id, anchor), entry.planned.adpGoal, false) : null
+    entry.sets = (entry.sets || []).map(row => {
+      const d = !isWarmupRow(row) && setType(row) === 'straight' && !setBandsOf(row).length ? decision : null
+      if (!isSideSet(row)) return adpOpenWeight(S, entry.id, row, d?.remaining)
+      const L = adpOpenWeight(S, entry.id, row.sides.L, d?.sides ? d.sides.L.remaining : d?.remaining)
+      const R = adpOpenWeight(S, entry.id, row.sides.R, d?.sides ? d.sides.R.remaining : d?.remaining)
+      return L === row.sides.L && R === row.sides.R ? row : syncSideAggregate({ ...row, sides: { L, R } })
+    })
+  }
 }
 
 // Back off by a factor, landing on something you can actually load. This remains the old policy

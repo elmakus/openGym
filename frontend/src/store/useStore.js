@@ -15,7 +15,7 @@ import { refillIfComplete } from '../lib/rotation.js'
 import { liftLegacy } from '../lib/sync-legacy.js'
 import { mergeStates, localExtras, stampChange, highestStamp, stampRestore, stampReplace, inUnitOf, keepReset, resetIdsOf, mergeResetIds, entryKey } from '../lib/sync-merge.js'
 import { convertStateUnit } from '../lib/units.js'
-import { stampAdpExposure } from '../lib/progression.js'
+import { stampAdpExposure, applyAdpLiveWeights } from '../lib/progression.js'
 import { pendingRefCount, settleMedia, loadPending } from '../lib/media-owed.js'
 import { keptHashes } from '../lib/media-refs.js'
 import { mediaStore, mediaStoreInUse } from '../lib/media-store.js'
@@ -1617,6 +1617,7 @@ export const useStore = create((set, get) => {
       // Equipment per gym (#808): the active gym's plates, dumbbells, bars and stacks are kept in
       // step with its profile, whichever side this change (or a sync before it) touched.
       syncGymInventory(S, prev)
+      if (S.active !== prev.active) applyAdpLiveWeights(S)
       // What the change removed, and which routines, workouts, settings and plan days it touched,
       // each with one time that comes after every stamp the copy already carries: a conflict then
       // keeps a removal and the edit made last, even from a device whose clock runs behind
