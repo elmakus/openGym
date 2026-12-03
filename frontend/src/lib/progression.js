@@ -423,10 +423,13 @@ export function compatibleHistoryView(S, cfg, planned) {
 // Last time on a planned entry uses the same history as its prescription.
 export function lastEntryForPlan(S, entry, rid = entry.rid) {
   const cfg = { ...entry.target, id: entry.id }
-  const routine = S.routines?.find(r => r.id === entry.rid)
-  const planned = entry.rid && !entry.planned?.policy
-    ? { ...entry.planned, policy: entry.plan?.policy ?? policyFor(cfg, routine, modeOf(cfg), profileRule(S)) } : entry.planned
-  const view = entry.noProg || entry.plan?.kind === 'programme' ? S : compatibleHistoryView(S, cfg, planned)
+  const routine = S.routines?.find(r => r.id === rid)
+  // A current rule says whether compatibility applies, not what a legacy slot was planned under.
+  const planned = rid && !entry.planned?.policy
+    ? (entry.plan?.policy ? { ...entry.planned, policy: entry.plan.policy }
+      : { policy: policyFor(cfg, routine, modeOf(cfg), profileRule(S)) }) : entry.planned
+  const view = entry.noProg || entry.plan?.kind === 'programme' || entry.planned?.programme === true
+    ? S : compatibleHistoryView(S, cfg, planned)
   return lastEntryFor(view, entry.id, rid)
 }
 

@@ -107,14 +107,15 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   const meaning = dbLoadFor(stored, cfg)
   const native = historyAs(stored, cfg.id, meaning)
   const planned = plannedOf(cfg)
-  if (typeof first === 'boolean' && modeOf(cfg) === 'reps') {
-    planned.policy = policyFor(cfg, routine, 'reps', profileRule(stored))
+  if (typeof first === 'boolean') {
+    if (modeOf(cfg) === 'reps') planned.policy = policyFor(cfg, routine, 'reps', profileRule(stored))
     planned.first = first
   }
   // A running programme's target for this exercise this week (lib/programmes.js) replaces the
   // policy's prescription: the weight from the %1RM, the reps from the routine, so neither the
   // policy nor "Your last session" moves numbers the programme set.
   const slot = noProg ? null : programmeSlot(stored, routine?.id, cfg.id, stored?.active?.d || todayISO())
+  if (slot && modeOf(cfg) === 'reps') planned.programme = true
   const scope = routine && !planned.policy ? { ...planned, policy: policyFor(cfg, routine, modeOf(cfg), profileRule(stored)) } : planned
   const st = noProg || slot ? native : compatibleHistoryView(native, cfg, scope)
   // `plan` is kept on the entry purely so the workout can explain the number it chose.
@@ -143,7 +144,7 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   // What the rows are built from: the routine's own, with a deload week's fewer sets.
   const rowCfg = cycle ? { ...cfg, sets: plan.sets } : cfg
   const policyKind = plan.kind
-  if (slot) plan = programmePlan(native, cfg, plan, slot, step)
+  if (slot) plan = programmePlan(st, cfg, plan, slot, step)
   const planReps = !startsFromLast(st) || plan.kind === 'programme'
   const fromLast = !noProg && policyKind === 'off' && !slot && startsFromLast(st)
   // Warm-ups ramp over the dumbbells you own when the profile lists them (issue #376): a rung

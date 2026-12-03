@@ -8,6 +8,9 @@ import {
   IMPORT_MAX_SEQUENCE, IMPORT_MAX_TARGETS, IMPORT_MAX_PROGRAMMES,
 } from './programmes.js'
 import { buildSessionEntries } from './session-start.js'
+import { lastEntryForPlan } from './progression.js'
+import { lastTimeBefore } from './set-trend.js'
+import { finishCompare } from './finish-compare.js'
 import { buildCompletedWorkout } from './finish-workout.js'
 import { isWarmupRow } from './workout-model.js'
 import { queueOf } from './queue.js'
@@ -315,6 +318,28 @@ describe.each(CLOCKS)('a session in a running programme (session-start.js), %s',
     const [compatible] = buildSessionEntries({ ...s, lastFrom: 'compatible' }, r)
     expect(compatible.plan).toEqual(native.plan)
     expect(work(compatible)).toEqual(work(native))
+  })
+
+  it('keeps programme Last time after finish and does not require a legacy position for programme Next', () => {
+    const s = state({ lastFrom: 'compatible', workouts: [logged('2026-01-05', BENCH, 90, 5, 'A')] })
+    const r = routine(s, 'A')
+    r.ex[0].weight = 45
+    r.ex[0].prog = 'linear'
+    s.workouts[0].entries[0].planned = { sets: 3, reps: 5, weight: 45, policy: 'linear', first: false }
+    saveProgramme(s, block({ weeks: [{ rpe: 8 }] }))
+    startProgramme(s, 'P', now())
+    const [live] = buildSessionEntries(s, r)
+    expect(live.plan.kind).toBe('programme')
+    expect(lastEntryForPlan(s, live).sets[0].w).toBe(90)
+    const finished = buildCompletedWorkout({ id: 'new', d: now(), start: Date.parse(now() + 'T10:00:00'), routineIds: ['A'], entries: [
+      { ...live, rid: 'A', sets: [{ w: 90, r: 5, done: true }] }
+    ] }, { end: Date.parse(now() + 'T11:00:00') })
+    expect.soft(lastTimeBefore(s, finished, finished.entries[0])?.sets[0].w).toBe(90)
+    // A legacy saved slot lacks a position; a current programme still has a native prescription.
+    const legacy = { ...finished, entries: [{ ...finished.entries[0], planned: undefined }] }
+    s.workouts.push(legacy)
+    const [next] = buildSessionEntries(s, r)
+    expect(finishCompare(s, legacy)[0].next).toMatchObject({ w: next.sets[0].w, r: next.sets[0].r })
   })
 
   it('a routine the programme does not schedule builds as always', () => {

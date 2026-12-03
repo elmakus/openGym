@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { swapActiveWorkoutExercise } from './sheets.jsx'
 import { EXDB } from './lib/exercises.js'
+import { buildCombinedEntries } from './lib/session-merge.js'
 import { DEF, useStore } from './store/useStore.js'
 import { useUI } from './store/useUI.js'
 
@@ -74,6 +75,25 @@ describe('active exercise swap sheet flow', () => {
     S.active.entries[1].planned = { sets: 1, reps: 5, weight: 40, first: true, policy: 'linear' }
     submitSwap(0, EXDB[2], { mode: 'reps', sets: 1, reps: 5, weight: 30, prog: 'linear' })
     expect(useStore.getState().S.active.entries.slice(0,2).map(e => e.planned.first)).toEqual([false, true])
+  })
+
+  it('keeps the known planned position of a fresh timed slot swapped to reps', () => {
+    const S = useStore.getState().S
+    const cfg = { id: '0025', mode: 'reps', sets: 1, reps: 5, weight: 30, prog: 'linear' }
+    const routine = { id: 'r', ex: [{ id: ids[0], mode: 'time', sets: 1, sec: 30 }] }
+    S.routines = [routine]
+    S.lastFrom = 'compatible'
+    S.workouts = [{ id: 'old', d: '2026-08-20', start: 1, entries: [{
+      id: cfg.id, rid: 'other', target: { ...cfg, weight: 90 },
+      planned: { sets: 1, reps: 5, weight: 30, policy: 'linear', first: true },
+      sets: [{ w: 90, r: 5, done: true }]
+    }] }]
+    S.active.entries = buildCombinedEntries(S, ['r']).entries
+    S.active.routineIds = ['r']
+    submitSwap(0, EXDB.find(e => e.id === cfg.id), cfg)
+    const [out] = useStore.getState().S.active.entries
+    expect(out.planned.first).toBe(true)
+    expect(out.sets[0].w).toBe(92.5)
   })
 
   it('invalidates a timed callback and replaces only the selected duplicate', () => {

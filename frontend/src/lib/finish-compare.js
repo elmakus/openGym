@@ -7,6 +7,7 @@ import { buildPlannedEntry } from './session-start.js'
 import { workoutAt, modeOf } from './history.js'
 import { setBandsOf } from './bands.js'
 import { usesCompatibleHistory, policyFor, profileRule } from './progression.js'
+import { programmeSlot } from './programmes.js'
 
 const workSets = entry => (Array.isArray(entry?.sets) ? entry.sets : [])
   .filter(s => s && s.done && !isWarmupRow(s) && Number(s.r) > 0)
@@ -73,6 +74,7 @@ export function finishCompare(st, w) {
     const cfg = routine && !routine.excludeFromProgression && !entry.noProg && !w.noProg
       ? (routine.ex || []).find(c => c?.id === entry.id) : null
     const scoped = cfg && usesCompatibleHistory(st, cfg, policyFor(cfg, routine, modeOf(cfg), profileRule(st)))
+      && !programmeSlot(st, routine.id, cfg.id, st.active?.d)
     let first = entry.planned?.first
     if (scoped && typeof first === 'boolean') {
       // Predict a repeat of the saved combination in its current routine order.

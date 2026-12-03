@@ -88,6 +88,10 @@ describe('gym split (#988)', () => {
     const entry = { ...built, rid: 'r', planned: { sets: 3, reps: 10 } }
     expect(lastEntryForPlan(S, entry)).toBeNull()
     expect(lastEntryForPlan(S, { ...entry, planned: undefined })).toBeNull()
+    const partial = { ...entry, planned: { sets: 3, reps: 10, first: true }, plan: undefined }
+    expect(lastEntryForPlan(S, partial)).toBeNull()
+    expect(lastEntryForPlan(S, { ...partial, plan: { policy: 'linear' } }).sets[0].w).toBe(15)
+    expect(partial.planned.policy).toBeUndefined()
     expect(lastEntryForPlan({ ...S, lastFrom: 'routine' }, entry).sets[0].w).toBe(15)
     expect(lastEntryForPlan({ ...S, lastFrom: 'any' }, entry).sets[0].w).toBe(15)
     expect(lastEntryForPlan(S, { ...entry, rid: undefined, planned: undefined }).sets[0].w).toBe(15)
