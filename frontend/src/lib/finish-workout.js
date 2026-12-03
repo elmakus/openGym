@@ -19,19 +19,36 @@ import { cleanBrand } from './gym-split.js'
 // saved workout, the server copy and every backup as a field nothing reads — on the row and on
 // each side of a per-side row, where the side keeps its own.
 //
-// Rows that carry neither are passed through by reference, so an ordinary session is the shape
-// it always was.
+// Rows that carry none of this bookkeeping are passed through by reference, so an ordinary
+// session is the shape it always was.
+//
+// adpZero/adpEffort/adpAnchor are evidence of a set that was actually logged. An open row can
+// carry the intended zero of its recommendation, but none of it is a fact yet; kept, a later
+// tick with no weight would read as a completed zero. Completed rows (and completed sides)
+// keep their evidence.
+const ADP_PROOF = ['adpZero', 'adpEffort', 'adpAnchor']
+const staleProof = row => !!row && row.done !== true && ADP_PROOF.some(key => key in row)
+const clearStaleProof = row => {
+  if (!staleProof(row)) return row
+  const out = { ...row }
+  for (const key of ADP_PROOF) delete out[key]
+  return out
+}
 function finishedRow(set) {
   if (!set) return set
-  const sideMarked = isSideSet(set) && [set.sides.L, set.sides.R].some(side => side.weightOrigin != null || side.adpWeight != null || side.adpReps != null)
+  const sideMarked = isSideSet(set) && [set.sides.L, set.sides.R].some(side => side.weightOrigin != null || side.adpWeight != null || side.adpReps != null || staleProof(side))
   // A set's own rest (#609) was for this session only, so it isn't kept with the workout.
-  if (set.planSec == null && set.weightOrigin == null && set.adpWeight == null && set.adpReps == null && set.restSec === undefined && !sideMarked) return set
+  if (set.planSec == null && set.weightOrigin == null && set.adpWeight == null && set.adpReps == null && set.restSec === undefined && !sideMarked && !staleProof(set)) return set
   const { planSec, weightOrigin, adpWeight, adpReps, restSec: _ownRest, ...rest } = set
   if (sideMarked) {
-    const side = ({ weightOrigin: _, adpWeight: _adp, adpReps: _reps, ...kept }) => kept
+    const side = ({ weightOrigin: _, adpWeight: _adp, adpReps: _reps, ...kept }) => clearStaleProof(kept)
     rest.sides = { ...rest.sides, L: side(rest.sides.L), R: side(rest.sides.R) }
+    // The row's aggregate zero is only evidence when both limbs still carry it; a side row can
+    // be built from a stale aggregate that one limb never backed.
+    if (rest.adpZero === true && !(rest.sides.L.adpZero === true && rest.sides.R.adpZero === true)) delete rest.adpZero
   }
-  return planSec == null || rest.done ? rest : { ...rest, sec: planSec }
+  const cleaned = clearStaleProof(rest)
+  return planSec == null || cleaned.done ? cleaned : { ...cleaned, sec: planSec }
 }
 
 // A session left open and finished hours later (the phone went back in the bag, Finish was

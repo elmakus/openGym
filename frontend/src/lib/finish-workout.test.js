@@ -95,6 +95,44 @@ describe('completed workout boundary', () => {
     expect(buildCompletedWorkout(active, { end: 2000 }).entries[0].sets[0]).toBe(rows[0])
   })
 
+  // An open ADP row can carry the intended zero of its recommendation (adpZero) plus the
+  // effort and anchor markers of the set it was suggested from. None of those is something
+  // that was logged. Saved, they would make a later late tick with no weight look like a
+  // completed zero and feed progression a fact the lifter never entered.
+  it('keeps completed ADP evidence but clears intent from an unfinished row', () => {
+    const proof = { adpZero: true, adpEffort: true, adpAnchor: true }
+    const active = {
+      id: 'a', d: '2026-12-03', start: 1000,
+      entries: [{ id: '0017', planned: { policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 } }, sets: [
+        { done: true, w: 0, r: 8, ...proof },
+        { done: false, w: 0, r: 8, ...proof },
+      ] }],
+    }
+    const sets = buildCompletedWorkout(active, { end: 2000 }).entries[0].sets
+    expect(sets[0]).toEqual({ done: true, w: 0, r: 8, ...proof })
+    expect(sets[1]).toEqual({ done: false, w: 0, r: 8 })
+  })
+
+  it('keeps the completed side of an unfinished per-side row, and clears the other side', () => {
+    const side = (done, extra) => ({ w: 0, r: 8, done, ...extra })
+    const active = {
+      id: 'a', d: '2026-12-03', start: 1000,
+      entries: [{ id: '0190', planned: { policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 } }, sets: [{
+        w: 0, r: 16, done: false, adpZero: true, adpEffort: true, adpAnchor: true,
+        sides: {
+          L: side(true, { adpZero: true, adpEffort: true }),
+          R: side(false, { adpZero: true, adpEffort: true }),
+        },
+      }] }],
+    }
+    const row = buildCompletedWorkout(active, { end: 2000 }).entries[0].sets[0]
+    expect(row.sides.L).toEqual({ w: 0, r: 8, done: true, adpZero: true, adpEffort: true })
+    expect(row.sides.R).toEqual({ w: 0, r: 8, done: false })
+    expect(row).not.toHaveProperty('adpZero')
+    expect(row).not.toHaveProperty('adpEffort')
+    expect(row).not.toHaveProperty('adpAnchor')
+  })
+
   it('mirrors routineIds → routineId, and tolerates a legacy scalar active.routineId', () => {
     const base = {
       id: 'w', d: '2026-08-08', start: 1,
