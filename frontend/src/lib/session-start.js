@@ -111,7 +111,7 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
     planned.policy = policyFor(cfg, routine, 'reps', profileRule(stored))
     planned.first = first
   }
-  const st = compatibleHistoryView(native, cfg, planned)
+  const st = noProg ? native : compatibleHistoryView(native, cfg, planned)
   // `plan` is kept on the entry purely so the workout can explain the number it chose.
   let plan = noProg ? { policy: 'off', kind: 'off' } : nextPrescription(st, cfg, routine)
   // The warm-up ramp and the prescription snap to the exercise's own increment (1.25 kg

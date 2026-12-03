@@ -301,7 +301,7 @@ export function compatibleHistoryView(S, cfg, planned) {
 
 // Last time on a planned entry uses the same history as its prescription.
 export function lastEntryForPlan(S, entry, rid = entry.rid) {
-  const view = compatibleHistoryView(S, { ...entry.target, id: entry.id }, entry.planned)
+  const view = entry.noProg ? S : compatibleHistoryView(S, { ...entry.target, id: entry.id }, entry.planned)
   return lastEntryFor(view, entry.id, rid)
 }
 

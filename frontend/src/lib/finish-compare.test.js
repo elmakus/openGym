@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { finishCompare, trendOf, holdTrendOf } from './finish-compare.js'
+import { buildCombinedEntries } from './session-merge.js'
+import { buildCompletedWorkout } from './finish-workout.js'
 
 const set = (w, r, extra = {}) => ({ w, r, done: true, ...extra })
 const routine = { id: 'r1', name: 'A', prog: 'linear', ex: [{ id: 'bench', sets: 3, reps: 5, weight: 60, mode: 'reps' }] }
@@ -22,6 +24,20 @@ describe('last time and next time on the finish summary (#324)', () => {
     expect(row.trend).toBe(1)
     expect(row.next).toBeTruthy()
     expect(row.next.w).toBeGreaterThanOrEqual(60)
+  })
+  it('predicts the next combined workout using the whole-session planned position', () => {
+    const a = { id: 'A', ex: [{ id: '0031', sets: 1, reps: 10, weight: 20 }] }
+    const b = { id: 'B', ex: [{ id: '0025', sets: 3, reps: 12, repsMin: 8, weight: 45, prog: 'double' }] }
+    const S = { unit: 'kg', routines: [a, b], workouts: [], exWeights: {}, lastFrom: 'compatible', startFrom: 'plan' }
+    const entries = buildCombinedEntries(S, ['A', 'B']).entries.map(e => ({
+      ...e, sets: e.sets.map(s => ({ ...s, done: true, r: 8 }))
+    }))
+    const now = buildCompletedWorkout({ id: 'w1', d: '2026-10-03', start: 1, routineIds: ['A', 'B'], entries }, { end: 2 })
+    S.workouts.push(now)
+    expect(now.entries[1].planned.first).toBe(false)
+    const next = buildCombinedEntries(S, ['A', 'B']).entries[1]
+    expect(next.target.reps).toBe(9)
+    expect(finishCompare(S, now).find(r => r.id === '0025').next).toMatchObject({ w: next.target.weight, r: next.target.reps })
   })
   it('a first time has no last, and a workout out of progression has no next', () => {
     const now = workout('w1', '2026-10-03', [set(60, 5)], { noProg: true })

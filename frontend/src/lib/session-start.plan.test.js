@@ -364,6 +364,16 @@ describe('compatible workouts', () => {
       expect(st.exWeights[BENCH].w).toBe(90)
     }
   })
+  it('keeps the native last regular load fallback for an excluded routine', () => {
+    const rehab = { ...routine('B', { reps: 10, repsMin: 10, weight: 0 }), excludeFromProgression: true }
+    const st = compatible([routine('A'), rehab])
+    train(st, ['A'], { w: 80, r: 12 })
+    const [entry] = start(st, ['B'])
+    expect(entry.noProg).toBe(true)
+    expect(entry.plan.kind).toBe('off')
+    expect(loads(entry)).toEqual([80, 80, 80])
+    expect(reps(entry)).toEqual([10, 10, 10])
+  })
   it('shares a completed range across routines regardless of the number of sets', () => {
     const st = compatible([routine('A'), routine('B', { sets: 4 })])
     train(st, ['A'], { w: 50, r: 12 })
