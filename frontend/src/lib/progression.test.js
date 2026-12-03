@@ -6,6 +6,7 @@ import {
   deloadFactorOf, DELOAD_FACTOR, POLICIES_FOR, DELOAD_AFTER, MAX_BW_SETS
 } from './progression.js'
 import { entryExcluded } from './history.js'
+import { exView, viewTarget, viewRow, storedWeight } from './ex-unit.js'
 import { EXDB, isAssisted } from './exercises.js'
 
 // A plainly loaded lift: more weight is harder. The first match used to be `assisted chest dip`,
@@ -1342,6 +1343,17 @@ describe('ADP with native exercise equipment', () => {
   it('uses per-limb rep targets, not the stored combined range', () => {
     const c = { ...cfg, side: true, repsMin: 16, reps: 24 }
     expect(decide({ unit: 'kg' }, c, { ...set, r: 24 })).toMatchObject({ remaining: 60, next: 62.5 })
+  })
+
+  it('uses the pinned exercise unit and stores only the recommended load back', () => {
+    const S = { unit: 'kg', exUnit: { [id]: { unit: 'lb' } } }
+    const c = { ...cfg, inc: storedWeight(S, id, 5) }
+    const row = { ...set, w: storedWeight(S, id, 100) }
+    const before = structuredClone(row)
+    const result = decide(exView(S, id), viewTarget(S, id, c), viewRow(S, id, row))
+    expect(result).toEqual({ remaining: 100, next: 105, limited: false })
+    expect(viewRow(S, id, { w: storedWeight(S, id, result.next) }).w).toBe(105)
+    expect(row).toEqual(before)
   })
 
   it('does not apply an external-load decision to unsupported plan shapes or band work', () => {
