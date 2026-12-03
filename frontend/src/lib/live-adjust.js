@@ -39,6 +39,11 @@ export function weightLadder (S, cfg, w, n = LADDER) {
 const rowOf = s => (isSideSet(s) ? (!s.sides.L.done ? s.sides.L : s.sides.R) : s)
 
 /** The effort scale `− +` walks on this profile, or null with effort off. */
+export function ratedEffortFor(S, fact) {
+  const actual = num(fact.rir) ?? (num(fact.rpe) == null ? null : 10 - fact.rpe)
+  return actual == null ? null : effortOf(S) === 'rpe' ? 10 - actual : actual
+}
+
 export function effortLadder (S, cur) {
   const kind = effortOf(S)
   if (!EFFORT[kind]) return null
@@ -79,7 +84,8 @@ export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS) {
     }
     if (fields.includes('e')) {
       const fact = e.planned?.policy === 'adp' ? row : s
-      const lad = effortLadder(S, fact.rir ?? fact.rpe ?? null)
+      const value = e.planned?.policy === 'adp' ? ratedEffortFor(S, fact) : fact.rir ?? fact.rpe ?? null
+      const lad = effortLadder(S, value)
       if (lad) out.e = { v: lad.v, t: lad.t, i: lad.i, ...(e.planned?.policy === 'adp' ? { f: lad.f } : {}) }
     }
   } catch { /* a list that cannot be worked out is left out: its buttons do not show */ }

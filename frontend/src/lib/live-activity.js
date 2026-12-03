@@ -52,7 +52,7 @@ import { ACTIONS, REST_ADD_SEC } from './live-layout.js'
 import { setBandsOf, bandText, bandsOf } from './bands.js'
 import { glanceOf, kindOf, plainLift, detailsFor, workButtons, restButtons, sessionDetails, detailRoom, bodyweightOf, KINDS } from './live-glance.js'
 import { setValues, sessionValues, heartSource, clip, effortText } from './live-tiles.js'
-import { adjustFor, stepped, NO_EFFORT } from './live-adjust.js'
+import { adjustFor, stepped, NO_EFFORT, ratedEffortFor } from './live-adjust.js'
 import { isPaused } from './workout-pause.js'
 import { liveHeartRate, onLiveHeartRate } from './phone-workout.js'
 import { makeWarmupAt, makeWorkAt, canBeWarmup, modeOf, EFFORT, effortOf } from './history.js'
@@ -178,9 +178,8 @@ function writeRating(row, f, v) {
 /**
  * The ADP facts the phone's surface can log once the page is asleep: the stored numbers it shows,
  * a zero explicitly entered or deliberately prescribed and displayed and the profile unit
- * they were captured in. Only a row whose two numbers are both factual; a per-side row needs both
- * limbs, else the surface would have to invent one. The logging-time Effort setting is frozen here
- * too, so a late tap never reads today's setting.
+ * they were captured in. Missing numbers stay missing; each limb is captured independently.
+ * The logging-time Effort setting is frozen here too, so a late tap never reads today's setting.
  */
 export function adpLiveSnapshot (S, A, entryIdx, setIdx) {
   const e = A?.entries?.[entryIdx]
@@ -195,7 +194,8 @@ export function adpLiveSnapshot (S, A, entryIdx, setIdx) {
     return { ...(w != null ? { w } : {}), ...(r != null ? { r } : {}), ...ratingSnapshot(row), ...(zeroFact(row) ? { z: true } : {}) }
   }
   if (isSideSet(s)) {
-    const L = sideOf(s.sides.L), R = sideOf(s.sides.R)
+    const L = { ...sideOf(s.sides.L), ...(s.sides.L.done ? { d: true } : {}) }
+    const R = { ...sideOf(s.sides.R), ...(s.sides.R.done ? { d: true } : {}) }
     const side = !s.sides.L.done ? 'L' : !s.sides.R.done ? 'R' : null
     return { ...base, L, R, ...(side ? { side } : {}) }
   }
@@ -227,7 +227,8 @@ export function applyLiveSnapshot (s, idx, setIdx, snapshot, side = null) {
   const snap = perSide
     ? (snapshot && (snapshot.L || snapshot.R) ? snapshot[side] : null)
     : (snapshot && !snapshot.L && !snapshot.R ? snapshot : null)
-  const w = num(snap?.w)
+  if (snap?.d === true) return false
+  const w = snapshot?.u != null && !['kg', 'lb'].includes(snapshot.u) ? null : num(snap?.w)
   if (w != null) {
     const previous = fact.w
     fact.w = snapshotWeight(s, e.id, w, snapshot?.u)
@@ -276,7 +277,7 @@ function setExtras (S, A, entryIdx, setIdx, needs, withAdj) {
   // set with the effort button there needs no chip: the button says it ("RIR 2").
   const unrated = !!tv.effort && /–$/.test(tv.effort)
   if (unrated) {
-    const last = lastEffort(e, setIdx)
+    const last = lastEffort(S, e, setIdx)
     if (last != null) out.tv = { ...(out.tv || tv), effortLast: clip(t('Last set: {0}', effortText(S, last))) }
   }
   const effortChip = unrated ? (out.tv?.effortLast ? ['effortLast'] : []) : btns.includes('effort') ? [] : ['effort']
@@ -345,11 +346,11 @@ function setExtras (S, A, entryIdx, setIdx, needs, withAdj) {
 const bytes = o => new TextEncoder().encode(JSON.stringify(o)).length
 
 /** The effort of the last rated work set of entry `e` before set `setIdx`, or null. */
-function lastEffort (e, setIdx) {
+function lastEffort (S, e, setIdx) {
   for (let i = Math.min(setIdx, (e.sets || []).length) - 1; i >= 0; i--) {
     const x = e.sets[i]
     if (!x?.done || isWarmupRow(x)) continue
-    const v = x.rir ?? x.rpe
+    const v = e.planned?.policy === 'adp' ? ratedEffortFor(S, x) : x.rir ?? x.rpe
     if (typeof v === 'number' && Number.isFinite(v)) return v
   }
   return null
@@ -529,6 +530,7 @@ export function applyAdjust (s, idx, setIdx, field, value, ev = {}) {
   const adp = e.planned?.policy === 'adp'
   const perSide = isSideSet(row)
   const side = perSide ? (adp && ev.side ? ev.side : !row.sides.L.done ? 'L' : 'R') : null
+  if (adp && field === 'w' && ev.unit != null && !['kg', 'lb'].includes(ev.unit)) return false
   if (adp && (ev.side != null && (!perSide || !['L', 'R'].includes(ev.side)) || side && row.sides[side].done)) return false
   let next
   if (field === 'e' && !adp) {
@@ -631,7 +633,8 @@ export function applyLiveEvents (events, getState) {
         handlers.setDone(idx, i, {
           at: num(ev.at),
           ...(typeof effort === 'boolean' ? { effort } : {}),
-          ...(adp ? { beforeTick: (s, side) => applyLiveSnapshot(s, idx, i, snapshot, side) } : {}),
+          ...(adp ? { beforeTick: (s, side) => applyLiveSnapshot(s, idx, i, snapshot, side),
+            ...(isSideSet(set) && (snapshot?.L || snapshot?.R) ? { sides: ['L', 'R'].filter(k => snapshot[k] && snapshot[k].d !== true) } : {}) } : {}),
         })
       }
     } else if (ev.type === 'next' && ours) {
@@ -662,7 +665,9 @@ export function applyLiveEvents (events, getState) {
       const adp = at && A.entries[idx].planned?.policy === 'adp'
       // A delayed effort/limb adjustment must not go through a setter using today's scale/side.
       const value = adp && ev.field === 'w' ? snapshotWeight(st.S, A.entries[idx].id, num(ev.value), ev.unit) : num(ev.value)
-      const own = at && ev.type === 'adjust' && value != null && !(adp && (ev.field === 'e' || ev.side != null)) && handlers?.adjust?.(idx, i, ev.field, value)
+      const safeUnit = !adp || ev.field !== 'w' || ev.unit == null || ['kg', 'lb'].includes(ev.unit)
+      const own = at && ev.type === 'adjust' && value != null && safeUnit && !(adp && (ev.field === 'e' || ev.side != null)) &&
+        (adp ? handlers?.adjust?.(idx, i, ev.field, value, { zeroEntered: ev.zeroEntered === true && ev.value === 0 }) : handlers?.adjust?.(idx, i, ev.field, value))
       if (at && !own && st?.update) st.update(s => { if (ev.type === 'warm') applyWarmToggle(s, idx, i); else applyAdjust(s, idx, i, ev.field, ev.value, ev) })
     } else if (ev.type === 'addSet' && ours) {
       if (!handlers) break

@@ -216,15 +216,15 @@ describe('ADP zero evidence in widget replay', () => {
   })
 })
 
-it('keeps a completed ADP limb factual when the widget logs the other limb', () => {
+it('rejects a combined widget tick even if one ADP limb was already logged', () => {
   const before = { w: 20, r: 8, done: true, rir: 1, adpEffort: true }
   const row = { w: 20, r: 16, done: false, sides: { L: before, R: { w: 5, r: 8, done: false } } }
   const s = S({ id: 'w1', entries: [entry('0017', [row], { planned: { policy: 'adp' }, target: { side: true } })] })
   W.applyWidgetSet(s, { id: 's', type: 'setDone', wid: 'w1', exId: '0017', entryIdx: 0, setIdx: 0, w: 0, r: 16, zeroEntered: true })
   const out = s.active.entries[0].sets[0]
   expect(out.sides.L).toEqual(before)
-  expect(out.sides.R).toMatchObject({ w: 0, r: 8, done: true, adpZero: true })
-  expect(out).toMatchObject({ w: 20, r: 16, done: true })
+  expect(out.sides.R).toEqual({ w: 5, r: 8, done: false })
+  expect(out).toMatchObject({ w: 20, r: 16, done: false })
   expect(out).not.toHaveProperty('adpZero')
 })
 
@@ -256,4 +256,18 @@ it('a captured unknown zero does not borrow proof from a newer recommendation', 
   const s = S({ id: 'w', entries: [entry('0017', [set({ sid: 'stable', w: 0, adpZero: true })], { planned: { policy: 'adp' } })] })
   W.applyWidgetSet(s, { id: 'tick', wid: 'w', sid: 'stable', w: 0, r: 8, unit: 'kg', at: 1 })
   expect(s.active.entries[0].sets[0].adpZero).toBeUndefined()
+})
+
+it('records captured Effort and absence of rating rather than the current row rating', () => {
+  const s = S({ id: 'w', entries: [entry('0017', [set({ sid: 'stable', rir: 2 })], { planned: { policy: 'adp' } })] }, { effort: 'rir' })
+  expect(W.buildLogger(s).sets[0].effort).toBe(true)
+  W.applyWidgetSet(s, { id: 'tick', wid: 'w', sid: 'stable', unit: 'kg', w: 30, r: 8, effort: false })
+  const row = s.active.entries[0].sets[0]
+  expect(row.adpEffort).toBe(false)
+  expect(row).not.toHaveProperty('rir')
+})
+
+it('does not display invented planned numbers for an ADP widget row missing its reps', () => {
+  const s = S({ id: 'w', entries: [entry('0017', [set({ sid: 'stable', r: undefined })], { planned: { policy: 'adp' } })] })
+  expect(W.buildLogger(s)).toMatchObject({ sets: [], more: true })
 })

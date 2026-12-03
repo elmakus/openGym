@@ -51,11 +51,16 @@ struct WorkoutActivityAttributes: ActivityAttributes {
             var w: Double?
             var r: Double?
             var z: Bool?
+            var f: String? = nil
+            var v: Double? = nil
+            var d: Bool? = nil
         }
         struct Adp: Codable, Hashable {
             var w: Double?
             var r: Double?
             var z: Bool?
+            var f: String? = nil
+            var v: Double? = nil
             var u: String?
             var e: Bool?
             var side: String?
@@ -96,6 +101,7 @@ struct WorkoutActivityAttributes: ActivityAttributes {
 
     /// A list − and + walk along: the values (stored), as shown, and where the set is.
     struct Adjust: Codable, Hashable {
+        var f: String? = nil
         var v: [Double]
         var t: [String]
         var i: Int
@@ -638,8 +644,8 @@ enum LiveActivityTick {
         guard let cur = state.cur, sameSet(cur, exId: exId, entryIdx: entryIdx, setIdx: setIdx, sid: sid) else { return }
         if queue {
             var ev: [String: Any] = [
-                "id": UUID().uuidString, "type": "setDone", "wid": wid, "exId": exId,
-                "entryIdx": entryIdx, "setIdx": setIdx, "at": (now.timeIntervalSince1970 * 1000).rounded(),
+                "id": UUID().uuidString, "type": "setDone", "wid": wid, "exId": cur.exId,
+                "entryIdx": cur.entryIdx, "setIdx": cur.setIdx, "at": (now.timeIntervalSince1970 * 1000).rounded(),
             ]
             if let sid = cur.sid, !sid.isEmpty { ev["sid"] = sid }
             if let adp = cur.adp {
@@ -693,7 +699,7 @@ enum LiveActivityTick {
         // here: the first one went.
         guard let cur = state.cur, sameSet(cur, entryIdx: entryIdx, sid: sid), let target = state.nextUnitStart else { return }
         enqueue(activity, [
-            "id": UUID().uuidString, "type": "next", "wid": wid, "fromEntryIdx": entryIdx,
+            "id": UUID().uuidString, "type": "next", "wid": wid, "fromEntryIdx": cur.entryIdx,
             "at": (now.timeIntervalSince1970 * 1000).rounded(),
         ])
         var next = state
@@ -795,18 +801,24 @@ enum LiveActivityTick {
         guard value.isFinite else { return }
         var ev: [String: Any] = [
             "id": UUID().uuidString, "type": "adjust", "wid": wid, "exId": cur.exId,
-            "entryIdx": entryIdx, "setIdx": setIdx, "field": field, "value": value,
+            "entryIdx": cur.entryIdx, "setIdx": cur.setIdx, "field": field, "value": value,
             "at": (now.timeIntervalSince1970 * 1000).rounded(),
         ]
         if let sid = cur.sid, !sid.isEmpty { ev["sid"] = sid }
-        if field == "w" || field == "r", var adp = cur.adp {
+        if var adp = cur.adp {
+            if let u = adp.u { ev["unit"] = u }
+            if let side = adp.side { ev["side"] = side }
+            if field == "w", value == 0, j != at { ev["zeroEntered"] = true }
+            if field == "e", let f = list.f { ev["scale"] = f }
             if let side = adp.side, side == "L" || side == "R" {
                 var limb = (side == "L" ? adp.L : adp.R) ?? SetInfo.AdpSide(w: nil, r: nil, z: nil)
                 if field == "w" { limb.w = value; limb.z = value == 0 ? true : nil }
-                else { limb.r = value }
+                else if field == "r" { limb.r = value }
+                else if field == "e", let f = list.f { limb.f = f; limb.v = value }
                 if side == "L" { adp.L = limb } else { adp.R = limb }
             } else if field == "w" { adp.w = value; adp.z = value == 0 ? true : nil }
-            else { adp.r = value }
+            else if field == "r" { adp.r = value }
+            else if field == "e", let f = list.f { adp.f = f; adp.v = value }
             cur.adp = adp
         }
         enqueue(activity, ev)
@@ -890,12 +902,14 @@ enum LiveActivityTick {
         }
         let id = UUID().uuidString
         var ev: [String: Any] = ["id": id, "type": kind, "wid": wid, "at": (now.timeIntervalSince1970 * 1000).rounded()]
+        let matched = sid != nil && state.cur?.sid == sid ? state.cur : nil
         switch kind {
-        case "prev": ev["fromEntryIdx"] = entryIdx
+        case "prev": ev["fromEntryIdx"] = matched?.entryIdx ?? entryIdx
         case "warm":
-            ev["exId"] = exId; ev["entryIdx"] = entryIdx; ev["setIdx"] = setIdx
-            if let cur = state.cur, cur.entryIdx == entryIdx, cur.setIdx == setIdx, let row = cur.sid { ev["sid"] = row }
-        case "addSet": ev["exId"] = exId; ev["entryIdx"] = entryIdx
+            ev["exId"] = matched?.exId ?? exId; ev["entryIdx"] = matched?.entryIdx ?? entryIdx; ev["setIdx"] = matched?.setIdx ?? setIdx
+            if let row = matched?.sid { ev["sid"] = row }
+            else if let cur = state.cur, cur.entryIdx == entryIdx, cur.setIdx == setIdx, let row = cur.sid { ev["sid"] = row }
+        case "addSet": ev["exId"] = matched?.exId ?? exId; ev["entryIdx"] = matched?.entryIdx ?? entryIdx
         default: ev["on"] = !(state.paused ?? false)
         }
         enqueue(activity, ev)
@@ -1121,6 +1135,7 @@ enum WidgetLogger {
             if let bw = set["bw"] as? Bool { ev["bw"] = bw }
             if let rir = set["rir"] as? NSNumber { ev["rir"] = rir }
             if let rpe = set["rpe"] as? NSNumber { ev["rpe"] = rpe }
+            if let effort = set["effort"] as? Bool { ev["effort"] = effort }
             if let i = weightIndex(set, st), let v = (set["w"] as? [String: Any])?["v"] as? [NSNumber], i < v.count {
                 ev["w"] = v[i]
                 if v[i].doubleValue == 0, ((st["ze"] as? Bool) == true || (set["zeroIntent"] as? Bool) == true) { ev["zeroEntered"] = true }

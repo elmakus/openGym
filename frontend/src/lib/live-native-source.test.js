@@ -365,3 +365,12 @@ it('widget producers attach zero evidence from a changed weight step or captured
   expect(swift).toContain('if v[i].doubleValue == 0, ((st["ze"] as? Bool) == true || (set["zeroIntent"] as? Bool) == true) { ev["zeroEntered"] = true }')
   expect(swift.match(/st\.removeValue\(forKey: "ze"\)/g)).toHaveLength(2)
 })
+
+it('keeps the Android broadcast identity distinct and carries the captured Effort scale', () => {
+  const note = read('../../android/app/src/main/java/ch/duartesantos/opengym/WorkoutNotification.java')
+  expect(note).toMatch(/i\.setData\(new Uri\.Builder\(\)[\s\S]{0,180}appendPath\(sid\)/)
+  expect(note.match(/rowAction\(ctx, code, i\)/g)).toHaveLength(3)
+  expect(card).toContain('ev.put("scale", scale)')
+  expect(activity).toContain('ev["scale"] = f')
+  expect(activity).toContain('limb.f = f; limb.v = value')
+})

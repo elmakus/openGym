@@ -211,3 +211,18 @@ describe('delayed ADP adjustments retain the captured meaning', () => {
     expect(calls).toEqual([])
   })
 })
+
+it('does not re-complete a limb already done when the live card was drawn', () => {
+  localStorage.clear(); L._resetLiveActivity()
+  const row = { sid: 'side', w: 20, r: 8, done: false, sides: { L: { w: 20, r: 4, done: true }, R: { w: 15, r: 4, done: false } } }
+  const s = S({ id: 'w', entries: [entry('0190', [row])] })
+  const snapshot = L.adpLiveSnapshot(s, s.active, 0, 0)
+  expect(snapshot.L.d).toBe(true)
+  row.sides.L.done = false
+  const calls = []
+  const unbind = L.bindLiveActions({ setDone: (...args) => calls.push(args) })
+  try {
+    L.applyLiveEvents([{ id: 'side', type: 'setDone', wid: 'w', sid: 'side', adp: snapshot }], () => ({ S: s }))
+    expect(calls[0][2].sides).toEqual(['R'])
+  } finally { unbind() }
+})

@@ -339,7 +339,7 @@ final class WorkoutNotification {
                         .putExtra(WorkoutCardReceiver.EXTRA_WID, wid).putExtra(WorkoutCardReceiver.EXTRA_SET, setKey)
                         .putExtra(WorkoutCardReceiver.EXTRA_SID, setSid)
                         .putExtra(WorkoutCardReceiver.EXTRA_FIELD, field).putExtra(WorkoutCardReceiver.EXTRA_DIR, dir);
-                return new Notification.Action.Builder(null, t.isEmpty() ? (dir < 0 ? "\u2212" : "+") : t, PendingIntent.getBroadcast(ctx, code, i, FLAGS)).build();
+                return new Notification.Action.Builder(null, t.isEmpty() ? (dir < 0 ? "\u2212" : "+") : t, rowAction(ctx, code, i)).build();
             }
             case "prev": case "warm": case "addSet": case "pause": {
                 if (cur == null && !"pause".equals(k)) return null;
@@ -348,7 +348,7 @@ final class WorkoutNotification {
                         .putExtra(WorkoutCardReceiver.EXTRA_WID, wid).putExtra(WorkoutCardReceiver.EXTRA_SET, setKey)
                         .putExtra(WorkoutCardReceiver.EXTRA_SID, setSid)
                         .putExtra(WorkoutCardReceiver.EXTRA_KIND, k);
-                return t.isEmpty() ? null : new Notification.Action.Builder(null, t, PendingIntent.getBroadcast(ctx, code, i, FLAGS)).build();
+                return t.isEmpty() ? null : new Notification.Action.Builder(null, t, rowAction(ctx, code, i)).build();
             }
             case "finish": {
                 if (title.isEmpty()) return null;
@@ -435,12 +435,22 @@ final class WorkoutNotification {
         return head + ": " + cur.optString("exName", "") + (line.isEmpty() ? "" : ", " + line) + (big.isEmpty() ? "" : " \u00b7 " + big);
     }
 
+    // Extras do not distinguish PendingIntents. Keep a rendered row's token tied to that row.
+    private static PendingIntent rowAction(Context ctx, int code, Intent i) {
+        String sid = i.getStringExtra(WorkoutCardReceiver.EXTRA_SID);
+        if (sid != null && !sid.isEmpty()) {
+            i.setData(new Uri.Builder().scheme("opengym-action").authority("row")
+                    .appendPath(i.getStringExtra(WorkoutCardReceiver.EXTRA_WID)).appendPath(sid).build());
+        }
+        return PendingIntent.getBroadcast(ctx, code, i, FLAGS);
+    }
+
     private static Notification.Action action(Context ctx, String what, String wid, String setKey, String setSid, String title, int code) {
         Intent i = new Intent(ctx, WorkoutCardReceiver.class).setAction(what)
                 .putExtra(WorkoutCardReceiver.EXTRA_WID, wid)
                 .putExtra(WorkoutCardReceiver.EXTRA_SET, setKey)
                 .putExtra(WorkoutCardReceiver.EXTRA_SID, setSid);
-        PendingIntent pi = PendingIntent.getBroadcast(ctx, code, i, FLAGS);
+        PendingIntent pi = rowAction(ctx, code, i);
         return new Notification.Action.Builder(null, title, pi).build();
     }
 

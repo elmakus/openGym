@@ -197,6 +197,7 @@ final class WidgetLogger {
                     if (!unit.isEmpty()) ev.put("unit", unit);
                     if (set.has("mode")) ev.put("mode", set.optString("mode", ""));
                     if (set.has("bw")) ev.put("bw", set.optBoolean("bw", false));
+                    if (set.has("effort")) ev.put("effort", set.getBoolean("effort"));
                     if (set.has("rir") && !set.isNull("rir")) {
                         double rir = set.optDouble("rir", Double.NaN);
                         if (!Double.isNaN(rir)) ev.put("rir", rir);

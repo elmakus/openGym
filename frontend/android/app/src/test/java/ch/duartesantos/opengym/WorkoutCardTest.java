@@ -325,4 +325,26 @@ public class WorkoutCardTest {
         st.getJSONObject("cur").put("img", "exercise-media/gif/0025.mp4");
         assertNull(WorkoutCard.stillPath(st));
     }
+    @Test
+    public void ratingStepRetainsItsScaleAndSideWhenLoggedLater() throws Exception {
+        JSONObject st = laid();
+        JSONObject cur = st.getJSONObject("cur");
+        cur.put("sid", "p1");
+        cur.put("adp", new JSONObject().put("u", "kg").put("e", true).put("side", "R")
+                .put("L", new JSONObject().put("w", 20).put("r", 4).put("d", true))
+                .put("R", new JSONObject().put("w", 15).put("r", 4)));
+        cur.put("adj", new JSONObject().put("e", new JSONObject().put("f", "rpe")
+                .put("v", new JSONArray().put(-1).put(8)).put("t", new JSONArray().put("–").put("8")).put("i", 0)));
+        WorkoutCard.Move m = WorkoutCard.adjust(st, "w1", "0:1", "p1", "e", 1, NOW);
+        assertNotNull(m);
+        assertEquals("kg", m.event.getString("unit"));
+        assertEquals("rpe", m.event.getString("scale"));
+        assertEquals("R", m.event.getString("side"));
+        WorkoutCard.Move log = WorkoutCard.logSet(m.state, "w1", "0:1", "p1", NOW + 1);
+        JSONObject adp = log.event.getJSONObject("adp");
+        assertEquals(8, adp.getJSONObject("R").getDouble("v"), 1e-9);
+        assertEquals("rpe", adp.getJSONObject("R").getString("f"));
+        assertEquals(4, adp.getJSONObject("R").getInt("r"));
+        assertFalse(adp.getJSONObject("L").has("v"));
+    }
 }

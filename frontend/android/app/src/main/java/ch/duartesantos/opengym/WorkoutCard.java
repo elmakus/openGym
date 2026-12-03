@@ -445,14 +445,21 @@ final class WorkoutCard {
             JSONObject c = next.getJSONObject("cur");
             c.getJSONObject("adj").getJSONObject(field).put("i", j);
             JSONObject adp = c.optJSONObject("adp");
-            if (adp != null && ("w".equals(field) || "r".equals(field))) {
+            if (adp != null) {
                 String side = adp.optString("side", "");
+                if (adp.has("u")) ev.put("unit", adp.getString("u"));
+                if ("L".equals(side) || "R".equals(side)) ev.put("side", side);
+                if ("w".equals(field) && value == 0 && j != at) ev.put("zeroEntered", true);
+                String scale = list.optString("f", "");
+                if ("e".equals(field) && !scale.isEmpty()) ev.put("scale", scale);
                 JSONObject limb = "L".equals(side) || "R".equals(side) ? adp.optJSONObject(side) : null;
                 if (limb != null) {
-                    limb.put(field, value);
+                    if ("e".equals(field)) { if (!scale.isEmpty()) { limb.put("f", scale); limb.put("v", value); } }
+                    else limb.put(field, value);
                     if ("w".equals(field)) { if (value == 0) limb.put("z", true); else limb.remove("z"); }
                 } else if (!adp.has("L") && !adp.has("R")) {
-                    adp.put(field, value);
+                    if ("e".equals(field)) { if (!scale.isEmpty()) { adp.put("f", scale); adp.put("v", value); } }
+                    else adp.put(field, value);
                     if ("w".equals(field)) { if (value == 0) adp.put("z", true); else adp.remove("z"); }
                 }
             }

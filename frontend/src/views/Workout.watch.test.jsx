@@ -269,7 +269,7 @@ describe('ADP intended zero through the real store', () => {
     act(() => useStore.getState().update(s => { s.active.entries[0].sets[0].done = false }))
     expect(rows()[1]).toMatchObject({ done: true, w: 0, adpZero: true, adpAnchor: true })
   })
-  it('a widget tick preserves the completed limb and does not confirm a missing load on the other', () => {
+  it('a combined widget tick leaves both ADP limbs untouched', () => {
     setup()
     act(() => useStore.getState().update(s => {
       s.active.entries[0].sets[1] = { w: 0, r: 12, done: false, sides: {
@@ -277,11 +277,10 @@ describe('ADP intended zero through the real store', () => {
         R: { w: 0, r: 6, done: false, adpZero: true },
       } }
     }))
+    const before = structuredClone(rows()[1])
     tick('widget', {})
     expect(rows()[1].sides.L).toMatchObject({ w: 0, r: 6, done: true, adpZero: true, adpEffort: true })
-    expect(rows()[1].sides.R).toMatchObject({ done: true })
-    expect(rows()[1].sides.R).not.toHaveProperty('adpZero')
-    expect(rows()[1]).not.toHaveProperty('adpZero')
+    expect(rows()[1]).toEqual(before)
   })
   it('a native replacement of a phone tick must not inherit its logging-time effort', () => {
     setup()

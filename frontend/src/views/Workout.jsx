@@ -2614,7 +2614,7 @@ function ActiveWorkout() {
   tickRowRef.current = (idx, i, opts) => {
     const row = useStore.getState().S.active?.entries?.[idx]?.sets?.[i]
     const open = row && isSideSet(row) ? ['L', 'R'].filter(k => !row.sides?.[k]?.done) : []
-    if (open.length) open.forEach(k => liveToggleRef.current(idx, i, k, opts))
+    if (isSideSet(row)) open.filter(k => !opts.sides || opts.sides.includes(k)).forEach(k => liveToggleRef.current(idx, i, k, opts))
     else liveToggleRef.current(idx, i, null, opts)
   }
   // − and + from a live widget on a plain set: this screen's own setter (cascade, warm-up ramp),
@@ -2624,12 +2624,12 @@ function ActiveWorkout() {
     addSet,
     togglePause,
     finish: () => { if (!useStore.getState().S.active?.editingWorkoutId) finishWorkoutSheet({ onDiscard: discardWorkout }) },
-    adjust: (idx, i, field, v) => {
+    adjust: (idx, i, field, v, meta) => {
       const st = useStore.getState().S
       const e = st.active?.entries?.[idx]
       const row = e?.sets?.[i]
       if (!row || row.done || row.sides) return false
-      if (field === 'w') setField(idx, i, 'w', shownWeight(st, e.id, v))
+      if (field === 'w') setField(idx, i, 'w', shownWeight(st, e.id, v), meta?.zeroEntered ? { blank: false } : undefined)
       else if (field === 'r') setField(idx, i, 'r', Math.max(0, Math.round(v)))
       else if (field === 'e') {
         const sc = EFFORT[effortOf(st)]
@@ -2642,22 +2642,22 @@ function ActiveWorkout() {
   // Log set on the Home Screen widget: the same tick, once the widget's numbers are in the row
   // (lib/widget-logger.js puts them there first).
   useEffect(() => bindWidgetActions({
-    setDone: (idx, i, { at, beforeTick }) => {
+    setDone: (idx, i, { at, beforeTick, effort }) => {
       const A = useStore.getState().S.active
       if (!A || A.editingWorkoutId || A.entries?.[idx]?.sets?.[i]?.done) return
-      tickRowRef.current(idx, i, { quiet: true, logEffort: null, beforeTick, loggedAt: beforeTick ? at : undefined })
+      tickRowRef.current(idx, i, { quiet: true, logEffort: typeof effort === 'boolean' ? effort : null, beforeTick, loggedAt: beforeTick ? at : undefined })
       if (at) mutEntry(idx, en => { const set = en.sets[i]; if (set?.done) set.at = at })
     },
   }), [])
   useEffect(() => bindLiveActions({
-    setDone: (idx, i, { at, effort, beforeTick }) => {
+    setDone: (idx, i, { at, effort, beforeTick, sides }) => {
       const A = useStore.getState().S.active
       if (!A || A.editingWorkoutId || A.entries?.[idx]?.sets?.[i]?.done) return
       const restBefore = useUI.getState().timer
       // Log set on a hold that is running: the hold ends there, with what was held up to the tap.
       const wk = useUI.getState().work
       if (wk?.owner && wk.owner.idx === idx && wk.owner.i === i && useUI.getState().finishWorkEarly) { useUI.getState().finishWorkEarly(at || Date.now()); return }
-      tickRowRef.current(idx, i, { logEffort: typeof effort === 'boolean' ? effort : null, ...(beforeTick ? { beforeTick, loggedAt: at } : {}) })
+      tickRowRef.current(idx, i, { logEffort: typeof effort === 'boolean' ? effort : null, sides, ...(beforeTick ? { beforeTick, loggedAt: at } : {}) })
       if (!at) return
       mutEntry(idx, en => { const set = en.sets[i]; if (set?.done) set.at = at })
       // The rest this tick started began at the tap, which the Lock Screen has been counting
@@ -2677,7 +2677,7 @@ function ActiveWorkout() {
     addSet: idx => liveMoreRef.current.addSet(idx),
     pause: on => { if (on !== isPaused(useStore.getState().S.active)) liveMoreRef.current.togglePause() },
     finish: () => liveMoreRef.current.finish(),
-    adjust: (idx, i, field, v) => liveMoreRef.current.adjust(idx, i, field, v),
+    adjust: (idx, i, field, v, meta) => liveMoreRef.current.adjust(idx, i, field, v, meta),
   }), [])
 
   // After the finished exercise folded away (toggle, above): the new current one is the next thing

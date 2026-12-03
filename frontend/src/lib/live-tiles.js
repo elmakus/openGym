@@ -22,6 +22,7 @@ import { activeGym, gymLabel, gymsOf } from './gym-inventory.js'
 import { sanitizeHr } from './heart-rate.js'
 import { activeKcal, bodyKgFor } from './active-energy.js'
 import { plannedType } from './health-connect.js'
+import { ratedEffortFor } from './live-adjust.js'
 import { TILES } from './live-layout.js'
 import { recordBaseline, recordHint, recordHintText, recordHintsOn } from './set-records.js'
 import { sessionHistory } from './backfill.js'
@@ -168,7 +169,11 @@ export function setValues (S, A, entryIdx, setIdx, keys, opts = {}) {
           break
         }
         case 'reps': { const r = numish(row.r); if (mode === 'reps' && r != null) put(k, fmtNum(Math.round(r))); break }
-        case 'effort': if (mode !== 'cardio' && effortOf(S) !== 'none') put(k, effortText(S, s.rir ?? s.rpe ?? null)); break
+        case 'effort': {
+          const fact = s.sides ? (!s.sides.L?.done ? s.sides.L : s.sides.R) : s
+          if (mode !== 'cardio' && effortOf(S) !== 'none') put(k, effortText(S, e.planned?.policy === 'adp' ? ratedEffortFor(S, fact) : s.rir ?? s.rpe ?? null))
+          break
+        }
         case 'warm': put(k, warm ? t('Warm-up') : t('Work set')); break
         case 'time': {
           if (mode === 'time') { const sec = numish(row.sec) ?? numish(cfg.sec); if (sec != null) put(k, `${Math.round(sec)} s`) }
