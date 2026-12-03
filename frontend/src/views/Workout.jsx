@@ -72,7 +72,7 @@ import { bindWatchActions, markDiscarded, watchTickRest, applyRestStep, restAtFo
 import { bestSetFor } from '../lib/exercise-history.js'
 import { bindLiveActions } from '../lib/live-activity.js'
 import { bindWidgetActions } from '../lib/widget-logger.js'
-import { isWarmupRow, isFailureSet, toggleFailure, isDropSet, isRestPauseSet, isClusterSet, dropsOf, clustersOf, addDrop, addCluster, removeDropAt, removeClusterAt, setDropAt, setClusterAt, nextDropWeight, nextBurstReps, isSideSet, makeSideSet, setSideField, toggleSide, addSideDrop, removeSideDropAt, setSideDropAt, addSideCluster, removeSideClusterAt, setSideClusterAt, WEIGHT_ORIGIN_MANUAL, markWarmupEdited } from '../lib/workout-model.js'
+import { isWarmupRow, isFailureSet, toggleFailure, isDropSet, isRestPauseSet, isClusterSet, dropsOf, clustersOf, addDrop, addCluster, removeDropAt, removeClusterAt, setDropAt, setClusterAt, nextDropWeight, nextBurstReps, isSideSet, makeSideSet, setSideField, toggleSide, addSideDrop, removeSideDropAt, setSideDropAt, addSideCluster, removeSideClusterAt, setSideClusterAt, WEIGHT_ORIGIN_MANUAL, markWarmupEdited, markAdpRepEdited } from '../lib/workout-model.js'
 import { canMoveActiveWorkoutUnit, moveActiveWorkoutUnit, canMoveActiveWorkoutEntry, moveActiveWorkoutEntry, moveActiveWorkoutUnitTo } from '../lib/active-workout-order.js'
 import { useListReorder } from '../lib/use-list-reorder.js'
 import { nextOpenSet, workoutKeyAction } from '../lib/workout-keys.js'
@@ -310,7 +310,10 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
   // stays right. The done tick goes through onToggleSide → toggle() instead, so ticking a side
   // still fires the rest timer / auto-advance / workout-complete flow.
   const setSide = (i, side, field, v) => {
-    if (field !== 'w') return mutSet(i, row => markWarmupEdited(setSideField(row, side, field, v), field))
+    if (field !== 'w') return mutSet(i, row => {
+      const next = markWarmupEdited(setSideField(row, side, field, v), field)
+      return field === 'r' && entry.planned?.policy === 'adp' && !isWarmupRow(row) ? markAdpRepEdited(next, side) : next
+    })
     update(s => inEntryUnit(s, entryIdx, e => {
       const prev = e.sets[i]?.sides?.[side]?.w
       const row = setSideField(e.sets[i], side, field, v)
@@ -1644,6 +1647,7 @@ function ActiveWorkout() {
   const setField = (idx, i, field, v) => mutEntry(idx, e => {
     const prev = e.sets[i]?.w
     if (v == null) delete e.sets[i][field]; else e.sets[i][field] = v
+    if (field === 'r' && e.planned?.policy === 'adp' && !isWarmupRow(e.sets[i])) e.sets[i] = markAdpRepEdited(e.sets[i])
     // Typing a duration IS the new plan, the same way ticking the row ends it: a plan a displaced
     // hold put aside must not outrank what you just typed, or the field would read 45 and the ▶
     // would still hold the 30 the row was asking for before.
@@ -2536,12 +2540,15 @@ function ActiveWorkout() {
         if (!set) return
         if (oneSide) {
           if (w != null) en.sets[i] = setSideField(en.sets[i], oneSide, 'w', w)
-          if (r != null) en.sets[i] = setSideField(en.sets[i], oneSide, 'r', r)
+          if (r != null) {
+            en.sets[i] = setSideField(en.sets[i], oneSide, 'r', r)
+            if (en.planned?.policy === 'adp') en.sets[i] = markAdpRepEdited(en.sets[i], oneSide)
+          }
           if (eff) en.sets[i] = setSideField(en.sets[i], oneSide, eff[0], eff[1])
           return
         }
         if (w != null) set.w = w
-        if (r != null) set.r = r
+        if (r != null) { set.r = r; if (en.planned?.policy === 'adp') set.adpReps = { manual: true } }
         if (sec != null) set.sec = sec   // a hold: the seconds it lasted on the watch
         if (eff) { delete set.rpe; delete set.rir; set[eff[0]] = eff[1] }
       })

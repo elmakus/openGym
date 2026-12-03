@@ -19,7 +19,7 @@ import { t } from './i18n.js'
 import { fmtNum, exerciseNameText } from './format.js'
 import { modeOf, isBw, repStep, bestWeightForEntry } from './history.js'
 import { shownWeight, exUnitOf } from './ex-unit.js'
-import { isWarmupRow, isSideSet, syncSideAggregate } from './workout-model.js'
+import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited } from './workout-model.js'
 import { upcomingSets } from './live-activity.js'
 import { weightLadder, LADDER, withNumbers } from './live-adjust.js'
 import { glanceOf, detailsFor, kindOf } from './live-glance.js'
@@ -137,7 +137,7 @@ export function applyWidgetSet (s, ev) {
   const e = idx >= 0 ? A.entries[idx] : null
   const row = e?.sets?.[ev.setIdx]
   if (!row || row.done) return false
-  let next = withNumbers(row, { w: num(ev.w), r: num(ev.r), sec: num(ev.sec) })
+  let next = widgetNumbers(e, row, { w: num(ev.w), r: num(ev.r), sec: num(ev.sec) })
   if (isSideSet(next)) next = syncSideAggregate({ ...next, sides: { L: { ...next.sides.L, done: true }, R: { ...next.sides.R, done: true } } })
   next = { ...next, done: true, at: num(ev.at) || Date.now() }
   delete next.planSec
@@ -152,6 +152,11 @@ export function applyWidgetSet (s, ev) {
  * Applies the events not applied yet, in order, and returns the ids done with: applied now,
  * applied before, or about a workout that is not running any more.
  */
+function widgetNumbers(entry, row, nums) {
+  const next = withNumbers(row, nums)
+  return nums.r != null && entry.planned?.policy === 'adp' && !isWarmupRow(row) ? markAdpRepEdited(next) : next
+}
+
 export function applyWidgetEvents (events, getState) {
   if (!Array.isArray(events)) return []
   const applied = readApplied()
@@ -170,7 +175,7 @@ export function applyWidgetEvents (events, getState) {
           st.update(s => {
             const a = s.active
             const nums = { w: num(ev.w), r: num(ev.r), sec: num(ev.sec) }
-            s.active = { ...a, entries: a.entries.map((x, k) => (k === idx ? { ...x, sets: x.sets.map((y, i) => (i === ev.setIdx ? withNumbers(y, nums) : y)) } : x)) }
+            s.active = { ...a, entries: a.entries.map((x, k) => (k === idx ? { ...x, sets: x.sets.map((y, i) => (i === ev.setIdx ? widgetNumbers(x, y, nums) : y)) } : x)) }
           })
           handlers.setDone(idx, ev.setIdx, { at: num(ev.at) })
         } else {

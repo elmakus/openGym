@@ -10,6 +10,8 @@ import { inEntryUnit, storedTarget, storedWeight, viewRow } from '../lib/ex-unit
 import { convertStateUnit } from '../lib/units.js'
 import { buildCompletedWorkout } from '../lib/finish-workout.js'
 import { patchSetIn } from '../lib/watch-sync.js'
+import { applyAdjust } from '../lib/live-activity.js'
+import { applyWidgetEvents, bindWidgetActions } from '../lib/widget-logger.js'
 
 const row = (extra = {}) => ({ w: 50, r: 12, done: false, ...extra })
 const entry = (extra = {}) => ({
@@ -184,5 +186,40 @@ describe('ADP live weight corrections at the store boundary', () => {
     expect(rows()[1].w).toBe(110)
     edit(0, { done: false })
     expect(weights()).toEqual([100, 100, 100])
+  })
+})
+
+describe('ADP live repetition hints', () => {
+  const rows = () => active().entries[0].sets
+  it('clamps actual side counts separately and protects a manually adjusted limb', () => {
+    start([entry({ id: '0190', target: { side: true, reps: 24, repsMin: 16, inc: 2.5 },
+      planned: { policy: 'adp', reps: 24, repsMin: 16 },
+      sets: [0, 1, 2].map(() => makeSideSet(row({ w: 20, r: 20 }))) })])
+    update(s => {
+      const e = s.active.entries[0]
+      e.sets[0] = toggleSide(setSideField(e.sets[0], 'L', 'r', 6), 'L')
+      e.sets[0] = toggleSide(setSideField(e.sets[0], 'R', 'r', 14), 'R')
+    })
+    expect(rows()[1].sides).toMatchObject({ L: { r: 8 }, R: { r: 12 } })
+    update(s => { applyAdjust(s, 0, 1, 'r', 9) })
+    update(s => {
+      const e = s.active.entries[0]
+      e.sets[0] = setSideField(e.sets[0], 'L', 'r', 10)
+      e.sets[0] = setSideField(e.sets[0], 'R', 'r', 10)
+    })
+    expect(rows()[1].sides).toMatchObject({ L: { r: 9 }, R: { r: 10 } })
+    const saved = buildCompletedWorkout(active(), { end: 3000 })
+    expect(saved.entries[0].sets.every(r => !r.adpReps && !r.sides?.L.adpReps && !r.sides?.R.adpReps)).toBe(true)
+  })
+
+  it('does not replace actual widget reps in the separate numbers-before-tick store update', () => {
+    start([entry()])
+    update(s => Object.assign(s.active.entries[0].sets[0], { done: true, at: 2000, r: 14 }))
+    expect(rows()[1].r).toBe(12)
+    const off = bindWidgetActions({ setDone: (i, j) => update(s => { s.active.entries[i].sets[j].done = true }) })
+    try {
+      applyWidgetEvents([{ id: 'rep-override', type: 'setDone', wid: 'w', exId: '0025', entryIdx: 0, setIdx: 1, r: 7, w: 55, at: 3000 }], () => useStore.getState())
+      expect(rows()[1]).toMatchObject({ done: true, r: 7 })
+    } finally { off() }
   })
 })

@@ -249,6 +249,7 @@ const sideOf = value => {
   if (v.rpe != null) out.rpe = v.rpe
   if (v.weightOrigin === WEIGHT_ORIGIN_MANUAL) out.weightOrigin = WEIGHT_ORIGIN_MANUAL
   if (v.adpWeight) out.adpWeight = v.adpWeight
+  if (v.adpReps) out.adpReps = v.adpReps
   // A side can carry its own intensifier (issue #60): drop-sets and rest-pause bursts are logged
   // per limb, exactly like the main set, so the same {type, drops, clusters} shape rides on the
   // side. Reuses the row-level helpers below (addDrop/dropsOf/…), which read this very shape.
@@ -306,6 +307,13 @@ export function setSideField(row, side, field, value) {
   if (value == null && (field === 'rir' || field === 'rpe')) delete cur[field]
   else cur[field] = value
   return syncSideAggregate({ ...base, sides: { ...base.sides, [side]: cur } })
+}
+
+// An explicit rep edit is no longer an inherited ADP hint.
+export function markAdpRepEdited(row, side) {
+  if (!isSideSet(row)) return { ...row, adpReps: { manual: true } }
+  const mark = key => side && side !== key ? row.sides[key] : { ...row.sides[key], adpReps: { manual: true } }
+  return syncSideAggregate({ ...row, sides: { L: mark('L'), R: mark('R') } })
 }
 
 // Flip one side's done tick, resyncing the row's own done (true only when both sides are).

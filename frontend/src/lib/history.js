@@ -1192,7 +1192,7 @@ export function cascadeWeight(rows, from, value, side, backoffStep = 0, opts = {
   }
   const setSideWeight = (row, key) => {
     const current = row.sides?.[key]
-    if (!current || current.done === true || current.weightOrigin === WEIGHT_ORIGIN_MANUAL || !inherits(current.w)) return row
+    if (!current || current.done === true || current.weightOrigin === WEIGHT_ORIGIN_MANUAL || current.adpWeight || !inherits(current.w)) return row
     const nextSide = setWeight(current)
     return syncSideAggregate({ ...row, sides: { ...row.sides, [key]: nextSide } })
   }
@@ -1207,7 +1207,7 @@ export function cascadeWeight(rows, from, value, side, backoffStep = 0, opts = {
       let out = row
       for (const key of sides) out = setSideWeight(out, key)
       next[j] = out
-    } else if (!isSideSet(row) && !row.done && row.weightOrigin !== WEIGHT_ORIGIN_MANUAL && inherits(row.w)) {
+    } else if (!isSideSet(row) && !row.done && row.weightOrigin !== WEIGHT_ORIGIN_MANUAL && !row.adpWeight && inherits(row.w)) {
       next[j] = setWeight(row)
     }
   }
@@ -1422,6 +1422,7 @@ const NOT_COPIED = ['done', 'at', 'planSec', 'weightOrigin', 'adpAnchor', 'adpWe
 const bare = src => {
   const out = { ...src }
   for (const k of NOT_COPIED) delete out[k]
+  if (out.adpReps?.manual) delete out.adpReps
   return out
 }
 function copyOfRow(src) {

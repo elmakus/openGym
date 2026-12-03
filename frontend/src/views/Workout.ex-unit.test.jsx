@@ -148,3 +148,45 @@ describe('a weight typed into one set of a pyramid', () => {
     expect(S.active.entries[1].sets.map(s => s.w)).toEqual([62.5, 62.5, 62.5])
   })
 })
+
+describe('ADP native list weight edits', () => {
+  const rows = () => useStore.getState().S.active.entries[0].sets
+  const loads = () => rows().map(r => r.w)
+  const mountAdp = () => {
+    mount([{ ...entry(BENCH, [work(50), work(50), work(50), work(50)], { reps: 12, repsMin: 8, inc: 2.5 }),
+      planned: { policy: 'adp', reps: 12, repsMin: 8, adpGoal: null } }])
+  }
+  const completeAnchor = r => act(() => useStore.getState().update(s => Object.assign(s.active.entries[0].sets[0], { done: true, r }), false))
+  const startAdp = r => { mountAdp(); completeAnchor(r) }
+  const typeField = (i, v, field = 0) => act(() => {
+    const input = [...container.querySelectorAll('.wl-unit .stp input')].filter((_, j) => j % 2 === field)[i]
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+    set.call(input, String(v))
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const undoAnchor = () => act(() => useStore.getState().update(s => { s.active.entries[0].sets[0].done = false }, false))
+
+  it.each([[10, 50], [14, 55]])('keeps manual later row separate when the anchor %s reps recommends %s', (r, suggested) => {
+    startAdp(r)
+    expect(loads()).toEqual([50, suggested, suggested, suggested])
+    typeField(1, 52.5)
+    expect(loads()).toEqual([50, 52.5, suggested, suggested])
+    undoAnchor()
+    expect(loads()).toEqual([50, 52.5, 50, 50])
+  })
+
+  it('T67 clamps inherited rep hints and preserves manually entered and completed reps', () => {
+    mountAdp()
+    typeField(1, 9, 1)
+    completeAnchor(6)
+    expect(rows().map(r => r.r)).toEqual([6, 9, 8, 8])
+    act(() => useStore.getState().update(s => Object.assign(s.active.entries[0].sets[2], { done: true, r: 7 }), false))
+    completeAnchor(10)
+    expect(rows().map(r => r.r)).toEqual([10, 9, 7, 10])
+    completeAnchor(14)
+    expect(rows().map(r => r.r)).toEqual([14, 9, 7, 12])
+    // A remaining completed work set becomes the replacement anchor.
+    undoAnchor()
+    expect(rows().slice(1).map(r => r.r)).toEqual([9, 7, 8])
+  })
+})

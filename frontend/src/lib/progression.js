@@ -310,12 +310,40 @@ function adpOpenWeight(S, id, row, recommendation) {
   if (recommendation == null && !prior) return row
   const before = prior ? prior.before : row.w
   const w = recommendation == null ? before : storedWeight(S, id, recommendation, row.w)
-  if (!prior && w === row.w) return row
   const out = { ...row }
   if (w === undefined) delete out.w
   else out.w = w
-  if (w === before) delete out.adpWeight
+  if (recommendation == null) delete out.adpWeight
   else out.adpWeight = { before, after: w }
+  return out
+}
+
+// Rep hints use actual reps, not the effort-normalized value used for the load decision.
+function adpRepHints(anchor, cfg) {
+  const stride = repStep(cfg)
+  const { repsMin, reps } = normalizeRepRange(cfg.reps, cfg.repsMin, stride)
+  const clamp = (r, scale = 1) => Math.max(repsMin / scale, Math.min(reps / scale, r))
+  if (isSideSet(anchor)) {
+    const L = clamp(anchor.sides.L.r, stride), R = clamp(anchor.sides.R.r, stride)
+    return { L, R, total: L + R }
+  }
+  const total = clamp(anchor.r)
+  const per = Math.round(total / stride)
+  return { total, L: per, R: per }
+}
+
+function adpOpenReps(row, hint) {
+  if (row.done || row.adpReps?.manual || row.weightOrigin === WEIGHT_ORIGIN_MANUAL) return row
+  const prior = row.adpReps
+  if (hint == null && !prior) return row
+  const before = prior ? prior.before : row.r
+  const r = hint ?? before
+  if (!prior && r === row.r) return row
+  const out = { ...row }
+  if (r === undefined) delete out.r
+  else out.r = r
+  if (r === before) delete out.adpReps
+  else out.adpReps = { before }
   return out
 }
 
@@ -333,11 +361,12 @@ export function applyAdpLiveWeights(S) {
       && !isAssisted(cfg) && !isBodyweightEq(cfg.id) && EXIDX[cfg.id]?.eq !== 'weighted'
     const decision = eligible ? adpForSet(exView(S, entry.id), viewTarget(S, entry.id, cfg),
       viewRow(S, entry.id, anchor), entry.planned.adpGoal, false) : null
+    const hints = decision ? adpRepHints(anchor, cfg) : null
     entry.sets = (entry.sets || []).map(row => {
       const d = !isWarmupRow(row) && setType(row) === 'straight' && !setBandsOf(row).length ? decision : null
-      if (!isSideSet(row)) return adpOpenWeight(S, entry.id, row, d?.remaining)
-      const L = adpOpenWeight(S, entry.id, row.sides.L, d?.sides ? d.sides.L.remaining : d?.remaining)
-      const R = adpOpenWeight(S, entry.id, row.sides.R, d?.sides ? d.sides.R.remaining : d?.remaining)
+      if (!isSideSet(row)) return adpOpenReps(adpOpenWeight(S, entry.id, row, d?.remaining), d ? hints.total : null)
+      const L = adpOpenReps(adpOpenWeight(S, entry.id, row.sides.L, d?.sides ? d.sides.L.remaining : d?.remaining), d ? hints.L : null)
+      const R = adpOpenReps(adpOpenWeight(S, entry.id, row.sides.R, d?.sides ? d.sides.R.remaining : d?.remaining), d ? hints.R : null)
       return L === row.sides.L && R === row.sides.R ? row : syncSideAggregate({ ...row, sides: { L, R } })
     })
   }

@@ -23,12 +23,12 @@ import { cleanBrand } from './gym-split.js'
 // it always was.
 function finishedRow(set) {
   if (!set) return set
-  const sideMarked = isSideSet(set) && [set.sides.L, set.sides.R].some(side => side.weightOrigin != null || side.adpWeight != null)
+  const sideMarked = isSideSet(set) && [set.sides.L, set.sides.R].some(side => side.weightOrigin != null || side.adpWeight != null || side.adpReps != null)
   // A set's own rest (#609) was for this session only, so it isn't kept with the workout.
-  if (set.planSec == null && set.weightOrigin == null && set.adpWeight == null && set.restSec === undefined && !sideMarked) return set
-  const { planSec, weightOrigin, adpWeight, restSec: _ownRest, ...rest } = set
+  if (set.planSec == null && set.weightOrigin == null && set.adpWeight == null && set.adpReps == null && set.restSec === undefined && !sideMarked) return set
+  const { planSec, weightOrigin, adpWeight, adpReps, restSec: _ownRest, ...rest } = set
   if (sideMarked) {
-    const side = ({ weightOrigin: _, adpWeight: _adp, ...kept }) => kept
+    const side = ({ weightOrigin: _, adpWeight: _adp, adpReps: _reps, ...kept }) => kept
     rest.sides = { ...rest.sides, L: side(rest.sides.L), R: side(rest.sides.R) }
   }
   return planSec == null || rest.done ? rest : { ...rest, sec: planSec }
