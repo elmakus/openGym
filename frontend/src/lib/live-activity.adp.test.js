@@ -243,3 +243,18 @@ it('retains actual flat-event RPE and rejects explicitly invalid source units', 
     expect(s.active.entries[0].sets[0]).toMatchObject({ w: 50, adpUnverified: true })
   } finally { unbind() }
 })
+
+it('changes the ADP live action revision when the same row facts or effort settings change', () => {
+  const a = { id: 'w', cur: 0, entries: [entry('0017', [set({ sid: 'stable', w: 30 })])] }
+  const revision = (over = {}) => L.buildLiveActivity(S(a, over)).state.cur.adpRev
+  const original = revision()
+  expect(original).toBeTypeOf('string')
+  expect(revision()).toBe(original)
+  a.entries[0].sets[0].w = 35
+  expect(revision()).not.toBe(original)
+  const changed = revision()
+  expect(revision({ effort: 'rpe' })).not.toBe(changed)
+  expect(revision({ effort: 'none' })).not.toBe(changed)
+  a.entries[0].planned.policy = 'double'
+  expect(revision()).toBeUndefined()
+})

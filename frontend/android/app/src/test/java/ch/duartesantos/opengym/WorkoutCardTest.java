@@ -347,4 +347,23 @@ public class WorkoutCardTest {
         assertEquals(4, adp.getJSONObject("R").getInt("r"));
         assertFalse(adp.getJSONObject("L").has("v"));
     }
+    @Test
+    public void aSameRowChangeInvalidatesOldRenderedAdpActions() throws Exception {
+        JSONObject st = laid();
+        JSONObject cur = st.getJSONObject("cur");
+        cur.put("sid", "stable");
+        cur.put("adpRev", "page-one");
+        cur.put("adp", new JSONObject().put("w", 80).put("r", 8));
+        assertTrue(WorkoutCard.sameRevision(cur, "page-one"));
+        assertFalse(WorkoutCard.sameRevision(cur, null));
+        WorkoutCard.Move step = WorkoutCard.adjust(st, "w1", "0:1", "stable", "w", 1, NOW);
+        assertNotNull(step);
+        assertTrue(WorkoutCard.sameRevision(step.state.getJSONObject("cur"), "page-one"));
+        cur.put("adpRev", "page-two");
+        assertFalse(WorkoutCard.sameRevision(cur, "page-one"));
+        assertTrue(WorkoutCard.sameRevision(cur, "page-two"));
+        cur.remove("adpRev");
+        assertTrue(WorkoutCard.sameRevision(cur, null));
+        assertFalse(WorkoutCard.sameRevision(cur, "page-one"));
+    }
 }

@@ -27,6 +27,7 @@ public class WorkoutCardReceiver extends BroadcastReceiver {
     static final String EXTRA_WID = "wid";
     static final String EXTRA_SET = "set";
     static final String EXTRA_SID = "sid";
+    static final String EXTRA_ADP_REV = "adpRev";
     private static final Object LOCK = new Object();
 
     @Override
@@ -44,6 +45,8 @@ public class WorkoutCardReceiver extends BroadcastReceiver {
             JSONObject state = WorkoutNotification.state(ctx);
             // A button from a card of a workout that is over, or one drawn before the last move.
             if (attrs == null || state == null || wid == null || !wid.equals(WorkoutNotification.wid(attrs))) return;
+            if ((LOG.equals(intent.getAction()) || ADJ.equals(intent.getAction()))
+                    && !WorkoutCard.sameRevision(WorkoutCard.cur(state), intent.getStringExtra(EXTRA_ADP_REV))) return;
             switch (intent.getAction()) {
                 case LOG: move = WorkoutCard.logSet(state, wid, set, sid, now); break;
                 case NEXT: move = WorkoutCard.nextExercise(state, wid, set, sid, now); break;

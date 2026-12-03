@@ -26,7 +26,7 @@ describe('iOS glance (WidgetViews.swift)', () => {
     expect(model.match(/since = g\.el == true/g)).toHaveLength(2)
   })
   it('draws the steppers on the Lock Screen and in the island, with the adjust intent', () => {
-    expect(between(views, 'struct GlanceSteps', 'struct GlanceLockView')).toMatch(/AdjustSetIntent\(wid: attributes\.wid, entryIdx: c\.entryIdx, setIdx: c\.setIdx, field: f, dir: dir, sid: c\.sid\)/)
+    expect(between(views, 'struct GlanceSteps', 'struct GlanceLockView')).toMatch(/AdjustSetIntent\(wid: attributes\.wid, entryIdx: c\.entryIdx, setIdx: c\.setIdx, field: f, dir: dir, sid: c\.sid, adpRev: c\.adpRev\)/)
     expect(between(views, 'struct GlanceLockView', 'struct GlanceCompactLeading')).toMatch(/GlanceSteps\(/)
     expect(between(views, 'struct GlanceIslandBottom', '// MARK: - the logo')).toMatch(/GlanceSteps\(/)
     // The numbers are never cut on the steppers.
@@ -347,9 +347,9 @@ it('native live buttons reject an action drawn for a row that was replaced at th
   expect(adjustTick).toMatch(/sameSet\(cur, entryIdx: entryIdx, setIdx: setIdx, sid: sid\)/)
   const queueTick = between(activity, 'static func queueOnly', '\n    }\n')
   expect(queueTick).toMatch(/if kind != "pause", let sid = sid, !sid\.isEmpty \{[\s\S]{0,120}cur\.sid == sid/)
-  expect(views).toMatch(/DoneSetIntent\(wid: attributes\.wid, exId: cur\.exId, entryIdx: cur\.entryIdx, setIdx: cur\.setIdx, sid: cur\.sid\)/)
+  expect(views).toMatch(/DoneSetIntent\(wid: attributes\.wid, exId: cur\.exId, entryIdx: cur\.entryIdx, setIdx: cur\.setIdx, sid: cur\.sid, adpRev: cur\.adpRev\)/)
   expect(views.match(/NextExerciseIntent\(wid: [^)]+, entryIdx: c\.entryIdx, sid: c\.sid\)/g)).toHaveLength(2)
-  expect(views.match(/AdjustSetIntent\(wid: [^)]+, entryIdx: c\.entryIdx, setIdx: c\.setIdx, field: [^,]+, dir: [^,]+, sid: c\.sid\)/g)).toHaveLength(2)
+  expect(views.match(/AdjustSetIntent\(wid: [^)]+, entryIdx: c\.entryIdx, setIdx: c\.setIdx, field: [^,]+, dir: [^,]+, sid: c\.sid, adpRev: c\.adpRev\)/g)).toHaveLength(2)
   expect(views).toMatch(/LiveQueueIntent\(wid: attributes\.wid, kind: k, exId: c\.exId, entryIdx: c\.entryIdx, setIdx: c\.setIdx, sid: c\.sid\)/)
   // The Home Screen widget's own queued event names its row; moving the activity follows that id.
   expect(activity).toMatch(/tick\(wid: wid, exId: exId, entryIdx: e, setIdx: s, sid: ev\["sid"\] as\? String, queue: false\)/)
@@ -368,7 +368,7 @@ it('widget producers attach zero evidence from a changed weight step or captured
 
 it('keeps the Android broadcast identity distinct and carries the captured Effort scale', () => {
   const note = read('../../android/app/src/main/java/ch/duartesantos/opengym/WorkoutNotification.java')
-  expect(note).toMatch(/i\.setData\(new Uri\.Builder\(\)[\s\S]{0,180}appendPath\(sid\)/)
+  expect(note).toMatch(/new Uri\.Builder\(\)[\s\S]{0,180}appendPath\(sid\)/)
   expect(note.match(/rowAction\(ctx, code, i\)/g)).toHaveLength(3)
   expect(card).toContain('ev.put("scale", scale)')
   expect(activity).toContain('ev["scale"] = f')
@@ -392,4 +392,13 @@ it('Home Screen widget actions carry the rendered ADP identity before mutation',
   expect(views).toContain('WidgetStepIntent(op: field + "-", identity: shown.identity)')
   expect(views).toContain('WidgetStepIntent(op: field + "+", identity: shown.identity)')
   expect(views).toContain('WidgetLogSetIntent(identity: shown.identity)')
+})
+
+it('rejects a stale ADP live revision before producing a Log or Adjust event', () => {
+  const receiver = read('../../android/app/src/main/java/ch/duartesantos/opengym/WorkoutCardReceiver.java')
+  const note = read('../../android/app/src/main/java/ch/duartesantos/opengym/WorkoutNotification.java')
+  expect(receiver).toMatch(/LOG.equals\(intent.getAction\(\)\) \|\| ADJ.equals[\s\S]{0,180}WorkoutCard.sameRevision/)
+  expect(note).toContain('data.appendPath(rev)')
+  expect(activity).toContain('guard !queue || cur.adpRev == adpRev else { return }')
+  expect(activity).toContain('cur.adpRev == adpRev, var list')
 })

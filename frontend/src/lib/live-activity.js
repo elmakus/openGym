@@ -42,6 +42,7 @@ import { setLabel, supersetUnits, fmtSec, fmtMetres } from './history.js'
 import { viewRow, exUnitTag, exUnitOf } from './ex-unit.js'
 import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited, stampAdpZero, stampAdpUnverified, WEIGHT_ORIGIN_MANUAL, sidOk, rowBySid } from './workout-model.js'
 import { convertStoredLoad } from './units.js'
+import { hashId } from './weigh-ins.js'
 import { nextUnfinishedUnit, restSecFor } from './supersetFlow.js'
 import { speedUnitOf, fmtSpeed } from './speed.js'
 import { fmtDist, distUnitOf } from './distance.js'
@@ -140,12 +141,15 @@ function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs = null, wit
   try { label = stripBidi(setLabel(e.id, viewRow(S, e.id, s), target, speedUnitOf(S))) + exUnitTag(S, e.id) } catch { label = '' }
   let adp = null
   try { adp = adpLiveSnapshot(S, A, entryIdx, setIdx) } catch { adp = null }
+  // A page redraw may change the facts of the same SID. Native local steps keep this token
+  // until the next authoritative page snapshot, so repeated +/- still work.
+  const extras = needs ? (() => { try { return setExtras(S, A, entryIdx, setIdx, needs, withAdj) } catch { return {} } })() : {}
   return {
     exId: String(e.id),
     entryIdx,
     setIdx,
     ...(sidOk(s.sid) ? { sid: s.sid } : {}),
-    ...(adp ? { adp } : {}),
+    ...(adp ? { adp, adpRev: hashId(JSON.stringify([adp, effortOf(S), extras.adj])) } : {}),
     // Cased as the workout screen shows it: the stored names are lower-case and only CSS title-cases
     // them in the app, which the Lock Screen never sees (Discord).
     exName: clip(EXIDX[e.id] ? exerciseNameText(EXIDX[e.id]) : String(target.name || e.name || e.id), 60),
@@ -155,7 +159,7 @@ function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs = null, wit
     // The superset unit's first entry: Next exercise moves on to the next set with another one.
     unit: Number.isInteger(unit) ? unit : entryIdx,
     // One set that cannot be worked out keeps its classic fields, never takes the activity down.
-    ...(needs ? (() => { try { return setExtras(S, A, entryIdx, setIdx, needs, withAdj) } catch { return {} } })() : {}),
+    ...extras,
   }
 }
 

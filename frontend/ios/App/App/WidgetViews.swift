@@ -828,7 +828,7 @@ struct LiveDoneButton: View {
 
     var body: some View {
         let ink = Color(hex: attributes.ink) ?? .openGymInk
-        Button(intent: DoneSetIntent(wid: attributes.wid, exId: cur.exId, entryIdx: cur.entryIdx, setIdx: cur.setIdx, sid: cur.sid)) {
+        Button(intent: DoneSetIntent(wid: attributes.wid, exId: cur.exId, entryIdx: cur.entryIdx, setIdx: cur.setIdx, sid: cur.sid, adpRev: cur.adpRev)) {
             if words {
                 Label(attributes.labels.done, systemImage: "checkmark")
                     .font(.subheadline.weight(.semibold))
@@ -1074,7 +1074,7 @@ struct LiveButtonsView: View {
             if let c = state.cur {
                 let field = k == "effort" ? "e" : k.hasPrefix("w") ? "w" : "r"
                 if c.adj?[field] != nil {
-                    Button(intent: AdjustSetIntent(wid: wid, entryIdx: c.entryIdx, setIdx: c.setIdx, field: field, dir: k.hasSuffix("Down") ? -1 : 1, sid: c.sid)) {
+                    Button(intent: AdjustSetIntent(wid: wid, entryIdx: c.entryIdx, setIdx: c.setIdx, field: field, dir: k.hasSuffix("Down") ? -1 : 1, sid: c.sid, adpRev: c.adpRev)) {
                         if field == "e" {
                             Text(c.tv?["effort"] ?? "RIR").lineLimit(1).minimumScaleFactor(0.7)
                         } else {
@@ -1354,7 +1354,7 @@ struct GlanceSteps: View {
     @ViewBuilder
     private func stepButton(_ f: String, dir: Int, accent: Color) -> some View {
         if let c = state.cur {
-            Button(intent: AdjustSetIntent(wid: attributes.wid, entryIdx: c.entryIdx, setIdx: c.setIdx, field: f, dir: dir, sid: c.sid)) {
+            Button(intent: AdjustSetIntent(wid: attributes.wid, entryIdx: c.entryIdx, setIdx: c.setIdx, field: f, dir: dir, sid: c.sid, adpRev: c.adpRev)) {
                 Image(systemName: dir < 0 ? "minus" : "plus").font(.subheadline.weight(.bold))
             }
             .buttonStyle(.bordered)

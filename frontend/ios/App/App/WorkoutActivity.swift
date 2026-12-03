@@ -73,6 +73,7 @@ struct WorkoutActivityAttributes: ActivityAttributes {
         /// The running workout's stable row id (#1162), so a late tap finds this set wherever it moved.
         var sid: String?
         var adp: Adp?
+        var adpRev: String? = nil
         var exName: String
         var setLine: String
         var target: String
@@ -450,19 +451,21 @@ struct DoneSetIntent: LiveActivityIntent {
     @Parameter(title: "Set") var setIdx: Int
     /// The row the button was drawn for (#1162); nil on a button from before it.
     @Parameter(title: "Row") var sid: String?
+    @Parameter(title: "Revision") var adpRev: String?
 
     init() {}
 
-    init(wid: String, exId: String, entryIdx: Int, setIdx: Int, sid: String?) {
+    init(wid: String, exId: String, entryIdx: Int, setIdx: Int, sid: String?, adpRev: String? = nil) {
         self.wid = wid
         self.exId = exId
         self.entryIdx = entryIdx
         self.setIdx = setIdx
         self.sid = sid
+        self.adpRev = adpRev
     }
 
     func perform() async throws -> some IntentResult {
-        await LiveActivityTick.tick(wid: wid, exId: exId, entryIdx: entryIdx, setIdx: setIdx, sid: sid)
+        await LiveActivityTick.tick(wid: wid, exId: exId, entryIdx: entryIdx, setIdx: setIdx, sid: sid, adpRev: adpRev)
         return .result()
     }
 }
@@ -543,20 +546,22 @@ struct AdjustSetIntent: LiveActivityIntent {
     @Parameter(title: "Field") var field: String
     @Parameter(title: "Step") var dir: Int
     @Parameter(title: "Row") var sid: String?
+    @Parameter(title: "Revision") var adpRev: String?
 
     init() {}
 
-    init(wid: String, entryIdx: Int, setIdx: Int, field: String, dir: Int, sid: String?) {
+    init(wid: String, entryIdx: Int, setIdx: Int, field: String, dir: Int, sid: String?, adpRev: String? = nil) {
         self.wid = wid
         self.entryIdx = entryIdx
         self.setIdx = setIdx
         self.field = field
         self.dir = dir
         self.sid = sid
+        self.adpRev = adpRev
     }
 
     func perform() async throws -> some IntentResult {
-        await LiveActivityTick.adjust(wid: wid, entryIdx: entryIdx, setIdx: setIdx, field: field, dir: dir, sid: sid)
+        await LiveActivityTick.adjust(wid: wid, entryIdx: entryIdx, setIdx: setIdx, field: field, dir: dir, sid: sid, adpRev: adpRev)
         return .result()
     }
 }
@@ -634,7 +639,7 @@ enum LiveActivityTick {
 
     /// `queue` false: the set was logged on the Home Screen widget, which queued it for the page
     /// itself (WidgetLogger); the activity only moves on with it.
-    static func tick(wid: String, exId: String, entryIdx: Int, setIdx: Int, sid: String? = nil, now: Date = Date(), queue: Bool = true) async {
+    static func tick(wid: String, exId: String, entryIdx: Int, setIdx: Int, sid: String? = nil, adpRev: String? = nil, now: Date = Date(), queue: Bool = true) async {
         let tap = LiveTap(queue ? "log" : "widgetLog")
         defer { tap.end() }
         guard let activity = Activity<WorkoutActivityAttributes>.activities.first(where: { $0.attributes.wid == wid }) else { tap.missing(); return }
@@ -642,6 +647,7 @@ enum LiveActivityTick {
         // A button from a state already moved on (two quick taps), or for a row replaced at the same
         // position: that set is gone or ticked already.
         guard let cur = state.cur, sameSet(cur, exId: exId, entryIdx: entryIdx, setIdx: setIdx, sid: sid) else { return }
+        guard !queue || cur.adpRev == adpRev else { return }
         if queue {
             var ev: [String: Any] = [
                 "id": UUID().uuidString, "type": "setDone", "wid": wid, "exId": cur.exId,
@@ -779,7 +785,7 @@ enum LiveActivityTick {
     }
 
     /// − or + on the set shown: the activity shows the new value at once, the page gets it queued.
-    static func adjust(wid: String, entryIdx: Int, setIdx: Int, field: String, dir: Int, sid: String? = nil, now: Date = Date()) async {
+    static func adjust(wid: String, entryIdx: Int, setIdx: Int, field: String, dir: Int, sid: String? = nil, adpRev: String? = nil, now: Date = Date()) async {
         let tap = LiveTap("adjust")
         defer { tap.end() }
         guard let activity = Activity<WorkoutActivityAttributes>.activities.first(where: { $0.attributes.wid == wid }) else { tap.missing(); return }
@@ -787,7 +793,7 @@ enum LiveActivityTick {
         // A button from a state already moved on (Log set tapped in between), or from a replaced
         // row at the same position: nothing to change.
         guard var cur = state.cur, sameSet(cur, entryIdx: entryIdx, setIdx: setIdx, sid: sid),
-              var list = cur.adj?[field], !list.v.isEmpty, list.v.count == list.t.count else { return }
+              cur.adpRev == adpRev, var list = cur.adj?[field], !list.v.isEmpty, list.v.count == list.t.count else { return }
         let n = list.v.count
         let at = min(max(0, list.i), n - 1)
         let j: Int

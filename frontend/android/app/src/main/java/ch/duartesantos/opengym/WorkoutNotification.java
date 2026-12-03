@@ -249,9 +249,9 @@ final class WorkoutNotification {
         String wid = wid(attrs);
         if (cur != null) {
             String setSid = WorkoutCard.sid(cur);
-            b.addAction(action(ctx, WorkoutCardReceiver.LOG, wid, WorkoutCard.key(cur), setSid, WorkoutCard.label(attrs, "done", "Log set"), 61));
-            if (resting) b.addAction(action(ctx, WorkoutCardReceiver.SKIP, wid, WorkoutCard.key(cur), setSid, WorkoutCard.label(attrs, "skipRest", "Skip rest"), 62));
-            else if (WorkoutCard.nextUnitStart(state) != null) b.addAction(action(ctx, WorkoutCardReceiver.NEXT, wid, WorkoutCard.key(cur), setSid, WorkoutCard.label(attrs, "nextExercise", "Next exercise"), 63));
+            b.addAction(action(ctx, WorkoutCardReceiver.LOG, wid, WorkoutCard.key(cur), setSid, WorkoutCard.adpRevision(cur), WorkoutCard.label(attrs, "done", "Log set"), 61));
+            if (resting) b.addAction(action(ctx, WorkoutCardReceiver.SKIP, wid, WorkoutCard.key(cur), setSid, null, WorkoutCard.label(attrs, "skipRest", "Skip rest"), 62));
+            else if (WorkoutCard.nextUnitStart(state) != null) b.addAction(action(ctx, WorkoutCardReceiver.NEXT, wid, WorkoutCard.key(cur), setSid, null, WorkoutCard.label(attrs, "nextExercise", "Next exercise"), 63));
         }
         return b.build();
     }
@@ -320,13 +320,13 @@ final class WorkoutNotification {
         String setSid = WorkoutCard.sid(cur);
         switch (k) {
             case "log":
-                return cur == null ? null : action(ctx, WorkoutCardReceiver.LOG, wid, setKey, setSid, WorkoutCard.label(attrs, "done", "Log set"), code);
+                return cur == null ? null : action(ctx, WorkoutCardReceiver.LOG, wid, setKey, setSid, WorkoutCard.adpRevision(cur), WorkoutCard.label(attrs, "done", "Log set"), code);
             case "restSkip":
-                return resting ? action(ctx, WorkoutCardReceiver.SKIP, wid, setKey, setSid, WorkoutCard.label(attrs, "skipRest", "Skip rest"), code) : null;
+                return resting ? action(ctx, WorkoutCardReceiver.SKIP, wid, setKey, setSid, null, WorkoutCard.label(attrs, "skipRest", "Skip rest"), code) : null;
             case "next":
-                return cur != null && WorkoutCard.nextUnitStart(state) != null ? action(ctx, WorkoutCardReceiver.NEXT, wid, setKey, setSid, WorkoutCard.label(attrs, "nextExercise", "Next exercise"), code) : null;
+                return cur != null && WorkoutCard.nextUnitStart(state) != null ? action(ctx, WorkoutCardReceiver.NEXT, wid, setKey, setSid, null, WorkoutCard.label(attrs, "nextExercise", "Next exercise"), code) : null;
             case "restAdd":
-                return resting ? action(ctx, WorkoutCardReceiver.ADD_REST, wid, setKey, setSid, title.isEmpty() ? "+15 s" : title, code) : null;
+                return resting ? action(ctx, WorkoutCardReceiver.ADD_REST, wid, setKey, setSid, null, title.isEmpty() ? "+15 s" : title, code) : null;
             case "wDown": case "wUp": case "rDown": case "rUp": case "effort": {
                 if (cur == null) return null;
                 String field = "effort".equals(k) ? "e" : k.startsWith("w") ? "w" : "r";
@@ -338,6 +338,7 @@ final class WorkoutNotification {
                 Intent i = new Intent(ctx, WorkoutCardReceiver.class).setAction(WorkoutCardReceiver.ADJ)
                         .putExtra(WorkoutCardReceiver.EXTRA_WID, wid).putExtra(WorkoutCardReceiver.EXTRA_SET, setKey)
                         .putExtra(WorkoutCardReceiver.EXTRA_SID, setSid)
+                        .putExtra(WorkoutCardReceiver.EXTRA_ADP_REV, WorkoutCard.adpRevision(cur))
                         .putExtra(WorkoutCardReceiver.EXTRA_FIELD, field).putExtra(WorkoutCardReceiver.EXTRA_DIR, dir);
                 return new Notification.Action.Builder(null, t.isEmpty() ? (dir < 0 ? "\u2212" : "+") : t, rowAction(ctx, code, i)).build();
             }
@@ -439,17 +440,21 @@ final class WorkoutNotification {
     private static PendingIntent rowAction(Context ctx, int code, Intent i) {
         String sid = i.getStringExtra(WorkoutCardReceiver.EXTRA_SID);
         if (sid != null && !sid.isEmpty()) {
-            i.setData(new Uri.Builder().scheme("opengym-action").authority("row")
-                    .appendPath(i.getStringExtra(WorkoutCardReceiver.EXTRA_WID)).appendPath(sid).build());
+            Uri.Builder data = new Uri.Builder().scheme("opengym-action").authority("row")
+                    .appendPath(i.getStringExtra(WorkoutCardReceiver.EXTRA_WID)).appendPath(sid);
+            String rev = i.getStringExtra(WorkoutCardReceiver.EXTRA_ADP_REV);
+            if (rev != null) data.appendPath(rev);
+            i.setData(data.build());
         }
         return PendingIntent.getBroadcast(ctx, code, i, FLAGS);
     }
 
-    private static Notification.Action action(Context ctx, String what, String wid, String setKey, String setSid, String title, int code) {
+    private static Notification.Action action(Context ctx, String what, String wid, String setKey, String setSid, String adpRev, String title, int code) {
         Intent i = new Intent(ctx, WorkoutCardReceiver.class).setAction(what)
                 .putExtra(WorkoutCardReceiver.EXTRA_WID, wid)
                 .putExtra(WorkoutCardReceiver.EXTRA_SET, setKey)
-                .putExtra(WorkoutCardReceiver.EXTRA_SID, setSid);
+                .putExtra(WorkoutCardReceiver.EXTRA_SID, setSid)
+                .putExtra(WorkoutCardReceiver.EXTRA_ADP_REV, adpRev);
         PendingIntent pi = rowAction(ctx, code, i);
         return new Notification.Action.Builder(null, title, pi).build();
     }

@@ -547,6 +547,15 @@ final class WorkoutCard {
         return setKey != null && key(cur).equals(setKey);
     }
 
+    // ADP buttons belong to the authoritative snapshot they were drawn from, not just its SID.
+    static String adpRevision(JSONObject set) {
+        return set == null ? null : set.optString("adpRev", null);
+    }
+
+    static boolean sameRevision(JSONObject cur, String revision) {
+        return cur != null && java.util.Objects.equals(adpRevision(cur), revision);
+    }
+
     /** The line under the exercise: "Set 2 of 4 · 80 kg × 8". */
     /**
      * The chip by the clock on Android 16 (a Live Update's short critical text, #874): sets done of
