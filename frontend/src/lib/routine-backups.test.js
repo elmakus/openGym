@@ -95,6 +95,17 @@ describe('a backup with its own plan (#978)', () => {
     expect(back).toMatchObject({ id: '0025', sets: 4, reps: 6, weight: 80, prog: 'double' })
     expect(back.subCfg['0047']).toMatchObject({ sets: 3, reps: 12, weight: 24 })
   })
+  it('keeps the slot effort target for a backup without its own plan and respects explicit backup targets', () => {
+    const planned = { ...slot, rirMin: 1, rirMax: 3, subCfg: { '0047': { ...slot.subCfg['0047'], rirMin: 0, rirMax: 2 } } }
+    for (const targetRirEnabled of [false, true]) {
+      const S = { workouts: [], targetRirEnabled }
+      expect(backupSlotConfig(planned, '0289', S, 'r')).toMatchObject({ rirMin: 1, rirMax: 3 })
+      const out = backupSlotConfig(planned, '0047', S, 'r')
+      expect(out).toMatchObject({ rirMin: 0, rirMax: 2 })
+      expect(backupSlotConfig(out, '0025', S, 'r')).toMatchObject({ rirMin: 1, rirMax: 3 })
+      expect(planned.rirMin).toBe(1)
+    }
+  })
   it('one without a plan still takes the slot\'s', () => {
     expect(backupSlotConfig(slot, '0289', { workouts: [] }, 'r')).toMatchObject({ id: '0289', sets: 4, reps: 6, prog: 'double' })
   })

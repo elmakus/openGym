@@ -67,7 +67,9 @@ test('the plan rules describe optional target RIR, omission and explicit clear',
   assert.match(refine, /`rirClear: true`/);
   assert.match(refine, /with both bounds omitted to remove it/);
   assert.match(refine, /Existing saved routines are not changed/);
-  const common = source('common.md');
-  assert.match(common, /`rirMin`\/`rirMax`/);
-  assert.match(common, /a plan target, never a logged rating/);
+  const ask = source('ask.md');
+  assert.match(ask, /prescribed effort, not a logged rating/);
+  for (const kind of ['adapt', 'debrief']) {
+    assert.doesNotMatch(buildPrompt(kind, { coach_contract: 1 }, null), /rirMin|rirMax|rirClear|target-rir|meta\.targetRir/);
+  }
 });

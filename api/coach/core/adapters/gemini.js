@@ -46,18 +46,6 @@ function walk(node) {
   const out = {};
   for (const [key, value] of Object.entries(node)) {
     if (UNSUPPORTED.has(key)) continue;
-    // Property names are data, not schema keywords. In particular ASK has a
-    // property named "type", whose value is itself a schema.
-    if (key === 'properties') {
-      const properties = {};
-      for (const [name, schema] of Object.entries(value)) {
-        const clean = walk(schema);
-        if (clean === MISS) return MISS;
-        properties[name] = clean;
-      }
-      out[key] = properties;
-      continue;
-    }
     if (key === 'type' && typeof value !== 'string') return MISS;
     const clean = walk(value);
     if (clean === MISS) return MISS;
