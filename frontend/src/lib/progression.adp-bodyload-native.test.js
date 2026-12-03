@@ -1,0 +1,160 @@
+import { describe, expect, it } from 'vitest'
+import { applyAdpLiveWeights, nextAdpPrescription, stampAdpAnchor } from './progression.js'
+import { bodyLoadOf } from './bw-load.js'
+import { EXDB } from './exercises.js'
+import { storedWeight, viewRow } from './ex-unit.js'
+
+const assisted = '0017'
+const weighted = '0841'
+const goal = { rirMin: 0, rirMax: 2 }
+const config = (id = assisted, extra = {}) => ({ id, prog: 'adp', sets: 3, reps: 12, repsMin: 8, weight: 30, inc: 2.5, ...extra })
+const row = (w, r, extra = {}) => ({ w, r, done: true, ...extra })
+const entry = (id, rows, configExtra = {}, targetExtra = {}) => {
+  const cfg = config(id, configExtra)
+  return { id, target: { ...cfg, ...targetExtra }, planned: { ...cfg, policy: 'adp', adpGoal: goal }, sets: rows }
+}
+const history = (e, bw, extra = {}) => ({ unit: 'kg', targetRirEnabled: true, workouts: [{ d: '2026-12-02', adpBw: bw, entries: [e] }], ...extra })
+const next = (e, bw, cfg = config(e.id)) => nextAdpPrescription(history(e, bw), cfg, null)
+const active = (e, bw, extra = {}) => ({ unit: 'kg', targetRirEnabled: true, active: { id: 'w', adpBw: bw, entries: [e] }, ...extra })
+const apply = s => { for (const e of s.active.entries) stampAdpAnchor(e); applyAdpLiveWeights(s) }
+const open = (w, extra = {}) => row(w, 12, { done: false, ...extra })
+
+describe('ADP body-load native integration', () => {
+  it.each([
+    [6, 2, 35, 35],
+    [10, 2, 30, 30],
+    [12, 0, 30, 30],
+    [12, 2, 30, 27.5],
+    [14, 2, 25, 25],
+  ])('T53: frozen net assistance at %s reps and RIR %s', (r, rir, remaining, following) => {
+    expect(bodyLoadOf(assisted)).toEqual({ share: 1, assisted: true })
+    const e = entry(assisted, [row(30, r, { rir }), open(30), open(30, { weightOrigin: 'manual' })])
+    const s = active(e, 80, { bodyweight: [{ d: '2026-12-03', w: 120 }] })
+    apply(s)
+    expect(e.sets.map(x => x.w)).toEqual([30, remaining, 30])
+    const finished = { ...e, sets: e.sets.filter(x => x.done) }
+    expect(nextAdpPrescription(history(finished, 80, { bodyweight: [{ d: '2026-12-03', w: 120 }] }), config(), null)?.weight).toBe(following)
+    e.sets[0].done = false
+    apply(s)
+    expect(e.sets.map(x => x.w)).toEqual([30, 30, 30])
+  })
+
+  it('T54: missing frozen BW uses a single inverse assistance step', () => {
+    const e = entry(assisted, [row(30, 6), open(30)])
+    apply(active(e, 0))
+    expect(e.sets[1].w).toBe(32.5)
+    expect(next(e, undefined)?.weight).toBe(32.5)
+  })
+
+  it('T58: a positive-assistance exposure that reaches zero starts at the original minimum', () => {
+    const e = entry(assisted, [row(2.5, 12)], { weight: 2.5 })
+    expect(next(e, 80, config(assisted, { weight: 2.5 }))).toMatchObject({ weight: 0, reps: 8, sets: 3 })
+  })
+
+  it('T58: rep and set climb requires every prescribed actual zero and the effective anchor', () => {
+    const z = (r, fields) => row(0, r, { adpZero: true, ...fields })
+    const e = entry(assisted, [z(8), z(8), z(8)], {}, { weight: 0, reps: 8 })
+    expect(next(e, 80)).toMatchObject({ weight: 0, reps: 9 })
+    e.sets[2].r = 7
+    expect(next(e, 80)).toMatchObject({ weight: 0, reps: 8, kind: 'hold' })
+    e.sets[2] = row(0, 8)
+    expect(next(e, 80)).toMatchObject({ weight: 0, reps: 8, kind: 'hold' })
+    e.target.reps = 12
+    e.sets = [z(12), z(12), z(12)]
+    expect(next(e, 80)).toMatchObject({ weight: 0, reps: 8, sets: 4 })
+    e.sets[0].rir = 0
+    expect(next(e, 80)).toMatchObject({ weight: 0, reps: 12, kind: 'hold' })
+    e.sets[0].rir = 2
+    e.target.sets = 6
+    e.sets = Array.from({ length: 6 }, () => z(12))
+    expect(next(e, 80)).toMatchObject({ weight: 0, reps: 12, sets: 6, kind: 'hold' })
+  })
+
+  it('T59/T60: below original MIN returns help, later misses alone do not', () => {
+    const e = entry(assisted, [row(0, 6, { adpZero: true }), open(0)], {}, { weight: 0, reps: 10, sets: 4 })
+    apply(active(e, 80))
+    expect(e.sets[1].w).toBe(7.5)
+    expect(next(e, 80)).toMatchObject({ weight: 7.5 })
+    expect(next(e, 0)).toMatchObject({ weight: 2.5 })
+    e.sets = [row(0, 10, { adpZero: true }), row(0, 8, { adpZero: true }), row(0, 6, { adpZero: true })]
+    expect(next(e, 80)).toMatchObject({ weight: 0, reps: 10, kind: 'hold' })
+    const renewed = entry(assisted, [row(2.5, 12)], {}, { weight: 2.5 })
+    expect(next(renewed, 80)).toMatchObject({ weight: 0, reps: 8, sets: 3 })
+  })
+
+  it('T68: weighted full-body zero remains ordinary ADP', () => {
+    expect(bodyLoadOf(weighted)).toEqual({ share: 1, assisted: false })
+    const cfg = config(weighted, { weight: 5 })
+    const e = entry(weighted, [row(5, 6), open(5)], { weight: 5 })
+    apply(active(e, 80))
+    expect(e.sets[1].w).toBe(0)
+    expect(next(e, 80, cfg)).toMatchObject({ weight: 0 })
+    e.sets = [row(0, 6, { adpZero: true })]
+    expect(next(e, 80, cfg)).toMatchObject({ weight: 0, limited: true })
+    e.sets[0].r = 12
+    expect(next(e, 80, cfg)).toMatchObject({ weight: 2.5 })
+    expect(next(e, 80, cfg)?.sets).toBeUndefined()
+    e.sets = [row(0, 14, { adpZero: true }), open(0)]
+    apply(active(e, 80))
+    expect(e.sets[1].w).toBe(7.5)
+  })
+
+  it('ignores ambiguous zero even in a supported body-load mode', () => {
+    const e = entry(assisted, [row(0, 12), open(30)])
+    apply(active(e, 80))
+    expect(e.sets[0].adpAnchor).not.toBe(true)
+    expect(e.sets[1].w).toBe(30)
+    expect(next(e, 80)).toMatchObject({ kind: 'first', weight: 30 })
+  })
+
+  it('uses the pinned exercise unit for both resistance components', () => {
+    const exUnit = { [assisted]: { unit: 'lb' } }
+    const S = { unit: 'kg', exUnit }
+    const w = storedWeight(S, assisted, 60), bw = storedWeight(S, assisted, 180), inc = storedWeight(S, assisted, 5)
+    const cfg = config(assisted, { weight: w, inc })
+    const e = entry(assisted, [row(w, 14), open(w)], { weight: w, inc })
+    const s = active(e, bw, { exUnit })
+    apply(s)
+    expect(viewRow(S, assisted, e.sets[1]).w).toBe(50)
+    expect(nextAdpPrescription(history(e, bw, { exUnit }), cfg, null)?.weight).toBe(50)
+  })
+})
+
+describe('ADP body-load boundaries and independent limbs', () => {
+  it('does not advance a supported exercise through an explicit unsupported plan', () => {
+    const partial = EXDB.find(e => e.eq === 'weighted' && /push.up/i.test(e.n)).id
+    expect(nextAdpPrescription(history(entry(partial, [row(5, 14)]), 80), config(partial), null)).toBeNull()
+    const e = entry(weighted, [row(5, 14), open(5)], { bodyweight: true })
+    apply(active(e, 80))
+    expect(e.sets[1].w).toBe(5)
+    expect(next(e, 80, config(weighted, { bodyweight: true }))).toBeNull()
+  })
+
+  it('preserves exclusions and scheduled overrides', () => {
+    const e = entry(assisted, [row(30, 6), open(30)])
+    e.planned.sessionTarget = true
+    apply(active(e, 80))
+    expect(e.sets[1].w).toBe(30)
+    expect(next(e, 80)).toMatchObject({ kind: 'first', weight: 30 })
+  })
+
+  it('requires evidence on each zero limb, not the aggregate', () => {
+    const c = config(weighted, { side: true, reps: 24, repsMin: 16, weight: 5 })
+    const pair = (L, R, done = true) => ({ w: Math.max(L.w,R.w), r: L.r + R.r, sides: { L,R }, done })
+    const e = entry(weighted, [pair(row(0, 12), row(5, 10)), pair(open(5), open(5), false)], c)
+    apply(active(e, 80))
+    expect(e.sets[0].adpAnchor).not.toBe(true)
+    expect(e.sets[1].sides.L.w).toBe(5)
+    e.sets[0].sides.L.adpZero = true
+    apply(active(e, 80))
+    expect(e.sets[0].adpAnchor).toBe(true)
+    expect(e.sets[1].sides.L.w).toBe(0)
+    expect(e.sets[1].sides.R.w).toBe(5)
+    expect(next(e, 80, c)).toMatchObject({ sides: { L: { weight: 2.5 }, R: { weight: 5 } } })
+  })
+
+  it('does not borrow an inverse-assistance raise across a change to ordinary load', () => {
+    const e = entry(assisted, [row(30, 14)])
+    expect(next(e, 80, config(assisted, { assisted: false, weight: 30 }))).toMatchObject({ kind: 'first', weight: 30 })
+  })
+})

@@ -275,19 +275,19 @@ describe('ADP history native boundaries', () => {
     expect(out.map(r => [r.sides.L.w, r.sides.R.w])).toEqual([[20, 25], [20, 25]])
   })
 
-  it('leaves assisted and weighted history to the separately reviewed evidence slice', () => {
+  it('uses a native step for assisted and weighted history without frozen BW', () => {
     const assisted = '0017'
     const assistedCfg = adp({ id: assisted, weight: 30 })
     const assistedS = state([workout('2026-01-01', [entry([row(30, 12)], {
       id: assisted, planned: plan({ weight: 30 }), target: target({ weight: 30 }),
     })])])
-    expect(nextAdpPrescription(assistedS, assistedCfg, null)).toBeNull()
+    expect(nextAdpPrescription(assistedS, assistedCfg, null)).toMatchObject({ weight: 25, kind: 'up' })
     const weighted = '0841'
     const weightedCfg = adp({ id: weighted, weight: 20 })
     const weightedS = state([workout('2026-01-01', [entry([row(20, 12)], {
       id: weighted, planned: plan({ weight: 20 }), target: target({ weight: 20 }),
     })])])
-    expect(nextAdpPrescription(weightedS, weightedCfg, null)).toBeNull()
+    expect(nextAdpPrescription(weightedS, weightedCfg, null)).toMatchObject({ weight: 25, kind: 'up' })
   })
 
   it('does not carry an old raise across a target or mode transition', () => {
