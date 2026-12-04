@@ -13,7 +13,7 @@ import { modeOf, repStep, EFFORT, effortOf } from './history.js'
 import { weightIncrement, stepWeight } from './progression.js'
 import { ownedWeightsFor, stepOwned } from './dumbbells.js'
 import { shownWeight, exUnitOf } from './ex-unit.js'
-import { isSideSet, isRestPauseSet, isWarmupRow, setSideField, syncSideAggregate, stampAdpZero } from './workout-model.js'
+import { isSideSet, isRestPauseSet, isWarmupRow, setSideField, syncSideAggregate, stampAdpZero, sidOk } from './workout-model.js'
 import { blankRepKeys, withBlankReps, withEnteredReps } from './workout-controls.js'
 import { estimatedRepsForKeys } from './reps-forecast.ts'
 
@@ -95,7 +95,7 @@ export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS, p
       // Keep v/t/i for older native clients; the new client needs only the current value after a tap.
       out.r = { v, t: v.map(x => blank && x === r ? '' : fmtNum(x)), i: v.indexOf(r),
         ...(local ? { step, locale: dateLocale(), ...(selected.length ? { sides: selected.join('') } : {}) } : {}) }
-      if (local && blank && s.sid) {
+      if (local && blank && sidOk(s.sid)) {
         const estimate = estimatedRepsForKeys(S, entryIdx, setIdx, blankR, row.w)
         if (Number.isInteger(estimate) && estimate > 0) out.r.forecast = { r: estimate, w: row.w, unit: S.unit === 'lb' ? 'lb' : 'kg' }
       }

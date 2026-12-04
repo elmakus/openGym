@@ -88,6 +88,17 @@ describe('estimated reps from comparable history', () => {
     expect(estimatedRepsForKeys(S, 0, 0, ['L','R'], 60)).toBe(27)
     expect(estimatedRepsForKeys(S, 0, 0, ['L','R','L'], 60)).toBeNull()
   })
+  it('uses the native parent timestamp when a historical limb has no own stamp', () => {
+    const sideRow = (done, at) => ({ w: 60, r: 24, done, at, sides: { L: row(60, 12, done), R: row(60, 12, done) } })
+    const S = state([entry([sideRow(false)])], [
+      session(1, entry([sideRow(true, now - day)])),
+      session(2, entry([sideRow(true, now + 1000)]), { end: now - 1000 }),
+    ])
+    expect(estimatedRepsForRow(S, 0, 0, 'L')).toBeNull()
+    S.workouts[1].entries[0].sets[0].sides.L.at = now - day
+    expect(estimatedRepsForRow(S, 0, 0, 'L')).toBe(14)
+    expect(estimatedRepsForRow(S, 0, 0, 'R')).toBeNull()
+  })
   it('excludes a selected-side active dropset while keeping the ordinary opposite side', () => {
     const sideRow = (l, r, done = true) => ({ w: 60, r: l + r, done, sides: { L: row(60, l, done), R: row(60, r, done) } })
     const active = { w: 60, r: 16, done: false, sides: { L: { ...row(60, 8, false), type: 'dropset', drops: [{ w: 50, r: 6 }] }, R: row(60, 8, false) } }

@@ -573,10 +573,11 @@ export function applyAdjust (s, idx, setIdx, field, value, ev = {}) {
     const matched = keys.length === eo.revealR.length && keys.every(k => eo.revealR.includes(k) && hasSuggestedReps(row, k === 'set' ? null : k))
     // A forecast is a draft only, and a delayed reveal must not replace newer actual input.
     const forecast = eo.forecast
-    const loadMatches = keys.every(k => (k === 'set' ? row : row.sides[k])?.w === forecast?.w)
+    // Recheck eligibility and load, not the numeric estimate: a native tap
+    // already entered its displayed draft, even if comparable history changed.
     const useForecast = forecast && eo.sid && row.sid === eo.sid && Number.isInteger(v) && v > 0 && forecast.r === v &&
-      Number.isFinite(forecast.w) && forecast.unit === (s.unit === 'lb' ? 'lb' : 'kg') && matched && loadMatches &&
-      (perSide ? rSides === keys.join('') : !rSides) && estimatedRepsForKeys(s, idx, setIdx, keys, forecast.w) === v
+      forecast.unit === (s.unit === 'lb' ? 'lb' : 'kg') && matched &&
+      (perSide ? rSides === keys.join('') : !rSides) && estimatedRepsForKeys(s, idx, setIdx, keys, forecast.w) !== null
     next = useForecast ? (perSide ? withNumbers(row, { r: v, rSides }) : { ...row, r: v }) : row
     for (const key of eo.revealR) {
       const at = perSide ? (key === 'L' || key === 'R' ? key : undefined) : key === 'set' ? null : undefined

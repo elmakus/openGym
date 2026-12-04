@@ -91,6 +91,13 @@ it('reveals a matching forecast as a draft, preserves newer input, and logs thro
     LA.applyAdjust(stale, 0, 0, 'r', reveal.value, reveal)
     expect(stale.active.entries[0].sets[0].r).toBe(change.r ?? 8)
   }
+  // The native tap already showed a count. A history-only edit must not replace
+  // that entered draft while the row, load, unit and forecast scope still match.
+  const revised = make()
+  revised.workouts.forEach(w => { w.entries[0].sets[0].r = 9 })
+  expect(LA.liveActionEvent('rUp', revised, { workoutScreen: false }).value).toBe(11)
+  expect(LA.applyAdjust(revised, 0, 0, 'r', reveal.value, reveal)).toBe(true)
+  expect(revised.active.entries[0].sets[0]).toMatchObject({ r: 14, done: false, repEntered: { set: true } })
   const unit = make(); unit.unit = 'lb'
   LA.applyAdjust(unit, 0, 0, 'r', reveal.value, reveal)
   expect(unit.active.entries[0].sets[0].r).toBe(8)
@@ -210,10 +217,15 @@ it('accepts an ADP forecast as a manual draft and never overwrites newer reps', 
 })
 
 it('does not publish an invalid SID when Hide is enabled', () => {
-  const A = { id: 'w', cur: 0, entries: [entry('0025', [set({ sid: 'bad sid' })])] }
-  const profile = S(A, { wc: { hideSuggestedRepsWidgets: true } })
-  expect(LA.buildLiveActivity(profile).state.cur).toMatchObject({ blankR: ['set'] })
-  expect(LA.buildLiveActivity(profile).state.cur).not.toHaveProperty('sid')
+  const now = Date.UTC(2026, 11, 4, 12)
+  const A = { id: 'w', start: now, cur: 0, entries: [entry('0025', [set({ sid: 'bad sid' })])] }
+  const profile = S(A, { wc: { hideSuggestedRepsWidgets: true }, liveWidget: { buttons: { adjust: true } }, workouts: [1, 2].map(d => ({
+    id: 'old' + d, start: now - d * 86400000, entries: [entry('0025', [set({ r: 12, done: true })])],
+  })) })
+  const cur = LA.buildLiveActivity(profile).state.cur
+  expect(cur).toMatchObject({ blankR: ['set'] })
+  expect(cur).not.toHaveProperty('sid')
+  expect(cur.adj.r).not.toHaveProperty('forecast')
 })
 
 describe('clip', () => {

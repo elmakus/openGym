@@ -129,7 +129,8 @@ export function estimatedRepsForRow(S: State, entryIndex: number, rowIndex: numb
     // Native ADP proof (progression.js validLoad): an unverified log is never factual, and an ADP
     // zero without its explicit-edit stamp is a missing load, not a measured one. Legacy rows from
     // before ADP carry no plan and stay valid.
-    if (actual.adpUnverified === true || (typeof actual.at === 'number' && actual.at > at) || (typeof w.end === 'number' && w.end > at)) continue
+    const completedAt = Number.isFinite(actual.at) ? actual.at : prior.at
+    if (actual.adpUnverified === true || (typeof completedAt === 'number' && completedAt > at) || (typeof w.end === 'number' && w.end > at)) continue
     if (actual.w === 0 && actual.adpZero !== true && old?.planned?.policy === 'adp') continue
     if (actual.done !== true || typeof actual.r !== 'number' || !Number.isFinite(actual.r) || actual.r <= 0 || hasBands({}, old, prior, actual) || loadMode(old, ex, actual) !== mode) continue
     const oldLoad = effectiveLoad(S, w, actual, mode)
