@@ -356,7 +356,8 @@ it.each([0, 280])('fits a planned 50-row bilateral ADP session with active rest 
     acked: Array.from({ length: 16 }, (_, i) => 'g1761742800000-' + (123456 + i)) }
   const out = garminSnapshot(snap)
   expect(bytes(out)).toBeLessThanOrEqual(GARMIN_MAX_BYTES)
-  expect(out.active.note ?? '').toBe(note)
+  // The Garmin watch has no note view: the wire omits it, the stored note stays.
+  expect(out.active).not.toHaveProperty('note')
   const watch = new GarminWatch({ now: () => snap.now })
   watch.applySnapshot(JSON.parse(JSON.stringify(out)))
   const received = watch.s.w.entries[0].sets
@@ -372,4 +373,51 @@ it.each([0, 280])('fits a planned 50-row bilateral ADP session with active rest 
   expect(out.active.progress).toEqual([48, 50])
   expect(out.acked.length).toBeGreaterThanOrEqual(4)
   expect(S.active.note).toBe(note)
+})
+
+it.each([8, 50])('omits a long note and preserves 50 rows with %s unequal pairs', unequal => {
+  // The archived probe's real note (279 chars, 296 UTF-8 bytes). Eight unequal pairs
+  // must fit. The all-unequal extreme still exceeds the native budget; check fidelity,
+  // not a false budget pass, until that inherited limitation is resolved or accepted.
+  const note = 'Lewa ręka: wolne opuszczanie, bez odbijania. Prawa: pilnuj ustawienia łopatki i nie przenoś ciężaru na bark. Rób pełny zakres, ale nie blokuj łokcia. Ostatnie dwie serie dopiero po dłuższej przerwie. Przy następnym treningu sprawdź, czy można podnieść ciężar bez skracania ruchu.'.slice(0, 280)
+  const start = 1761742800000
+  const cfg = { id: '0289', mode: 'reps', side: true, sets: 50, reps: 16, repsMin: 12, weight: 27.5, inc: 2.5, prog: 'adp' }
+  const S = { unit: 'kg', restSec: 90, targetRirEnabled: true, workouts: [], routines: [{ id: 'routine001', name: 'Legs', ex: [cfg] }] }
+  const e = buildSessionEntries(S, S.routines[0])[0]
+  for (const [i, row] of e.sets.entries()) {
+    if (i < 48) {
+      const at = start + (i + 1) * 90000
+      Object.assign(row, { done: true, at })
+      for (const side of ['L', 'R']) Object.assign(row.sides[side], { done: true, at })
+    }
+    if (unequal === 50 || (i >= 48 - unequal && i < 48)) {
+      row.sides.R.r = 7
+      row.r = 15
+    }
+  }
+  e.sets[47].sides.R.w = 30
+  e.sets[47].w = 30
+  S.active = { id: 'mhm5zp6oldlg7', name: 'Legs', note, start, entries: [e], cur: 0 }
+  ensureSetIds(S.active)
+  const snap = { ...buildSnapshot(S, { ready: buildReady(S), activeAt: start + 4353000, restAt: start + 4320000,
+    timer: { endsAt: start + 4410000, total: 90 } }), now: start + 4354000,
+    settings: { lang: 'en', accent: '#a3e635', onAccent: '#000000', crown: 'reps', effort: 'rir', autoHolds: true },
+    acked: Array.from({ length: 16 }, (_, i) => 'g1761742800000-' + (123456 + i)) }
+  const out = garminSnapshot(snap)
+  if (unequal === 8) expect(bytes(out)).toBeLessThanOrEqual(GARMIN_MAX_BYTES)
+  expect(out.active).not.toHaveProperty('note')
+  expect(snap.active.note).toBe(note)
+  expect(S.active.note).toBe(note)
+  const watch = new GarminWatch({ now: () => snap.now })
+  watch.applySnapshot(JSON.parse(JSON.stringify(out)))
+  const received = watch.s.w.entries[0].sets
+  expect(received.map(r => r.sid)).toEqual(e.sets.map(r => r.sid))
+  expect(received.map(r => [r.w, r.r, !!r.done, r.at ?? null])).toEqual(snap.active.entries[0].sets.map(r => [r.w, r.r, !!r.done, r.at ?? null]))
+  const lean = v => Object.fromEntries(Object.entries(v).filter(([, x]) => x != null && x !== false))
+  expect(received.map(r => r.sides)).toEqual(snap.active.entries[0].sets.map(r => ({ L: lean(r.sides.L), R: lean(r.sides.R) })))
+  expect(out.active.entries[0].sets.filter(r => r.length === 11)).toHaveLength(unequal)
+  expect(out.acked).toEqual(snap.acked.slice(-out.acked.length))
+  expect(out.active.rest).toEqual(snap.active.rest)
+  expect(out.active.progress).toEqual([48, 50])
+  expect(out.acked.length).toBeGreaterThanOrEqual(4)
 })
