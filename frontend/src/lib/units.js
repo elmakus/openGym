@@ -70,7 +70,7 @@ export function convertStateUnit(S, to, convert = true) {
   const from = S.unit || 'kg'
   if (from === to) return S
   if (!convert) {
-    const relabel = w => adpEvidenceInUnit(adpEvidenceInUnit(w, S, from), S, to, false)
+    const relabel = w => adpEvidenceInUnit(w, S, to, false)
     return { ...S, unit: to,
       ...(Array.isArray(S.workouts) ? { workouts: S.workouts.map(relabel) } : {}),
       ...(S.active ? { active: relabel(S.active) } : {}) }

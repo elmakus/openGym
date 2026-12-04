@@ -106,15 +106,25 @@ test('the Gemini request carries responseSchema only when the schema fits its su
   assert.equal('responseSchema' in none, false);
 });
 
-test('the supported constrained decoders expose optional scalar Target RIR fields', () => {
-  const create = [strictSchema, geminiSchema].map(convert => convert(CREATE_SCHEMA).properties.routines.items.properties.ex.items);
-  const actions = strictSchema(ASK_SCHEMA).properties.actions.items;
-  for (const shape of [...create, actions, actions.properties.items.items]) {
-    assert.equal(shape.properties.rirMin.type, 'number');
-    assert.equal(shape.properties.rirMax.type, 'number');
-    assert.ok(!shape.required?.includes('rirMin'));
-    assert.ok(!shape.required?.includes('rirMax'));
+test('create and ask expose optional scalar Target RIR fields to constrained decoders', () => {
+  for (const convert of [strictSchema, geminiSchema]) {
+    const ex = convert(CREATE_SCHEMA).properties.routines.items.properties.ex.items;
+    const actions = convert(ASK_SCHEMA).properties.actions.items;
+    for (const shape of [ex, actions, actions.properties.items.items]) {
+      assert.equal(shape.properties.rirMin.type, 'number');
+      assert.equal(shape.properties.rirMax.type, 'number');
+      assert.ok(!shape.required?.includes('rirMin'));
+      assert.ok(!shape.required?.includes('rirMax'));
+    }
+    assert.equal(ex.properties.rirClear.type, 'boolean');
+    assert.equal(actions.properties.rirClear.type, 'boolean');
   }
-  for (const ex of create) assert.equal(ex.properties.rirClear.type, 'boolean');
-  assert.equal(actions.properties.rirClear.type, 'boolean');
+});
+
+test('Gemini retains an action property named type rather than treating its schema as a type union', () => {
+  const actions = geminiSchema(ASK_SCHEMA).properties.actions.items.properties;
+  assert.equal(actions.type.type, 'string');
+  assert.ok(actions.type.enum.includes('target'));
+  const body = geminiSpec.body({ prompt: 'P', schema: ASK_SCHEMA, maxTokens: 100 });
+  assert.deepEqual(body.generationConfig.responseSchema, geminiSchema(ASK_SCHEMA));
 });

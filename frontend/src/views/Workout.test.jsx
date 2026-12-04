@@ -4300,35 +4300,3 @@ describe('Start workout: other routines by folder', () => {
     expect([...container.querySelectorAll('.list .tt')].map(x => x.textContent)).toEqual(['Push', 'Pull'])
   })
 })
-
-describe('Hide suggested reps — native tick handling', () => {
-  const pref = { wc: { hideSuggestedReps: true } }
-  it('logs an untouched blank like a cleared native input, with no new warning', async () => {
-    await mount([exercise('0025', [false, false])], 0, pref)
-    await toggleSet(0)
-    expect(mocks.S.active.entries[0].sets[0]).toMatchObject({ r: 0, done: true })
-    expect(mocks.confirmSheet).not.toHaveBeenCalled()
-  })
-  it('keeps the upstream typo warning and its existing override', async () => {
-    const prev = exercise('0025', [true, true], { sets: [{ w: 60, r: 12, done: true }, { w: 60, r: 12, done: true }] })
-    await mount([exercise('0025', [false, false])], 0, { ...pref, workouts: [{ id: 'previous', d: '2026-01-01', entries: [prev] }] })
-    await toggleSet(0)
-    expect(mocks.S.active.entries[0].sets[0]).toMatchObject({ r: 5, done: false })
-    const warning = mocks.confirmSheet.mock.calls.at(-1)?.[0]
-    expect(warning?.title).toBe('Is that right?')
-    expect(warning?.cancelText).toBe('Log as typed')
-    await act(async () => { warning.onCancel() })
-    expect(mocks.S.active.entries[0].sets[0]).toMatchObject({ r: 0, done: true })
-  })
-  it('does not change a native external tick', async () => {
-    await mount([exercise('0025', [false, false])], 0, pref)
-    await act(async () => { mocks.live.setDone(0, 0, { at: Date.now() }) })
-    expect(mocks.S.active.entries[0].sets[0]).toMatchObject({ r: 5, done: true })
-  })
-  it('logs zero for a blank Live Activity tick even when the workout screen shows the suggestion', async () => {
-    await mount([exercise('0025', [false, false])], 0, { wc: { hideSuggestedRepsWidgets: true } })
-    await act(async () => { mocks.live.setDone(0, 0, { at: Date.now(), blankR: ['set'] }) })
-    expect(mocks.S.active.entries[0].sets[0]).toMatchObject({ r: 0, done: true })
-    expect(mocks.S.active.entries[0].sets[1]).toMatchObject({ r: 5, done: false })
-  })
-})

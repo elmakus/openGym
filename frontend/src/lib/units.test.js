@@ -62,6 +62,15 @@ describe('convertStateUnit', () => {
     expect(convertStateUnit(out, 'kg').workouts[0]).toMatchObject({ adpBw: { value: 0, unit: 'kg' },
       adpDeferred: [{ planned: { weight: 0, inc: 1.25 }, sets: w.adpDeferred[0].sets }] })
   })
+  it('does not convert already-target-tagged evidence on a label-only switch', () => {
+    const w = { id: 'w', entries: [], adpBw: { value: 176.4, unit: 'lb' },
+      adpDeferred: [{ id: '0017', adpUnit: 'lb', planned: { weight: 110, inc: 5 }, sets: [] }] }
+    const state = { unit: 'kg', workouts: [w], active: w }
+    const out = convertStateUnit(state, 'lb', false)
+    expect(out.workouts[0]).toEqual(w)
+    expect(out.active).toEqual(w)
+    expect(state.unit).toBe('kg')
+  })
   it('converts a pyramid’s weight per set, leaving a set at 0 at 0 (#445)', () => {
     const state = { ...S, routines: [{ id: 'r', ex: [{ id: '0025', sets: 3, reps: 12, weight: 0, pyramid: [12, 10, 8], pyramidWeight: [60, 0, 80] }] }] }
     expect(convertStateUnit(state, 'lb').routines[0].ex[0].pyramidWeight).toEqual([132.5, 0, 176.5])

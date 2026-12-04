@@ -34,7 +34,7 @@ describe('native watch ADP zero evidence producers', () => {
     expect(watchLogic).toMatch(/fun withWeight\(v: Double, explicit: Boolean = false\): Draft =[\s\S]*?weightZeroEntered\(w, v, explicit, zeroEntered\)/)
     expect(wearStore).toMatch(/fun withWeight\(v: Double, explicit: Boolean = false\): Fix =[\s\S]*?weightZeroEntered\(w, v, explicit, zeroEntered\)/)
     // A fresh row, side or forced reload is the plan's zero, not the lifter's.
-    expect(watchLogic).toMatch(/val fresh = Draft\(key, w, r, sec, plan\)/)
+    expect(watchLogic).toMatch(/val fresh = Draft\(resolved, w, r, sec, plan, blankR = blankR, stableKey = stableKey\)/)
   })
 
   it('Kotlin marks typed zero, leaves a clamped no-op alone, and sends only numeric zero', () => {
@@ -69,7 +69,7 @@ describe('native watch ADP zero evidence producers', () => {
   })
 
   it('Swift marks typed zero, not the crown no-op, and sends it only with numeric zero', () => {
-    expect(setPage).toMatch(/KeypadView\(field: field, unit: entry\.weightUnit\(w\.unit\), start: value\(field\)\) \{ number in[\s\S]*?set\(field, number, explicit: true\)/, 'keypad is a real text edit')
+    expect(setPage).toMatch(/KeypadView\(field: field, unit: entry\.weightUnit\(w\.unit\),\s*start: field == \.reps && store\.viewing == nil && store\.repsBlank \? 0 : value\(field\)\) \{ number in[\s\S]*?set\(field, number, explicit: true\)/, 'keypad is a real text edit')
     expect(setPage).toContain('if let v = pad.value { save(v) }')
     expect(setPage).toContain('if fixing { store.editFixWeight(clean, explicit: explicit) } else { store.editWeight(clean, explicit: explicit) }')
     expect(sessionStore).toMatch(/func editFixWeight\(_ v: Double, explicit: Bool = false\) \{[\s\S]*?SessionCore\.weightZeroEntered\(previous: was, next: v, explicit: explicit, kept: kept\)/)
