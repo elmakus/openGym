@@ -169,7 +169,7 @@ function world (S = S0()) {
     discard: () => { w.discards += 1; update(s => { s.active = null }) },
   }
   const appActions = {
-    start: (ids, { id, start }) => { w.starts += 1; update(s => { s.active = { id, start, cur: 0, name: 'Push', entries: clone(buildCombinedEntries(s, ids).entries) } }) },
+    start: (ids, { id, start, adpTargetRirEnabled }) => { w.starts += 1; update(s => { s.active = { id, start, cur: 0, name: 'Push', adpTargetRirEnabled, entries: clone(buildCombinedEntries(s, ids).entries) } }) },
     patchSet: (where, fields, opts = {}) => update(s => { patchSetIn(s, where, fields, null, opts) }),
     openWorkout: () => {},
   }
@@ -218,10 +218,26 @@ describe('pairing: the first hello', () => {
     expect(w.watch.s.rd.today).toMatchObject({ name: 'Push', routineIds: ['r-push'] })
     expect(w.watch.s.rd.today.entries.map(e => e.id)).toEqual(['0025', '0001', '0003'])
     // by name only: the watch asks the phone to start these
-    expect(w.watch.s.rd.others).toEqual([{ routineIds: ['r-pull'], name: 'Pull', entries: [] }])
+    expect(w.watch.s.rd.others).toEqual([{ routineIds: ['r-pull'], name: 'Pull', entries: [], adpTargetRirEnabled: false }])
     // nothing null went over the link, and the hello was never queued for the page
     expect(JSON.stringify(w.toWatch)).not.toContain('null')
     expect(w.queue).toEqual([])
+  })
+
+  it('replays the mode captured at a name-only routine start after an offline setting change', async () => {
+    const w = world({ ...S0(), targetRirEnabled: false })
+    await w.launch()
+    await w.run(2)
+    const routine = w.watch.s.rd.others[0]
+    expect(routine.adpTargetRirEnabled).toBe(false)
+    w.inRange = false
+    w.watch.start(routine)
+    w.update(s => { s.targetRirEnabled = true })
+    await w.run(2)
+    w.reconnect()
+    await w.run(20)
+    expect(w.starts).toBe(1)
+    expect(w.S().active.adpTargetRirEnabled).toBe(false)
   })
 
   it('openGym not running: the hello goes nowhere, and the watch asks again until it is heard', async () => {

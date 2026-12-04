@@ -131,14 +131,15 @@ describe('the Garmin snapshot', () => {
     expect(GARMIN_MAX_BYTES).toBe(3072)
   })
 
-  it('keeps false for local starts, but sends no capture with a phone-start request', () => {
+  it('preserves the captured mode even for a start replayed from a name-only summary', () => {
     const today = { routineIds: ['r'], name: 'Legs', adpTargetRirEnabled: false, entries: [ex('a', [row(false)])] }
     const snap = { ready: { today, others: [today] } }
     const full = JSON.parse(JSON.stringify(garminSnapshot(snap)))
     expect(full.ready.today.adpTargetRirEnabled).toBe(false)
-    expect(full.ready.others[0]).toEqual({ routineIds: ['r'], name: 'Legs', entries: [] })
+    expect(full.ready.others[0]).toEqual({ routineIds: ['r'], name: 'Legs', entries: [], adpTargetRirEnabled: false })
     const trimmed = garminSnapshot(snap, { max: bytes(full) - 1 })
-    expect(trimmed.ready.today).toEqual({ routineIds: ['r'], name: 'Legs', entries: [] })
+    expect(trimmed.ready.today).toEqual({ routineIds: ['r'], name: 'Legs', entries: [], adpTargetRirEnabled: false })
+    expect(garminSnapshot({ ready: { others: [{ ...today, adpTargetRirEnabled: true }] } }).ready.others[0].adpTargetRirEnabled).toBe(true)
     const { adpTargetRirEnabled, ...legacy } = today
     expect(garminSnapshot({ ready: { today: legacy } }).ready.today).not.toHaveProperty('adpTargetRirEnabled')
   })
