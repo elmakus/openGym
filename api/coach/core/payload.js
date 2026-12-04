@@ -153,10 +153,10 @@ export { DATA_CATEGORIES } from './categories.js';
    nothing; api/test/payload-parity.test.js pins them now. It has to be a separate file: that
    test imports the frontend's own readSession, and a vitest test cannot import into a
    node:test file or back. */
-export const modeOf = (cfg, ex, plan = false) => {
+export const modeOf = (cfg, ex) => {
   const m = cfg && cfg.mode;
-  if (m === 'reps' || m === 'time' || m === 'cardio' || (plan && m === 'distance')) return m;
-  if (plan && (cfg?.min != null || cfg?.speed != null)) return 'cardio';
+  if (m === 'reps' || m === 'time' || m === 'cardio' || m === 'distance') return m;
+  if (cfg?.min != null || cfg?.speed != null) return 'cardio';
   return ex && ex.bp === 'cardio' ? 'cardio' : 'reps';
 };
 
@@ -230,7 +230,7 @@ function prescribedRir(e, mode) {
 function cleanEx(e, custom, includeTargetRir) {
   const catalogue = exOf(e.id, custom);
   const o = { id: ident(e.id), name: nameOf(e.id, custom), sets: num(e.sets) };
-  const mode = modeOf(e, catalogue, includeTargetRir);
+  const mode = modeOf(e, catalogue);
   o.mode = mode;
   const put = (k, v) => { if (num(v) !== undefined) o[k] = v; };
   if (mode === 'cardio') { put('min', e.min); put('speed', e.speed); }
@@ -343,7 +343,7 @@ export function canonicalPlan(S) {
     routines: (S.routines || []).map(r => ({
       id: r.id, name: r.name || '', prog: r.prog || '',
       ex: (r.ex || []).map(e => {
-        const mode = modeOf(e, exOf(e.id, custom), true);
+        const mode = modeOf(e, exOf(e.id, custom));
         return {
           id: e.id, mode, sets: e.sets || 0,
           reps: mode === 'reps' ? (e.reps || 0) : 0,

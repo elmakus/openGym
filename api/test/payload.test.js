@@ -95,7 +95,7 @@ test('Target RIR stays within the plan-changing Coach tasks', () => {
   }
 });
 
-test('non-plan Coach tasks keep the native target-free mode payload', () => {
+test('non-plan Coach tasks preserve native exercise modes without adding RIR targets', () => {
   const S = sampleState({ targetRirEnabled: true });
   S.routines[0].ex = [
     { id: '0001', mode: 'distance', sets: 3, m: 40, weight: 20 },
@@ -103,10 +103,11 @@ test('non-plan Coach tasks keep the native target-free mode payload', () => {
   ];
   for (const kind of ['adapt', 'debrief']) {
     const slots = payload.build(S, { handle: handleFor('u1'), kind }).plan.routines[0].ex;
-    assert.equal(slots[0].mode, 'reps');
-    assert.equal(slots[0].m, undefined);
-    assert.equal(slots[1].mode, 'reps');
-    assert.equal(slots[1].min, undefined);
+    assert.equal(slots[0].mode, 'distance');
+    assert.equal(slots[0].m, 40);
+    assert.equal(slots[0].reps, undefined);
+    assert.equal(slots[1].mode, 'cardio');
+    assert.equal(slots[1].min, 10);
   }
   for (const kind of ['review', 'create', 'ask']) {
     const slots = payload.build(S, { handle: handleFor('u1'), kind }).plan.routines[0].ex;
