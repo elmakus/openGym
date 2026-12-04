@@ -28,7 +28,9 @@ import kotlin.math.min
  */
 
 @Serializable
-data class PendingTick(val w: Double? = null, val r: Double? = null, val at: Double, val sec: Double? = null, val id: String? = null)
+data class PendingTick(val w: Double? = null, val r: Double? = null, val at: Double, val sec: Double? = null, val id: String? = null,
+                       /** The unit `w` was shown in ("kg"/"lb"); null in a tick saved before units travelled with it. */
+                       val unit: String? = null)
 
 @Serializable
 data class SessionState(
@@ -132,6 +134,14 @@ object SessionCore {
     fun effortKey(entries: List<Entry>, ei: Int, si: Int) =
         entries[ei].id.let { id -> "$id@${entries.take(ei).count { it.id == id }}#$si" }
 
+    /** A weight moved with its unit ("kg"/"lb"), for a tick shown in the other one now; no unit, no guess. */
+    private fun weightIn(value: Double, from: String?, to: String): Double = when {
+        from == null || from == to -> value
+        from == "kg" && to == "lb" -> value / 0.45359237
+        from == "lb" && to == "kg" -> value * 0.45359237
+        else -> value
+    }
+
     /** A snapshot from the phone, over what the watch has. */
     fun applySnapshot(s0: SessionState, snap: Snapshot, off: Long = 0): SessionState {
         var s = s0.copy(ready = snap.ready, routinesHash = snap.routinesHash, synced = true)
@@ -177,18 +187,20 @@ object SessionCore {
         fun shownAtOrAfter(row0: SetRow, p: PendingTick) = (row0.at ?: Double.POSITIVE_INFINITY) + off >= p.at
         val entries = next0.entries.mapIndexed { ei, e ->
             val nth = nthOf(next0.entries, ei)
+            val shownUnit = e.weightUnit(next0.unit)
             e.copy(sets = e.sets.mapIndexed { si, row0 ->
                 var row = row0
                 keysOf(row0, e.id, nth, si, null).firstOrNull { pending.containsKey(it) }?.let { k ->
                     val p = pending.getValue(k)
                     if (row0.done && shownAtOrAfter(row0, p)) pending.remove(k)
-                    else row = row.copy(done = true, w = p.w ?: row.w, r = p.r ?: row.r, sec = p.sec ?: row.sec, at = p.at)
+                    else row = row.copy(done = true, w = p.w?.let { weightIn(it, p.unit, shownUnit) } ?: row.w,
+                        r = p.r ?: row.r, sec = p.sec ?: row.sec, at = p.at)
                 }
                 for (side in listOf("L", "R")) {
                     val ks = keysOf(row0, e.id, nth, si, side).firstOrNull { pending.containsKey(it) } ?: continue
                     val p = pending.getValue(ks)
                     if (row.sides?.get(side)?.done == true && shownAtOrAfter(row0, p)) pending.remove(ks)
-                    else if (row.sides != null) row = markSide(row, side, p.w, p.r, p.at)
+                    else if (row.sides != null) row = markSide(row, side, p.w?.let { weightIn(it, p.unit, shownUnit) }, p.r, p.at)
                     else pending.remove(ks)
                 }
                 row
@@ -248,9 +260,11 @@ object SessionCore {
         val entries = workout.entries.toMutableList()
         entries[ei] = e.copy(sets = e.sets.toMutableList().also { it[si] = newRow })
         val rated = effort?.takeIf { Effort.notches(it.kind) != null }
+        val shownUnit = e.weightUnit(workout.unit).takeIf { it == "kg" || it == "lb" }
         val s = s0.copy(
             workout = workout.copy(entries = entries),
-            pending = s0.pending + (pendingKey(row, e.id, nthOf(workout.entries, ei), si, oneSide) to PendingTick(w, r, at, sec, id)),
+            pending = s0.pending + (pendingKey(row, e.id, nthOf(workout.entries, ei), si, oneSide) to
+                PendingTick(w, r, at, sec, id, unit = w?.let { shownUnit })),
             efforts = if (rated != null) (s0.efforts ?: emptyMap()) + (effortKey(entries, ei, si) to rated.value) else s0.efforts,
         )
         val event = buildJsonObject {
@@ -258,7 +272,10 @@ object SessionCore {
             put("entryIdx", ei); put("setIdx", si); put("at", at.toLong())
             row.sid?.takeIf { it.isNotEmpty() }?.let { put("sid", it) }
             if (restEnd != null) put("restEnd", restEnd)
-            if (w != null) put("w", w)
+            if (w != null) {
+                put("w", w)
+                shownUnit?.let { put("unit", it) }
+            }
             if (w == 0.0 && zeroEntered) put("zeroEntered", true)
             if (r != null) put("r", r)
             if (sec != null) put("sec", sec)

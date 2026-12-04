@@ -616,6 +616,12 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
             let before = self.state
             let next = SessionCore.applySnapshot(before, snap)
             self.state = next
+            // A fix open while the phone changes the unit: load its numbers again, never relabel them.
+            if let ref = self.viewing {
+                let was = before.workout.flatMap { w in w.entries.indices.contains(ref.entry) ? w.entries[ref.entry].weightUnit(w.unit) : nil }
+                let now = next.workout.flatMap { w in w.entries.indices.contains(ref.entry) ? w.entries[ref.entry].weightUnit(w.unit) : nil }
+                if was != now { self.loadFix() }
+            }
             self.reportRoutines()
             // Discarded there (#776): nothing of it is saved, and there is nothing to sum up. Also
             // when the phone already runs the next workout (no snapshot without one in between):

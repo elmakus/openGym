@@ -35,8 +35,8 @@ final class SetNavTests: XCTestCase {
         XCTAssertEqual(event["at"] as? Double, 5001, "later than the set's own tick, also with a clock behind")
         XCTAssertNil(event["hr"], "the phone keeps the set's heart rate")
         XCTAssertNil(event["sec"])
-        // only the keys a setDone already has
-        let known: Set<String> = ["id", "type", "wid", "exId", "entryIdx", "setIdx", "at", "w", "r", "sec", "side", "hr", "rpe", "rir", "off", "sid"]
+        // the keys a setDone has, its shown unit included
+        let known: Set<String> = ["id", "type", "wid", "exId", "entryIdx", "setIdx", "at", "w", "unit", "r", "sec", "side", "hr", "rpe", "rir", "off", "sid"]
         XCTAssertTrue(Set(event.keys).isSubset(of: known))
         XCTAssertEqual(s.workout?.entries[0].sets[0].w, 62.5)
         XCTAssertEqual(s.workout?.entries[0].sets[0].done, true)

@@ -182,13 +182,14 @@ data class Draft(val key: String = "", val w: Double = 0.0, val r: Double = 0.0,
 }
 
 object Drafts {
-    /** Which set a draft belongs to: the workout, the exercise (not only its row: the phone may move it), the set, the side. */
-    fun key(wid: String?, exId: String?, ei: Int, si: Int?, side: String?, sid: String? = null) = "$wid#$exId#$ei#$si#$side#$sid"
+    /** Which set a draft belongs to: the workout, the exercise (not only its row: the phone may move it), the set, the side, and the unit its number is shown in. */
+    fun key(wid: String?, exId: String?, ei: Int, si: Int?, side: String?, sid: String? = null, unit: String? = null) =
+        "$wid#$exId#$ei#$si#$side#$sid" + (unit?.let { "#$it" } ?: "")
 
     /**
-     * The draft after the state changed: another set (or `force`) loads the plan's numbers; the
-     * same set keeps what is on the screen, unless the plan's numbers changed on the phone and
-     * nobody touched them here.
+     * The draft after the state changed: another set, side or unit (or `force`) loads the plan's
+     * numbers; the same set keeps what is on the screen, unless the plan's numbers changed on the
+     * phone and nobody touched them here.
      */
     fun next(cur: Draft, key: String, w: Double, r: Double, sec: Double, force: Boolean = false): Draft {
         val plan = SetFix.Numbers(w, r, sec)

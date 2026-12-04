@@ -50,6 +50,8 @@ struct PendingTick: Codable, Equatable {
     /// The watch's clock minus the phone's when it was ticked (ms, protocol 2): `at` is the watch's
     /// clock, a snapshot's row times are the phone's.
     var off: Double? = nil
+    /// The unit `w` was shown in ("kg"/"lb"); nil in a tick saved before units travelled with it.
+    var unit: String? = nil
 }
 
 struct SessionState: Codable, Equatable {
@@ -138,6 +140,14 @@ enum SessionCore {
         return keys.compactMap { $0 }.first { s.pending[$0] != nil }
     }
 
+    /// A weight moved with its unit ("kg"/"lb"), for a tick shown in the other one now; no unit, no guess.
+    private static func weight(_ value: Double, from: String?, to: String) -> Double {
+        if from == nil || from == to { return value }
+        if from == "kg", to == "lb" { return value / 0.45359237 }
+        if from == "lb", to == "kg" { return value * 0.45359237 }
+        return value
+    }
+
     /// A snapshot from the phone, over what the watch has.
     static func applySnapshot(_ s0: SessionState, _ snap: Snapshot) -> SessionState {
         var s = s0
@@ -197,6 +207,7 @@ enum SessionCore {
         // The watch's ticks the phone has not shown yet win; the later tick wins on a set both changed.
         // The row's time is the phone's clock, the tick's the watch's own (`off` apart).
         for (ei, e) in next.entries.enumerated() {
+            let shownUnit = e.weightUnit(next.unit)
             for (si, row) in e.sets.enumerated() {
                 if let k = pendingKey(s, sid: row.sid, entry: ei, exId: e.id, set: si), let p = s.pending[k] {
                     let off = p.off ?? 0
@@ -204,7 +215,7 @@ enum SessionCore {
                         s.pending[k] = nil          // the phone has it (or a later change of its own)
                     } else {
                         next.entries[ei].sets[si].done = true
-                        next.entries[ei].sets[si].w = p.w ?? row.w
+                        next.entries[ei].sets[si].w = p.w.map { weight($0, from: p.unit, to: shownUnit) } ?? row.w
                         next.entries[ei].sets[si].r = p.r ?? row.r
                         if let sec = p.sec { next.entries[ei].sets[si].sec = sec }
                         next.entries[ei].sets[si].at = p.at - off
@@ -218,7 +229,7 @@ enum SessionCore {
                     if have.sides?[side].done == true && (row.at ?? .infinity) + off >= p.at {
                         s.pending[ks] = nil
                     } else if have.sides != nil {
-                        next.entries[ei].sets[si] = markSide(have, side, w: p.w, r: p.r, at: p.at - off)
+                        next.entries[ei].sets[si] = markSide(have, side, w: p.w.map { weight($0, from: p.unit, to: shownUnit) }, r: p.r, at: p.at - off)
                     } else {
                         s.pending[ks] = nil         // no longer a per-side set on the phone
                     }
@@ -282,16 +293,21 @@ enum SessionCore {
             workout.entries[ei].sets[si].at = rowAt
         }
         s.workout = workout
+        let shownUnit = ["kg", "lb"].contains(e.weightUnit(workout.unit)) ? e.weightUnit(workout.unit) : nil
         // One pending tick per set: an older key of the same set (a 1.4.4 build's) gives way.
         if let old = pendingKey(s, sid: sid, entry: ei, exId: e.id, set: si, side: oneSide) { s.pending[old] = nil }
-        s.pending[rowKey(sid: sid, entry: ei, exId: e.id, set: si, side: oneSide)] = PendingTick(w: w, r: r, at: at, sec: sec, id: id, off: off)
+        s.pending[rowKey(sid: sid, entry: ei, exId: e.id, set: si, side: oneSide)] = PendingTick(
+            w: w, r: r, at: at, sec: sec, id: id, off: off, unit: w == nil ? nil : shownUnit)
         var event: Event = [
             "id": id, "type": "setDone", "wid": workout.id ?? "", "exId": e.id,
             "entryIdx": ei, "setIdx": si, "at": at, "off": off,
         ]
         if let sid = sid, !sid.isEmpty { event["sid"] = sid }
         if let restEnd = restEnd { event["restEnd"] = restEnd }
-        if let w = w { event["w"] = w }
+        if let w = w {
+            event["w"] = w
+            if let unit = shownUnit { event["unit"] = unit }
+        }
         if let w = w, w == 0, zeroEntered { event["zeroEntered"] = true }
         if let r = r { event["r"] = r }
         if let sec = sec { event["sec"] = sec }

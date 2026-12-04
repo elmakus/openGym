@@ -299,7 +299,12 @@ object WearStore {
         if (holdFor?.openIn(after) == false) { stopHold(); stopHoldCount(); autoHoldIfDue() }
         reportRoutines()
         // A set being fixed that is no longer done (unticked on the phone): nothing left to fix.
-        fix.value?.let { f -> if (fixRow(f.ref) == null) closeFix() }
+        // A unit change makes its numbers stale: load them again rather than call them the new unit.
+        fix.value?.let { f ->
+            val was = before.workout?.let { w -> w.entries.getOrNull(f.ref.entry)?.weightUnit(w.unit) }
+            val now = after.workout?.let { w -> w.entries.getOrNull(f.ref.entry)?.weightUnit(w.unit) }
+            if (was != now) loadFix(f.ref, f.side) else if (fixRow(f.ref) == null) closeFix()
+        }
         ticks.lastOrNull()?.let { followPhoneTick(it) }
         if (after.workout != null && after.workout != before.workout) noteActivity()
         loadTargets()
@@ -367,7 +372,9 @@ object WearStore {
         val si = setIndex()
         val row = si?.let { e.sets[it] } ?: e.sets.lastOrNull() ?: return
         val side = row.sideUp
-        val key = Drafts.key(s.workout?.id, e.id, entryIndex, si, side, row.sid)
+        // The unit is part of the key: a snapshot that changes it starts these numbers again, never relabels them.
+        val unit = s.workout?.let { e.weightUnit(it.unit) }
+        val key = Drafts.key(s.workout?.id, e.id, entryIndex, si, side, row.sid, unit)
         val one = side?.let { row.sides?.get(it) }
         // The same set keeps what the crown made of it; a plan changed on the phone under numbers
         // nobody touched here comes through (Drafts.next).
