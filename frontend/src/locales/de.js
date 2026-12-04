@@ -1,5 +1,8 @@
 // German UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Compatible workouts": "Kompatible Trainings",
+  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Gleiches Wiederholungsziel, gleiche Progression und geplante Position (erste Übung oder später) sowie Ziel-RIR, falls aktiviert.",
+  "Target RIR": "Ziel RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Neu in {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Schüttle im Dezember dein Handy und der Schnee spielt verrückt, wie in einer Schneekugel.",

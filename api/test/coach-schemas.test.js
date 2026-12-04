@@ -14,7 +14,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CREATE_SCHEMA, REVIEW_SCHEMA } from '../coach/core/schemas.js';
+import { ASK_SCHEMA, CREATE_SCHEMA, REVIEW_SCHEMA } from '../coach/core/schemas.js';
 import { strictSchema } from '../coach/core/adapters/openai.js';
 import { geminiSchema, geminiSpec } from '../coach/core/adapters/gemini.js';
 import { validatePlan } from '../coach/core/validate.js';
@@ -104,4 +104,27 @@ test('the Gemini request carries responseSchema only when the schema fits its su
 
   const none = geminiSpec.body({ prompt: 'P', system: null, maxTokens: 100 }).generationConfig;
   assert.equal('responseSchema' in none, false);
+});
+
+test('create and ask expose optional scalar Target RIR fields to constrained decoders', () => {
+  for (const convert of [strictSchema, geminiSchema]) {
+    const ex = convert(CREATE_SCHEMA).properties.routines.items.properties.ex.items;
+    const actions = convert(ASK_SCHEMA).properties.actions.items;
+    for (const shape of [ex, actions, actions.properties.items.items]) {
+      assert.equal(shape.properties.rirMin.type, 'number');
+      assert.equal(shape.properties.rirMax.type, 'number');
+      assert.ok(!shape.required?.includes('rirMin'));
+      assert.ok(!shape.required?.includes('rirMax'));
+    }
+    assert.equal(ex.properties.rirClear.type, 'boolean');
+    assert.equal(actions.properties.rirClear.type, 'boolean');
+  }
+});
+
+test('Gemini retains an action property named type rather than treating its schema as a type union', () => {
+  const actions = geminiSchema(ASK_SCHEMA).properties.actions.items.properties;
+  assert.equal(actions.type.type, 'string');
+  assert.ok(actions.type.enum.includes('target'));
+  const body = geminiSpec.body({ prompt: 'P', schema: ASK_SCHEMA, maxTokens: 100 });
+  assert.deepEqual(body.generationConfig.responseSchema, geminiSchema(ASK_SCHEMA));
 });

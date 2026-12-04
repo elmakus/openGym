@@ -16,10 +16,11 @@
 //   · fewer sets than prescribed                       → miss
 // So a session that fell apart can never advance the load as though it had succeeded.
 
-import { modeOf, repStep, rerampWarmups, isBw, isPerSide, entryExcluded, entryRoutineId, lastAcrossRoutines, restPauseGoal } from './history.js'
+import { modeOf, repStep, rerampWarmups, isBw, isPerSide, entryExcluded, entryRoutineId, lastAcrossRoutines, lastEntryFor, restPauseGoal } from './history.js'
 import { EXIDX, isAssisted, isLoadedEq, defaultIncrement } from './exercises.js'
 import { isWarmupRow, isSideSet, syncSideAggregate, makeSideSet, isRestPauseSet } from './workout-model.js'
 import { normalizeRepRange } from './rep-range.js'
+import { targetRirOf } from './target-rir.ts'
 import { nextRung } from './ladders.js'
 import { gymSplitView } from './gym-split.js'
 import { isPyramid } from './pyramid.js'
@@ -246,6 +247,7 @@ export function plannedOf(cfg) {
   const out = { sets: Math.max(1, c.sets || 1) }
   if (mode === 'reps' && c.reps > 0) out.reps = c.reps
   if (mode === 'reps' && c.repsMin > 0) out.repsMin = c.repsMin
+  if (mode === 'reps') Object.assign(out, targetRirOf(c))
   if (mode === 'time' && c.sec > 0) out.sec = c.sec
   // A carry or a sled is planned by its distance: without it the workout's plan line fell back to
   // "2 × 20 m" for a routine asking for 40 (QA 1.4.5).
@@ -255,6 +257,54 @@ export function plannedOf(cfg) {
   if (c.weight != null) out.weight = c.weight
   return out
 }
+// Compare the prescription, not the reps a policy moved today's target to.
+function compatibleBounds(planned, cfg) {
+  if (!(Number.isFinite(planned?.reps) && planned.reps > 0)) return null
+  return ['double', 'steady', 'triple'].includes(planned.policy)
+    ? normalizeRepRange(planned.reps, planned.repsMin, repStep(cfg))
+    : { reps: planned.reps, repsMin: planned.reps }
+}
+
+/**
+ * The native history readers as seen by one compatible plan. Only the first eligible
+ * matching occurrence per workout counts; the other exercise entries stay available.
+ * Nothing is written back to S or to a finished workout.
+ */
+export function compatibleHistoryView(S, cfg, planned) {
+  if (S?.lastFrom !== 'compatible' || typeof planned?.first !== 'boolean'
+    || modeOf(cfg) !== 'reps' || isPyramid(cfg)
+    || !POLICIES_FOR.reps.includes(planned.policy)
+    || ['undulating', 'ladder'].includes(planned.policy)) return S
+  const bounds = compatibleBounds(planned, cfg)
+  const goal = S.targetRirEnabled === true ? targetRirOf(planned) : null
+  const source = gymSplitView(S, cfg.id)
+  const workouts = (source.workouts || []).map(w => {
+    const entries = w.entries || []
+    const match = entries.find(e => {
+      if (!bounds || e?.id !== cfg.id || e.planned?.policy !== planned.policy
+        || e.planned?.first !== planned.first || entryExcluded(w, e)
+        || !e.sets?.some(s => s.done && !isWarmupRow(s))) return false
+      const target = { ...e.target, id: e.id }
+      if (modeOf(target) !== 'reps' || isPyramid(target)) return false
+      const old = compatibleBounds(e.planned, target)
+      const rir = S.targetRirEnabled === true ? targetRirOf(e.planned) : null
+      return old?.reps === bounds.reps && old?.repsMin === bounds.repsMin
+        && rir?.rirMin === goal?.rirMin && rir?.rirMax === goal?.rirMax
+    })
+    const kept = entries.filter(e => e?.id !== cfg.id || e === match)
+    return kept.length === entries.length ? w : { ...w, entries: kept }
+  })
+  // The confirmed weight is keyed only by exercise, not by the plan that earned it.
+  const { [cfg.id]: _confirmed, ...exWeights } = source.exWeights || {}
+  return { ...source, workouts, exWeights, lastFrom: 'any' }
+}
+
+// Last time on a planned entry uses the same history as its prescription.
+export function lastEntryForPlan(S, entry, rid = entry.rid) {
+  const view = entry.noProg ? S : compatibleHistoryView(S, { ...entry.target, id: entry.id }, entry.planned)
+  return lastEntryFor(view, entry.id, rid)
+}
+
 // Work with no load to enter climbs in reps, then sets, when it is logged at 0: a bodyweight
 // exercise, or one whose equipment is not a load of its own — an ab wheel, a stability ball, a
 // bosu (isLoadedEq). Only a loaded implement logged at 0 is a weight nobody typed in. An

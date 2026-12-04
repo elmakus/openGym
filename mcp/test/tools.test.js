@@ -131,6 +131,14 @@ describe('get_routine', () => {
     expect(r.exercises[0]).toMatchObject({ reps: 8, reps_min: 8, reps_max: 12 })
   })
 
+  test('reports only valid prescribed RIR pairs, including zero', () => {
+    Object.assign(S.routines[0].ex[0], { mode: 'reps', rirMin: 0, rirMax: 0 })
+    const r = call('get_routine', { routine_id: S.routines[0].id })
+    expect(r.exercises[0]).toMatchObject({ rir_min: 0, rir_max: 0 })
+    delete S.routines[0].ex[0].rirMax
+    expect(JSON.parse(JSON.stringify(call('get_routine', { routine_id: S.routines[0].id }))).exercises[0]).not.toHaveProperty('rir_min')
+  })
+
   test('summarises a double-progression range as the range, not as its top', () => {
     Object.assign(S.routines[0].ex[0], { mode: 'reps', sets: 3, reps: 12, repsMin: 8, weight: 40 })
     const r = call('get_routine', { routine_id: S.routines[0].id })

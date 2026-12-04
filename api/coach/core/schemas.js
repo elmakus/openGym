@@ -35,6 +35,8 @@ export const REVIEW_SCHEMA = {
           },
           before: ANY,
           after: ANY,
+          // Keep the RIR pair expressible even when a strict decoder closes the generic after object.
+          rirMin: { type: 'number' }, rirMax: { type: 'number' }, rirClear: { type: 'boolean' },
           why: STR
         },
         required: ['type', 'why']
@@ -53,6 +55,10 @@ const EX_SCHEMA = {
     min: { type: 'integer' }, speed: { type: 'number' },
     weight: { type: 'number' }, prog: STR, inc: { type: 'number' },
     repsMin: { type: 'integer' }, repsMax: { type: 'integer' },
+    // Optional prescribed effort on a reps exercise. Flat and number/boolean only, so the local
+    // grammars, OpenAI strict mode and Gemini's responseSchema can all express it. Omission keeps
+    // a refine's existing pair; `rirClear` is the explicit way to remove one.
+    rirMin: { type: 'number' }, rirMax: { type: 'number' }, rirClear: { type: 'boolean' },
     bodyweight: { type: 'boolean' }, side: { type: 'boolean' },
     sg: STR, why: STR, position: { type: 'integer' },
     // A tip to keep in mind while doing it, and up to three library ids to do instead when the
@@ -143,7 +149,7 @@ export const DEBRIEF_SCHEMA = {
 
 // A question in the chat: a plain-text answer, and optionally actions the person confirms in the
 // app (core/ask-actions.js). Flat items, scalar fields, so strict-schema gateways can write them.
-const ITEM = { type: 'object', properties: { id: STR, sets: { type: 'integer' }, reps: { type: 'integer' }, sec: { type: 'integer' }, weight: { type: 'number' } }, required: ['id'] };
+const ITEM = { type: 'object', properties: { id: STR, sets: { type: 'integer' }, reps: { type: 'integer' }, sec: { type: 'integer' }, weight: { type: 'number' }, rirMin: { type: 'number' }, rirMax: { type: 'number' } }, required: ['id'] };
 export const ASK_SCHEMA = {
   type: 'object',
   properties: {
@@ -158,6 +164,7 @@ export const ASK_SCHEMA = {
           type: { type: 'string', enum: ['routine', 'schedule', 'swap', 'target', 'workout', 'start', 'note', 'exercise', 'show', 'import'] },
           name: STR, routineId: STR, exId: STR, to: STR, libraryId: STR, text: STR, why: STR, bp: STR, mode: STR,
           day: { type: 'integer' }, sets: { type: 'integer' }, reps: { type: 'integer' }, sec: { type: 'integer' },
+          rirMin: { type: 'number' }, rirMax: { type: 'number' }, rirClear: { type: 'boolean' },
           items: { type: 'array', maxItems: 14, items: ITEM }
         },
         required: ['type']

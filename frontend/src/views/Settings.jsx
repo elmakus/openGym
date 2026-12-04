@@ -641,6 +641,10 @@ export default function Settings({ page = null, find = null, via = null, entryKe
             options={[{ value: 'none', label: t('Off') }, { value: 'rir', label: t('RIR') }, { value: 'rpe', label: t('RPE') }]}
             value={effortOf(S)} onChange={v => update(s => { s.effort = v; delete s.showRir })} />
         </Row>}
+        <Row icon="gauge" iconTint="var(--purple)" title={t('Target RIR')}>
+          <Switch aria-label={t('Target RIR')} checked={S.targetRirEnabled === true}
+            onChange={v => update(s => { s.targetRirEnabled = v })} />
+        </Row>
         {/* Off: warm-up rows lose their effort cell, in every layout and Focus (#1374). */}
         {effortOf(S) !== 'none' && <Row icon="sunrise" iconTint="var(--orange)" title={t('Rate warm-ups too')}
           subtitle={t('Off keeps RIR or RPE for the sets that count.')}>
@@ -814,10 +818,11 @@ export default function Settings({ page = null, find = null, via = null, entryKe
               own last session by default (#216), so a heavy and a light day keep their numbers.
               'any' reads the exercise's newest session wherever it was. Absent reads as the routine. */}
           <SelectRow icon="history" iconTint="var(--indigo)" title={t('Last time means')}
-            value={S.lastFrom === 'any' ? 'any' : 'routine'} onChange={v => update(s => { s.lastFrom = v })}
+            value={['any', 'compatible'].includes(S.lastFrom) ? S.lastFrom : 'routine'} onChange={v => update(s => { s.lastFrom = v })}
             options={[
               { value: 'routine', label: t('This routine'), subtitle: t('Your last session of the exercise in the same routine. Heavy day and light day stay apart.') },
               { value: 'any', label: t('Any workout'), subtitle: t('The last time you did the exercise, whichever routine it was in.') },
+              { value: 'compatible', label: t('Compatible workouts'), subtitle: t('Same rep target, progression and planned position (first or later), and Target RIR when enabled.') },
             ]} />
           <Row icon="stopwatch" iconTint="var(--orange)" title={t('Keep timing after target')}
             subtitle={t('Timed sets continue up to 15 extra minutes. Tap Done to log the actual duration.')}>

@@ -75,6 +75,7 @@ describe('applying the Coach’s changes to the workout in progress', () => {
     expect(next.id).toBe(DBPRESS)
     expect(next.sets.filter(r => !isWarmupRow(r))).toHaveLength(2)
     expect(next.rid).toBe('push')
+    expect(next.planned.first).toBe(false)
   })
 
   it('a swap of an exercise not started replaces it in place', () => {

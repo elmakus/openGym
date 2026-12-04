@@ -56,6 +56,7 @@ describe('Add routine mid-session sheet', () => {
     expect(a.routineIds).toEqual(['strength', 'core'])
     expect(a.name).toBe('Strength + Core')
     expect(a.entries.map(e => e.rid)).toEqual(['strength', 'core', 'core'])
+    expect(a.entries.slice(1).map(e => e.planned.first)).toEqual([false, false])
     expect(a.cur).toBe(0)                    // current unit is left where it was
     expect(useUI.getState().toastMsg).toContain('Core added')
   })

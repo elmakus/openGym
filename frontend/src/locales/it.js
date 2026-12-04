@@ -2,6 +2,9 @@
 export const metadata = { description: 'Diario personale di allenamento e peso corporeo' }
 
 export default {
+  "Compatible workouts": "Allenamenti compatibili",
+  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Stesso obiettivo di ripetizioni, progressione e posizione prevista (prima o successiva), e RIR obiettivo se attivo.",
+  "Target RIR": "Obiettivo RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Novità della {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Scuoti il telefono a dicembre e la neve impazzisce, come in una palla di neve.",

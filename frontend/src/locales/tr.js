@@ -1,5 +1,8 @@
 // Turkish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Compatible workouts": "Uyumlu antrenmanlar",
+  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Aynı tekrar hedefi, ilerleme ve planlanan sıra (ilk veya sonraki); etkinse hedef RIR da aynı olmalı.",
+  "Target RIR": "Hedef RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "{0} sürümünde yeni",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Aralıkta telefonunu salla, kar tıpkı bir kar küresindeki gibi çılgına dönsün.",

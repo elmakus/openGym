@@ -37,6 +37,7 @@ import { mediaOf, normalizeMediaRef, cleanUrl, workoutMediaOf } from './lib/medi
 import { syncMedia } from './lib/media-sync.js'
 import LineChart from './components/LineChart.jsx'
 import Stepper from './components/Stepper.jsx'
+import { targetRirOf } from './lib/target-rir.ts'
 import DateField from './components/DateField.jsx'
 import { TypedWorkout } from './components/TypedWorkoutSheet.jsx'
 import { durationSheet } from './components/DurationWheel.jsx'
@@ -2257,7 +2258,7 @@ export function swapActiveWorkoutExercise(index, { askCoach } = {}) {
   const asBackup = ex => {
     const cur = S().active?.entries?.[index]
     return cur && (cur.target?.subs || []).includes(ex.id)
-      ? backupSlotConfig({ ...plannedConfigOf(cur), id: cur.id }, ex.id, S(), cur.rid, id => !!EXIDX[id])
+      ? backupSlotConfig({ ...plannedConfigOf(cur), id: cur.id }, ex.id, S(), cur.rid, id => !!EXIDX[id], index === 0 && !cur.sets.some(s => s.done === true))
       : null
   }
   const picker = exercisePicker((ex, quick) => quick ? swapTo(ex, asBackup(ex) || pickedExerciseConfig(ex.id, undefined, S())) : exConfigSheet(ex, null, cfg => swapTo(ex, cfg), null, null, asBackup(ex), null, t('Use in this workout'), { freestyle: (S().routines || []).some(r => r.id === active.entries[index].rid) ? false : 'add' }), { title: t('Swap exercise'), like: active.entries[index].id, backups: active.entries[index].target?.subs, askCoach })
@@ -2278,7 +2279,7 @@ export function swapActiveWorkoutToBackup(index, backupId) {
   const current = st.active?.entries?.[index]
   const ex = EXIDX[backupId]
   if (!current || !ex || backupId === current.id) return
-  const cfg = backupSlotConfig({ ...plannedConfigOf(current), id: current.id }, backupId, st, current.rid, id => !!EXIDX[id])
+  const cfg = backupSlotConfig({ ...plannedConfigOf(current), id: current.id }, backupId, st, current.rid, id => !!EXIDX[id], index === 0 && !current.sets.some(s => s.done === true))
   commitActiveSwap(index, ex, cfg)
 }
 
@@ -2291,7 +2292,8 @@ function commitActiveSwap(index, ex, cfg) {
   // session-wide one). A slot with no `rid` is freestyle.
   const slotRoutine = current.rid ? st.routines.find(r => r.id === current.rid) : null
   // Same rows the add flow builds (buildSessionEntry).
-  const built = buildSessionEntry(st, ex.id, cfg, slotRoutine, current)
+  const logged = (current.sets || []).some(set => set.done === true)
+  const built = buildSessionEntry(st, ex.id, cfg, slotRoutine, current, !logged && index === 0)
   const replacement = {
     id: ex.id,
     ...built,
@@ -2322,7 +2324,6 @@ function commitActiveSwap(index, ex, cfg) {
       }
     }
   }
-  const logged = (current.sets || []).some(set => set.done === true)
   if (!logged) { apply(); return }
 
   if (current.sg) {
@@ -2568,7 +2569,7 @@ const intensifierToSave = x => (x.type === 'dropset'
 // The slot's planned substitutes: listed, each removable, and added from the library (the same
 // picker a swap uses, opened on the same muscle). A tap on one sets its own plan (#978): sets,
 // reps, weight, rest and progression, as for any exercise; until then it takes the slot's.
-function BackupsSheet({ ex, slot, routine, subs: initial, configs: initialConfigs, onChange, close }) {
+function BackupsSheet({ ex, slot, routine, first, subs: initial, configs: initialConfigs, onChange, close }) {
   const live = useStore(s => s.S)
   const [subs, setSubs] = useState(() => cleanBackups(initial, ex.id, id => !!EXIDX[id]))
   const [configs, setConfigs] = useState(() => cleanBackupConfigs(initialConfigs, subs))
@@ -2591,7 +2592,7 @@ function BackupsSheet({ ex, slot, routine, subs: initial, configs: initialConfig
   const configure = b => {
     const own = latest.current.configs[b.id]
     // Opened on what it would do today: its own plan, else the slot's carried over as a swap would.
-    const start = own ? { ...own } : replaceSlotExercise({ ...(slot || {}), id: ex.id }, b.id, useStore.getState().S, routine?.id)
+    const start = own ? { ...own } : replaceSlotExercise({ ...(slot || {}), id: ex.id }, b.id, useStore.getState().S, routine?.id, first)
     exConfigSheet(b, start, cfg => set(latest.current.subs, { ...latest.current.configs, [b.id]: cfg }), null, routine)
   }
   return <>
@@ -2638,7 +2639,7 @@ function BackupsSheet({ ex, slot, routine, subs: initial, configs: initialConfig
 // anyway (lib/log-workout.js LOG_LIMITS). Typing more settles on the limit when the field is left.
 const PLAN_MAX_SETS = 50
 const PLAN_MAX_REPS = 1000
-function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, initial, saveLabel, backupsEditable, freestyle, keepOnClose }) {
+function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, initial, saveLabel, backupsEditable, first, freestyle, keepOnClose }) {
   // Shown and typed in the exercise's own weight unit when it has one (#657, lib/ex-unit.js); the
   // config it opened with and the one it saves are in the profile's.
   const live = useStore(s => s.S)
@@ -2708,6 +2709,7 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
   // Both climb a range: the flat Reps stepper gives way to "Reps from" / "Reps up to".
   const ranged = mode === 'reps' && climbsRange(activePolicy)
   const triple = mode === 'reps' && activePolicy === 'triple'
+  const rirGoal = targetRirOf(c)
   // Keep whatever the other mode already had (sets, weight) and fill only what is missing.
   const setMode = m => setC(x => {
     // Intervals and sets count different things: crossing into or out of cardio starts from the
@@ -2720,7 +2722,16 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
       : next
   })
   // Back in the profile's unit, a number shown and left alone kept exactly as it was stored.
-  const saveAs = out => onSave(storedTarget(useStore.getState().S, ex.id, out, seedStored))
+  const saveAs = out => {
+    const saved = storedTarget(useStore.getState().S, ex.id, out, seedStored)
+    const before = JSON.parse(opened.current)
+    const withoutRir = ({ rirMin, rirMax, ...rest }) => rest
+    if (keepOnClose && dirty.current && JSON.stringify(withoutRir(before)) === JSON.stringify(withoutRir(c))) {
+      if (JSON.stringify(targetRirOf(before)) !== JSON.stringify(targetRirOf(c))) onSave(saved, { targetRirOnly: true })
+      return
+    }
+    onSave(saved)
+  }
   const save = () => {
     if (progressionStepInvalid) return
     done.current = true
@@ -2815,6 +2826,7 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
       // The bands each set starts with (lib/bands.js), only on a band exercise and only when picked.
       const planBands = bandsOn ? setBandsOf({ bands: c.bands }) : []
       const out = { sets, mode: 'reps', reps, weight: Math.max(0, c.weight || 0), ...flags, ...(perSide ? { side: true } : {}), ...prog, ...withNote, ...withWarmups, ...withRest, ...withSetRests, ...withMeant, ...withSubs, ...(planBands.length ? { bands: planBands } : {}) }
+      Object.assign(out, rirGoal)
       const tempo = normalizeTempo(c.tempo)
       if (tempo) out.tempo = tempo
       // The list is the prescription; sets and reps follow it, so everything that reads the
@@ -2961,6 +2973,23 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
     {c.intensifier?.type === 'restpause' && <div className="small dim" style={{ marginTop: -10, marginBottom: 18 }}>
       {t('Rest-pause always trains as one warm-up set at this rep count, then one rest-pause work set. "Sets" isn’t used here.')}
     </div>}
+    {live.targetRirEnabled === true && mode === 'reps' && <>
+      <div className="sect-b" style={{ marginBottom: 8 }}>
+        <Row icon="gauge" iconTint="var(--purple)" title={t('Target RIR')}>
+          <Switch aria-label={t('Target RIR')} checked={!!rirGoal}
+            onChange={on => setC(x => {
+              const { rirMin, rirMax, ...rest } = x
+              return on ? { ...rest, rirMin: 0, rirMax: 2 } : rest
+            })} />
+        </Row>
+      </div>
+      {rirGoal && <div className="row cfgrow" style={{ marginBottom: 18 }}>
+        <Stepper label={t('From')} of={t('Target RIR')} value={rirGoal.rirMin} step={EFFORT.rir.step} min={0} max={rirGoal.rirMax}
+          onChange={v => setC(x => ({ ...x, rirMin: Math.max(0, Math.min(x.rirMax, v)) }))} />
+        <Stepper label={t('To')} of={t('Target RIR')} value={rirGoal.rirMax} step={EFFORT.rir.step} min={rirGoal.rirMin} max={10}
+          onChange={v => setC(x => ({ ...x, rirMax: Math.min(10, Math.max(x.rirMin, v)) }))} />
+      </div>}
+    </>}
     {/* Planned warm-ups: the session used to start at the work weight and you added every
         warm-up by hand, every time. Rest-pause is excluded because it builds its own warm-up
         row, and cardio because an interval plan has no load to ramp. */}
@@ -3081,7 +3110,7 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
         <Row icon="swap" iconTint="var(--teal)" title={t('Backups')} accessory="chevron"
           value={(c.subs || []).length ? String((c.subs || []).filter(id => EXIDX[id]).length) : t('None')}
           subtitle={(c.subs || []).map(id => EXIDX[id]).filter(Boolean).map(exerciseNameFor).join(', ') || undefined}
-          onClick={() => ui().openSheet(done => <BackupsSheet ex={ex} slot={c} routine={routine} subs={c.subs || []} configs={c.subCfg} onChange={(subs, subCfg) => setC(x => ({ ...x, subs, subCfg }))} close={done} />)} />
+          onClick={() => ui().openSheet(done => <BackupsSheet ex={ex} slot={c} routine={routine} first={first} subs={c.subs || []} configs={c.subCfg} onChange={(subs, subCfg) => setC(x => ({ ...x, subs, subCfg }))} close={done} />)} />
       </div>
       <div className="small dim" style={{ marginBottom: 18 }}>
         {t('Machine taken? Pick what you’d do instead, and a swap mid-workout offers these first.')}
@@ -3261,7 +3290,7 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
 }
 // `opts.backups`: the routine editor's sheet, where the slot's planned substitutes are picked.
 // `opts.keepOnClose`: the live workout's, which saves a changed draft however it is closed (#1079).
-export const exConfigSheet = (ex, existing, onSave, onDelete, routine, initial, onReplace, saveLabel, opts = {}) => ui().openSheet(close => <ExConfig ex={ex} existing={existing} initial={initial} onSave={onSave} onDelete={onDelete} onReplace={onReplace} routine={routine} saveLabel={saveLabel} backupsEditable={!!opts.backups} freestyle={opts.freestyle === 'add' || opts.freestyle === 'edit' ? opts.freestyle : false} keepOnClose={!!opts.keepOnClose} close={close} />)
+export const exConfigSheet = (ex, existing, onSave, onDelete, routine, initial, onReplace, saveLabel, opts = {}) => ui().openSheet(close => <ExConfig ex={ex} existing={existing} initial={initial} onSave={onSave} onDelete={onDelete} onReplace={onReplace} routine={routine} saveLabel={saveLabel} backupsEditable={!!opts.backups} first={opts.first} freestyle={opts.freestyle === 'add' || opts.freestyle === 'edit' ? opts.freestyle : false} keepOnClose={!!opts.keepOnClose} close={close} />)
 
 /* ============================ glyph picker ============================ */
 // Grouped by what the glyph means for a training day, so picking one is a scan
@@ -4114,11 +4143,11 @@ function dailyCheckinSheet(routineIds, opts) {
 // so the sets ticked on it find it, and its start time, however late the phone hears of it.
 export function beginWorkout(routineIds, bw, { id = null, start = null, lead = null, lighter = null } = {}) {
   const st = S()
-  const built = buildCombinedEntries(st, routineIds)
-  const { routineIds: rids, routines } = built
   // The leftovers keep their own routine's `rid`, so the history reads them back per routine;
   // the session stays today's (routineIds), so the plan and the queue count today only.
   const first = leadEntries(st, lead)
+  const built = buildCombinedEntries(st, routineIds, first.length)
+  const { routineIds: rids, routines } = built
   const entries = first.length ? [...first, ...built.entries] : built.entries
   const startAt = Number.isFinite(start) && start > 0 ? start : Date.now()
   update(s => {
@@ -4327,7 +4356,7 @@ function AddRoutineToSession({ close }) {
   if (!active) return null
   const inSession = new Set([].concat(active.routineIds || []))
   const add = r => {
-    const entries = buildSessionEntries(sessionHistory(st), r).map(e => ({ ...e, rid: r.id }))
+    const entries = buildSessionEntries(sessionHistory(st), r, active.entries.length).map(e => ({ ...e, rid: r.id }))
     update(s => {
       if (!s.active) return
       // A session kept out of progression as a whole (the header ⋮) keeps the routine's

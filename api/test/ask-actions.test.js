@@ -100,3 +100,48 @@ test('a bodyweight question narrows the library to exercises that need nothing',
   assert.ok(p.library.every(e => e.custom || ['body weight'].includes(LIB_BY_ID.get(e.id)?.eq)));
 });
 const awaitLib = await import('../coach/core/library.js');
+
+test('chat target RIR uses the review validator and the actual routine, including clearing', () => {
+  const p = structuredClone(payload);
+  p.meta = { targetRir: true };
+  p.plan.routines[0].ex[0].rirMin = 1;
+  p.plan.routines[0].ex[0].rirMax = 3;
+  const target = { type: 'target', routineId: 'r1', exId: '0043' };
+  const run = action => validateAsk({ coach_contract: 1, answer: 'Here you go.', actions: [{ ...target, ...action }] }, p);
+  const set = run({ rirMin: 0, rirMax: 1.5 });
+  assert.equal(set.ok, true, JSON.stringify(set.errors));
+  assert.equal(set.kind, 'review');
+  assert.equal(set.proposal.changes[0].type, 'target-rir');
+  assert.deepEqual(set.proposal.changes[0].before, { rirMin: 1, rirMax: 3 });
+  assert.deepEqual(set.proposal.changes[0].after, { rirMin: 0, rirMax: 1.5 });
+  assert.equal(run({ rirClear: true }).proposal.changes[0].after, null);
+  assert.equal(run({ rirMin: 1, rirMax: 3 }).kind, undefined);
+  for (const a of [{ rirMin: 0 }, { rirMin: 3, rirMax: 2 }, { rirMin: '0', rirMax: 2 }, { rirClear: true, rirMin: 0, rirMax: 2 }, { rirClear: 'true' }]) {
+    assert.equal(run(a).ok, false, JSON.stringify(a));
+  }
+  p.plan.routines[0].ex[0].mode = 'time';
+  assert.equal(run({ rirMin: 0, rirMax: 2 }).ok, false);
+  p.plan.routines[0].ex[0].mode = 'reps';
+  p.meta.targetRir = false;
+  assert.equal(run({ rirMin: 0, rirMax: 2 }).ok, false);
+});
+
+test('a chat-created routine preserves the pair only when enabled; one-off workouts do not set it', () => {
+  const p = { ...payload, meta: { targetRir: true } };
+  const run = (item, type = 'routine') => validateAsk({ coach_contract: 1, answer: 'Here you go.', actions: [
+    { type, name: 'New', items: [{ id: '0043', sets: 3, reps: 8, ...item }] }
+  ] }, p);
+  const r = run({ rirMin: 0, rirMax: 1.5 });
+  assert.equal(r.ok, true, JSON.stringify(r.errors));
+  assert.equal(r.kind, 'create');
+  assert.equal(r.proposal.bundle.routines[0].ex[0].rirMin, 0);
+  assert.equal(r.proposal.bundle.routines[0].ex[0].rirMax, 1.5);
+  assert.equal(run({ rirClear: false }).ok, true);
+  assert.equal(run({ rirClear: true }).ok, false);
+  assert.equal(run({ rirMin: 0 }).ok, false);
+  assert.equal(run({ sec: 45, rirMin: 0, rirMax: 2 }).ok, false);
+  assert.equal(run({ mode: 'distance', rirMin: 0, rirMax: 2 }).ok, false);
+  assert.equal(run({ rirMin: 0, rirMax: 2 }, 'workout').ok, false);
+  p.meta.targetRir = false;
+  assert.equal(run({ rirMin: 0, rirMax: 2 }).ok, false);
+});

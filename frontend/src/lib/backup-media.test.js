@@ -94,6 +94,18 @@ describe('import', () => {
     expect(read.state.customEx[1].media.mime).toBe('image/jpeg')
   })
 
+  it('round-trips a disabled Target RIR preference, saved zero and history through a real backup zip', async () => {
+    const S = { ...stateWith([]), targetRirEnabled: false,
+      routines: [{ id: 'r', ex: [{ id: '0025', rirMin: 0, rirMax: 2 }] }],
+      workouts: [{ id: 'w', d: '2026-12-03', entries: [{ id: '0025', planned: { rirMin: 0, rirMax: 2 },
+        sets: [{ w: 50, r: 10, done: true, rir: 0 }] }] }] }
+    const out = await exportBackupZip(S, { media: createMediaStore(memoryBackend()) })
+    const read = await readBackupFile(new File([out.blob], 'b.zip'))
+    expect(read.state.targetRirEnabled).toBe(false)
+    expect(read.state.routines).toEqual(S.routines)
+    expect(read.state.workouts).toEqual(S.workouts)
+  })
+
   it('refuses what is not an openGym backup, zipped or not', async () => {
     await expect(readBackupFile(new File(['{"hello":1}'], 'x.json'))).rejects.toThrow()
     const zip = await zipStore([{ name: 'something.txt', blob: new Blob(['x']) }])

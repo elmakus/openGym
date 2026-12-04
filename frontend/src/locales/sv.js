@@ -1,5 +1,8 @@
 // Swedish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Compatible workouts": "Kompatibla träningspass",
+  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Samma repetitionsmål, progression och planerade position (först eller senare), samt mål-RIR när det är aktiverat.",
+  "Target RIR": "Mål RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Nytt i {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Skaka telefonen i december så går snön bananas, som i en snöglob.",

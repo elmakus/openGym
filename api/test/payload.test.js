@@ -56,8 +56,13 @@ test('review payload carries the plan, the window, effort and aggregates', () =>
   assert.equal(p.window.workouts[0].entries[0].sets[0].rpe, 9.5, 'effort survives into the payload');
   assert.equal(p.userNote, 'shoulder pinches');
   assert.equal(p.meta.effortScale, 'rpe');
+  assert.equal(p.meta.targetRir, false, 'the Target RIR switch is off until the plan enables it');
   assert.ok(p.aggregates.adherence.plannedPerWeek === 3);
   assert.ok(Array.isArray(p.library) && p.library.length > 0);
+  for (const kind of ['review', 'create', 'ask']) {
+    assert.equal(payload.build(sampleState({ targetRirEnabled: true }), { handle: handleFor('u1'), kind }).meta.targetRir, true, kind);
+    assert.equal(payload.build(sampleState(), { handle: handleFor('u1'), kind }).meta.targetRir, false, kind);
+  }
 });
 
 test('a stalling exercise shows up in the aggregates the way the engine counts it', () => {
@@ -438,4 +443,15 @@ test('the plan the Coach reads carries each exercise note and its backups (#1003
   assert.deepEqual(p.routines[0].ex[0].subs, ['0007', '0043']);
   assert.equal('note' in p.routines[0].ex[1], false);
   assert.equal('subs' in p.routines[0].ex[1], false);
+});
+
+test('distance plan targets keep their metres without a rep effort goal', () => {
+  const S = sampleState();
+  Object.assign(S.routines[0].ex[0], { mode: 'distance', m: 40, rirMin: 0, rirMax: 2 });
+  const e = payload.cleanPlan(S).routines[0].ex[0];
+  assert.equal(e.mode, 'distance');
+  assert.equal(e.m, 40);
+  assert.equal(e.reps, undefined);
+  assert.equal(e.rirMin, undefined);
+  assert.equal(e.rirMax, undefined);
 });

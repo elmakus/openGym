@@ -40,6 +40,16 @@ describe('a backup taking the slot in one tap (#649)', () => {
     expect(backupSlotConfig(full, '0047', { workouts: [] }, 'r').subs).toEqual(['0025', '1', '2', '3', '4'])
     expect(backupSlotConfig({ ...slot, subs: ['0047', 'gone'] }, '0047', { workouts: [] }, 'r', id => id !== 'gone').subs).toEqual(['0025'])
   })
+  it('in compatible mode does not seed a backup from a different planned range or position', () => {
+    const planned = { sets: 4, reps: 6, repsMin: 5, weight: 30, policy: 'double', first: true }
+    const S = { lastFrom: 'compatible', workouts: [{ d: '2026-10-01', entries: [{
+      id: '0047', rid: 'r', planned, target: { mode: 'reps', sets: 4, reps: 6 }, sets: [{ w: 30, r: 6, done: true }]
+    }] }] }
+    expect(backupSlotConfig(slot, '0047', S, 'r', undefined, true).weight).toBe(30)
+    expect(backupSlotConfig(slot, '0047', S, 'r', undefined, false).weight).toBe(80)
+    planned.reps = 12
+    expect(backupSlotConfig(slot, '0047', S, 'r', undefined, true).weight).toBe(80)
+  })
   it('opens a backup at its own last weight in this routine, not the bench\'s 80', () => {
     const S = { workouts: [{ id: 'w', d: '2026-10-01', start: 1, entries: [{ id: '0047', rid: 'r', target: { mode: 'reps', sets: 3, reps: 8, weight: 30 }, sets: [{ w: 30, r: 8, done: true }] }] }] }
     expect(backupSlotConfig(slot, '0047', S, 'r').weight).toBe(30)

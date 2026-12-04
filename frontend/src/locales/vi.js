@@ -1,5 +1,8 @@
 // Vietnamese UI strings. Generated for openGym.
 export default {
+  "Compatible workouts": "Buổi tập tương thích",
+  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Cùng mục tiêu số lần lặp, tiến trình và vị trí theo kế hoạch (đầu tiên hoặc sau đó), cùng RIR mục tiêu nếu được bật.",
+  "Target RIR": "Mục tiêu RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Có gì mới trong {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Lắc điện thoại vào tháng Mười Hai và tuyết sẽ quay cuồng như trong quả cầu tuyết.",

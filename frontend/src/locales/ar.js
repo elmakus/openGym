@@ -1,5 +1,8 @@
 // Arabic UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Compatible workouts": "تمارين متوافقة",
+  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "نفس هدف التكرارات والتدرّج والموضع المخطط (الأول أو لاحقًا)، وهدف RIR عند تفعيله.",
+  "Target RIR": "الهدف RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "الجديد في {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "هزّ هاتفك في ديسمبر وسيجنّ الثلج، تمامًا مثل كرة الثلج.",

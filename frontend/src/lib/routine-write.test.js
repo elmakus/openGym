@@ -244,3 +244,32 @@ describe('bands on a slot (#1371)', () => {
     expect(r.routine.ex[2].bands).toBeUndefined()
   })
 })
+
+describe('prescribed RIR through routine writes', () => {
+  test('sets, preserves and clears independent slot targets, including zero', () => {
+    const S = base()
+    const r = updateRoutine(S, 'r1', { exercises: [{ exercise: '0025', rir_min: 0, rir_max: 0 }, { exercise: '0025', rir_min: 1.5, rir_max: 3 }] })
+    expect(r.problems).toBeUndefined()
+    expect(r.routine.ex[0]).toMatchObject({ rirMin: 0, rirMax: 0 })
+    expect(r.routine.ex[1]).toMatchObject({ rirMin: 1.5, rirMax: 3 })
+    const next = updateRoutine(S, 'r1', { exercises: [{ exercise: '0025', sets: 5 }, { exercise: '0025', rir_min: null, rir_max: null }] })
+    expect(next.routine.ex[0]).toMatchObject({ rirMin: 0, rirMax: 0 })
+    expect(next.routine.ex[1]).not.toHaveProperty('rirMin')
+    expect(next.routine.ex[1]).not.toHaveProperty('rirMax')
+  })
+  test.each([{ rir_min: 0 }, { rir_min: null, rir_max: 2 }, { rir_min: 3, rir_max: 2 }, { rir_min: -1, rir_max: 2 }, { rir_min: 0, rir_max: 11 }, { rir_min: '0', rir_max: 2 }])('rejects an invalid pair without any write: %j', goal => {
+    const S = base(), before = JSON.stringify(S)
+    const r = updateRoutine(S, 'r1', { exercises: [{ exercise: '0025', ...goal }] })
+    expect(r.problems).toBeTruthy()
+    expect(r.problems.some(p => p.problem.includes('rir_min and rir_max') && !p.field.endsWith('.rir_min'))).toBe(true)
+    expect(JSON.stringify(S)).toBe(before)
+  })
+  test('rejects target RIR for timed holds and removes it on a mode change', () => {
+    expect(createRoutine(base(), { name: 'Hold', exercises: [{ exercise: 'plank', seconds: 30, rir_min: 0, rir_max: 2 }] }).problems).toBeTruthy()
+    const S = base()
+    Object.assign(S.routines[0].ex[0], { rirMin: 0, rirMax: 2 })
+    const r = updateRoutine(S, 'r1', { exercises: [{ exercise: '0025', seconds: 30 }] })
+    expect(r.problems).toBeUndefined()
+    expect(r.routine.ex[0]).not.toHaveProperty('rirMin')
+  })
+})

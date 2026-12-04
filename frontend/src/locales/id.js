@@ -1,5 +1,8 @@
 // Indonesian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Compatible workouts": "Latihan yang kompatibel",
+  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Target repetisi, progresi, dan posisi rencana yang sama (pertama atau setelahnya), serta target RIR jika diaktifkan.",
+  "Target RIR": "Target RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Baru di {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Guncang ponselmu di bulan Desember dan saljunya mengamuk, seperti di bola salju.",

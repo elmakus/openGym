@@ -41,11 +41,11 @@ import { packId, packDrawingId, BUILTIN_PX } from './anim-quality.js'
 import { getState as animPacks } from './anim-packs.js'
 import { getLang, baseLang, onLangChange, t } from './i18n.js'
 import { loadOf, MUSCLES, MUSCLE_NAME } from './muscles.js'
-import { modeOf, setLabel, lastEntryFor, effectiveRoutineIds, isBw, isPerSide, EFFORT, effortOf } from './history.js'
+import { modeOf, setLabel, effectiveRoutineIds, isBw, isPerSide, EFFORT, effortOf } from './history.js'
 import { isWarmupRow, isSideSet, syncSideAggregate } from './workout-model.js'
 import { hasSuggestedReps, hidesSuggestedReps } from './workout-controls.js'
 import { bestSetFor } from './exercise-history.js'
-import { weightIncrement } from './progression.js'
+import { weightIncrement, lastEntryForPlan } from './progression.js'
 import { sessionHistory } from './backfill.js'
 import { buildCombinedEntries, deriveSessionName } from './session-merge.js'
 import { todayISO, exerciseNameText } from './format.js'
@@ -356,7 +356,7 @@ function watchEntry (stored, H, S, ready = false) {
   const own = S && exConverted(S, e.id) ? exUnitOf(S, e.id) : null
   let last = null
   try {
-    const l = H ? lastEntryFor(H, e.id, e.rid) : null
+    const l = H ? lastEntryForPlan(H, stored) : null
     if (l && Array.isArray(l.sets) && l.sets.length) last = l.sets.map(s => stripBidi(setLabel(e.id, own ? viewRow(S, e.id, s) : s, l.target))).join(', ')
   } catch { last = null }
   const stBest = S ? bestFor(S, e.id, mode) : null

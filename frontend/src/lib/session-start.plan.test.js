@@ -349,3 +349,77 @@ describe('"Your last session" for an exercise with progression off', () => {
     expect(work(e).map(s => [s.w, s.r])).toEqual([[50, 10], [50, 10]])
   })
 })
+
+describe('compatible workouts', () => {
+  const bench = { id: BENCH, mode: 'reps', prog: 'double', sets: 3, repsMin: 8, reps: 12, weight: 45, rirMin: 0, rirMax: 2 }
+  const routine = (id, patch = {}, leading = false) => ({
+    id, ex: [...(leading ? [{ id: '0031', sets: 1, reps: 10, weight: 20 }] : []), { ...bench, ...patch }]
+  })
+  const compatible = (routines, extra) => state(routines, { lastFrom: 'compatible', targetRirEnabled: true, ...extra })
+  const loads = e => work(e).map(s => s.w)
+  it('starts from the plan, not the exercise-global confirmed weight, without compatible history', () => {
+    for (const startFrom of ['plan', 'last']) {
+      const st = compatible([routine('A')], { startFrom, exWeights: { [BENCH]: { w: 90 } } })
+      expect(loads(start(st, ['A'])[0])).toEqual([45, 45, 45])
+      expect(st.exWeights[BENCH].w).toBe(90)
+    }
+  })
+  it('keeps the native last regular load fallback for an excluded routine', () => {
+    const rehab = { ...routine('B', { reps: 10, repsMin: 10, weight: 0 }), excludeFromProgression: true }
+    const st = compatible([routine('A'), rehab])
+    train(st, ['A'], { w: 80, r: 12 })
+    const [entry] = start(st, ['B'])
+    expect(entry.noProg).toBe(true)
+    expect(entry.plan.kind).toBe('off')
+    expect(loads(entry)).toEqual([80, 80, 80])
+    expect(reps(entry)).toEqual([10, 10, 10])
+  })
+  it('shares a completed range across routines regardless of the number of sets', () => {
+    const st = compatible([routine('A'), routine('B', { sets: 4 })])
+    train(st, ['A'], { w: 50, r: 12 })
+    const before = clone(st)
+    const [b] = start(st, ['B'])
+    expect(b.plan.kind).toBe('up')
+    expect(loads(b)).toEqual([52.5, 52.5, 52.5, 52.5])
+    expect(st).toEqual(before)
+  })
+  it('does not borrow a different rep target, policy, RIR pair or planned position', () => {
+    for (const [patch, leading] of [[{ repsMin: 10 }, false], [{ prog: 'linear' }, false], [{ rirMax: 3 }, false], [{}, true]]) {
+      const st = compatible([routine('A'), routine('B', patch, leading)])
+      train(st, ['A'], { w: 50, r: 12 })
+      expect(loads(start(st, ['B']).at(-1))).toEqual([45, 45, 45])
+    }
+  })
+  it('ignores stored targets when Target RIR is off, without deleting them', () => {
+    const st = compatible([routine('A'), routine('B', { rirMax: 3 })], { targetRirEnabled: false })
+    train(st, ['A'], { w: 50, r: 12 })
+    const [b] = start(st, ['B'])
+    expect(loads(b)).toEqual([52.5, 52.5, 52.5])
+    expect(b.planned.rirMax).toBe(3)
+  })
+  it('records whole-session position even in the existing history modes, including after a skipped lead', () => {
+    const st = compatible([routine('A'), routine('B')], { lastFrom: 'routine' })
+    const entries = start(st, ['A','B'])
+    expect(entries.map(e => e.planned.first)).toEqual([true,false])
+    entries[1].sets[0].done = true
+    const finished = buildCompletedWorkout({ id: 'w', d: '2026-08-01', start: 1, entries }, { end: 2 })
+    expect(finished.entries).toHaveLength(1)
+    expect(finished.entries[0].planned.first).toBe(false)
+    st.workouts.push(finished)
+    st.lastFrom = 'compatible'
+    expect(start(st, ['B'])[0].plan.kind).toBe('first')
+  })
+  it('does not infer a missing historical position or effective policy from today’s routine', () => {
+    const st = compatible([routine('A'), routine('B')])
+    train(st, ['A'], { w: 50, r: 12 })
+    delete st.workouts[0].entries[0].planned.first
+    expect(loads(start(st, ['B'])[0])).toEqual([45,45,45])
+  })
+  it('uses the first eligible matching duplicate, not an excluded earlier entry', () => {
+    const st = compatible([routine('A'), routine('B')])
+    train(st, ['A'], { w: 50, r: 12 })
+    const valid = st.workouts[0].entries[0]
+    st.workouts[0].entries = [{ ...clone(valid), noProg: true }, valid, { ...clone(valid), sets: valid.sets.map(s => ({ ...s, w: 100 })) }]
+    expect(loads(start(st, ['B'])[0])).toEqual([52.5,52.5,52.5])
+  })
+})

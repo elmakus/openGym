@@ -432,3 +432,16 @@ test('an unstamped push keeps the Coach lines another device added, and an Undo 
   assert.deepEqual(next.coach.log.map(e => e.id), ['l1', 'r1']);
   assert.deepEqual(next.coach.snapshots.map(x => x.proposalId), ['p1']);   // p2 was undone
 });
+
+test('Target RIR preference and routine range go through the native PUT stamping path', () => {
+  const cur = stored();
+  cur.routines[0].ex = [{ id: '0025', sets: 3, rirMin: 0, rirMax: 2 }];
+  const next = clone(cur);
+  next.targetRirEnabled = true;
+  next.routines[0].ex[0].rirMax = 4;
+  stampPut(cur, next, { overRead: true, stamped: false, now: NOW });
+  assert.equal(next.targetRirEnabled, true);
+  assert.ok(next.edited.targetRirEnabled >= NOW);
+  assert.deepEqual(next.routines[0].ex[0], { id: '0025', sets: 3, rirMin: 0, rirMax: 4 });
+  assert.ok(next.routines[0]._f.ex >= NOW);
+});

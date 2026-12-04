@@ -16,8 +16,9 @@
  * repair round as before.
  */
 
-const PLACEABLE = new Set(['swap-exercise', 'remove-exercise', 'add-exercise', 'sets', 'reps', 'repsMin', 'repsMax', 'sec']);
+import { targetRirChangeAfter } from './validate.js';
 
+const PLACEABLE = new Set(['swap-exercise', 'remove-exercise', 'add-exercise', 'sets', 'reps', 'repsMin', 'repsMax', 'target-rir', 'sec']);
 /** Is this answer a review-style change list rather than a plan? */
 export const isChangeList = data => !!data && typeof data === 'object'
   && Array.isArray(data.changes) && data.changes.length > 0
@@ -38,6 +39,7 @@ function routineFor(routines, target) {
 export function changesOntoPlan(previous, data) {
   if (!previous || !Array.isArray(previous.routines) || !isChangeList(data)) return null;
   const routines = previous.routines.map(r => ({ ...r, ex: (r.ex || []).map(e => ({ ...e })) }));
+  const rirSlots = new Set();
   for (const c of data.changes) {
     if (!c || typeof c !== 'object' || !PLACEABLE.has(c.type)) return null;
     const target = c.target && typeof c.target === 'object' ? c.target : {};
@@ -53,13 +55,15 @@ export function changesOntoPlan(previous, data) {
     }
     const i = routine.ex.findIndex(e => e.id === target.exId);
     if (i < 0) return null;
+    const slotKey = JSON.stringify([routine.id, target.exId]);
+    if (rirSlots.has(slotKey) && ['remove-exercise', 'swap-exercise', 'target-rir'].includes(c.type)) return null;
     if (c.type === 'remove-exercise') { routine.ex.splice(i, 1); continue; }
     if (c.type === 'swap-exercise') {
       const a = c.after;
       if (!a || typeof a !== 'object' || typeof a.id !== 'string') return null;
       // The new exercise takes the old one's slot and prescription, minus what only described
       // the old one; what the change states itself wins.
-      const { id: _old, weight: _w, why: _why, bodyweight: _bw, side: _side, ...kept } = routine.ex[i];
+      const { id: _old, weight: _w, why: _why, bodyweight: _bw, side: _side, rirMin: _rirMin, rirMax: _rirMax, rirClear: _rirClear, ...kept } = routine.ex[i];
       routine.ex[i] = {
         ...kept, id: a.id,
         ...(a.sets != null ? { sets: a.sets } : {}),
@@ -67,6 +71,21 @@ export function changesOntoPlan(previous, data) {
         ...(a.weight != null ? { weight: a.weight } : {}),
         ...(typeof c.why === 'string' ? { why: c.why } : {})
       };
+      continue;
+    }
+    if (c.type === 'target-rir') {
+      rirSlots.add(slotKey);
+      // null clears both, and says so to validatePlan with the same flag the UI uses, so an
+      // omitted pair is not mistaken for a clear. A pair replaces both bounds.
+      const after = targetRirChangeAfter(c);
+      if (after === null) {
+        const { rirMin: _min, rirMax: _max, ...rest } = routine.ex[i];
+        routine.ex[i] = { ...rest, rirClear: true };
+        continue;
+      }
+      if (after === undefined) return null;
+      const { rirClear: _clear, ...rest } = routine.ex[i];
+      routine.ex[i] = { ...rest, ...after };
       continue;
     }
     // A value of the wrong kind would be quietly defaulted by the plan validator; refuse it here.

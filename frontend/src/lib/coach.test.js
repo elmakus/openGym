@@ -3,7 +3,7 @@ import {
   canonicalPlan, planHash, hashPlan, markStale, applicable, currentValue, ROUTINE_NAME_SEEN,
   pushSnapshot, revertLast, canRevert, appendLog, applyChangeSet, applyCreatedPlan,
   recordDismissal, validateProposal, coachAvailable, hasConsent,
-  recordDebrief, decisionBody, logEntry, lightBundle, changeValues, defaultTrainingDays,
+  recordDebrief, decisionBody, logEntry, lightBundle, changeTitle, changeValues, defaultTrainingDays,
   CHANGE_TYPES, SNAPSHOT_MAX, LOG_MAX, CONSENT_VERSION
 } from './coach.js'
 import { registerCustom } from './exercises.js'
@@ -187,9 +187,29 @@ describe('staleness', () => {
     expect(currentValue(S, change({ type: 'sets' }))).toBe(3)
     expect(currentValue(S, change({ type: 'reps' }))).toBe(10)
     expect(currentValue(S, change({ type: 'repsMax' }))).toBe(20)
+    expect(currentValue(S, change({ type: 'target-rir' }))).toBeNull()
+    S.routines[0].ex[0] = { ...S.routines[0].ex[0], rirMin: 1, rirMax: 3 }
+    expect(currentValue(S, change({ type: 'target-rir' }))).toEqual({ rirMin: 1, rirMax: 3 })
     expect(currentValue(S, change({ type: 'exercise-prog' }))).toBe('linear')
     expect(currentValue(S, change({ type: 'routine-prog' }))).toBe('linear')
     expect(currentValue(S, change({ type: 'week', target: { weekday: 1 } }))).toEqual(['r1'])   // a routine-id list; [] = rest
+  })
+
+  it('flags a target RIR by its pair even when the plan has none, a duplicate slot, or the switch is off', () => {
+    const S = state({ targetRirEnabled: true })
+    const rir = (over = {}) => change({ type: 'target-rir', before: null, after: { rirMin: 0, rirMax: 2 }, ...over })
+    // Proposed against a plan with no target; null before is still compared, not skipped.
+    expect(markStale(proposal([rir()]), S).changes[0].status).toBe('proposed')
+    S.routines[0].ex[0] = { ...S.routines[0].ex[0], rirMin: 0, rirMax: 2 }
+    expect(markStale(proposal([rir({ before: { rirMin: 0, rirMax: 2 } })]), S).changes[0].status).toBe('proposed')
+    expect(markStale(proposal([rir()]), S).changes[0].status).toBe('stale', 'set by hand since the Coach saw none')
+    // A second copy of the same exercise id has no single slot to name.
+    S.routines[0].ex.push({ ...S.routines[0].ex[0] })
+    expect(markStale(proposal([rir({ before: { rirMin: 0, rirMax: 2 } })]), S).changes[0].status).toBe('stale')
+    S.routines[0].ex.pop()
+    // Settings → Target RIR hides the whole feature; a change must not write behind it.
+    S.targetRirEnabled = false
+    expect(markStale(proposal([rir({ before: { rirMin: 0, rirMax: 2 } })]), S).changes[0].status).toBe('stale')
   })
 })
 
@@ -209,6 +229,71 @@ describe('applying changes', () => {
     expect(apply(S, proposal([change({ type: 'inc', before: null, after: 5 })]), ['c1']).routines[0].ex[0].inc).toBe(5)
     expect(apply(S, proposal([change({ type: 'exercise-prog', before: 'linear', after: 'double' })]), ['c1']).routines[0].ex[0].prog).toBe('double')
     expect(apply(S, proposal([change({ type: 'routine-prog', target: { routineId: 'r1' }, before: 'linear', after: 'greyskull' })]), ['c1']).routines[0].prog).toBe('greyskull')
+  })
+
+  it('sets and clears a target RIR, logs it, and puts it back on revert', () => {
+    const S = state({ targetRirEnabled: true })
+    const rir = (over = {}) => change({ type: 'target-rir', before: null, after: { rirMin: 0, rirMax: 2 }, ...over })
+    const set = apply(S, proposal([rir()]), ['c1'])
+    expect(set.routines[0].ex[0]).toMatchObject({ rirMin: 0, rirMax: 2 })
+    const decision = set.coach.log.at(-1).decisions[0]
+    expect(decision).toMatchObject({ type: 'target-rir', before: null, after: { rirMin: 0, rirMax: 2 }, status: 'accepted' })
+    const cleared = apply(set, proposal([rir({ before: { rirMin: 0, rirMax: 2 }, after: null })]), ['c1'])
+    expect(cleared.routines[0].ex[0]).not.toHaveProperty('rirMin')
+    expect(cleared.routines[0].ex[0]).not.toHaveProperty('rirMax')
+    // The snapshot is the plan before the apply, so Undo takes the target with it.
+    const reverted = JSON.parse(JSON.stringify(set))
+    expect(revertLast(reverted)).toBe(true)
+    expect(reverted.routines[0].ex[0]).not.toHaveProperty('rirMin')
+    expect(reverted.routines[0].ex[0]).not.toHaveProperty('rirMax')
+  })
+
+  it('dismisses a target RIR proposal with its pair in the history, changing nothing', () => {
+    const S = state({ targetRirEnabled: true })
+    const before = JSON.stringify(S.routines)
+    const id = recordDismissal(S, proposal([change({ type: 'target-rir', before: null, after: { rirMin: 0, rirMax: 2 } })]))
+    expect(logEntry(S, id).decisions[0]).toMatchObject({
+      type: 'target-rir', before: null, after: { rirMin: 0, rirMax: 2 }, status: 'rejected'
+    })
+    expect(JSON.stringify(S.routines)).toBe(before)
+  })
+
+  it('rechecks target RIR at apply even when the proposal still says it is proposed', () => {
+    const S = state({ targetRirEnabled: true })
+    const rir = (over = {}) => change({ type: 'target-rir', before: null, after: { rirMin: 0, rirMax: 2 }, ...over })
+    expect(() => apply(S, proposal([rir()]), ['c1'])).not.toThrow()
+    // Someone set a different target by hand after the proposal was made.
+    const moved = state({ targetRirEnabled: true })
+    moved.routines[0].ex[0] = { ...moved.routines[0].ex[0], rirMin: 1, rirMax: 3 }
+    expect(() => apply(moved, proposal([rir()]), ['c1'])).toThrow('stale target RIR')
+    // ...or the exercise stopped being a reps exercise.
+    const timed = state({ targetRirEnabled: true })
+    timed.routines[0].ex[0] = { ...timed.routines[0].ex[0], mode: 'time', sec: 45 }
+    expect(() => apply(timed, proposal([rir()]), ['c1'])).toThrow('reps exercise')
+    // ...or the setting was switched off before the card was accepted.
+    const off = state({ targetRirEnabled: false })
+    expect(() => apply(off, proposal([rir()]), ['c1'])).toThrow('target RIR is off')
+  })
+
+  it('refuses an invalid or ambiguous target RIR inside the all-or-nothing apply', () => {
+    const S = state({ targetRirEnabled: true })
+    const rir = (over = {}) => change({ id: 'c2', type: 'target-rir', before: null, after: { rirMin: 0, rirMax: 2 }, ...over })
+    for (const after of [{ rirMin: 0 }, { rirMin: 3, rirMax: 2 }, { rirMin: -1, rirMax: 2 }, { rirMin: 0, rirMax: 11 }]) {
+      expect(() => apply(S, proposal([rir({ after })]), ['c2'])).toThrow('bad target RIR')
+    }
+    expect(() => apply(S, proposal([rir({ after: undefined })]), ['c2'])).toThrow('bad target RIR')
+    expect(() => apply(S, proposal([rir({ before: undefined })]), ['c2'])).toThrow('stale target RIR')
+    expect(markStale(proposal([rir({ before: undefined })]), S).changes[0].status).toBe('stale')
+    const duplicate = state({ targetRirEnabled: true })
+    duplicate.routines[0].ex.push({ ...duplicate.routines[0].ex[0] })
+    expect(() => apply(duplicate, proposal([rir()]), ['c2'])).toThrow('missing or ambiguous exercise')
+    // A valid change first does not leak when the target fails: the store's draft is discarded whole.
+    const before = JSON.stringify(S.routines)
+    const draft = JSON.parse(JSON.stringify(S))
+    const p = proposal([change({ id: 'c1', after: 4 }), rir({ after: { rirMin: 3, rirMax: 2 } })])
+    expect(() => applyChangeSet(draft, p, ['c1', 'c2'])).toThrow('bad target RIR')
+    expect(draft.routines[0].ex[0].sets).toBe(4)   // the earlier change did land in the throwaway draft
+    expect(JSON.stringify(S.routines)).toBe(before) // and the live state never saw it
   })
 
   it('adds an exercise at the position asked for', () => {
@@ -252,12 +337,14 @@ describe('applying changes', () => {
 
   it('drops flags that described the old movement when swapping', () => {
     const S = state()
-    S.routines[0].ex[0] = { ...S.routines[0].ex[0], side: true, reps: 16, bodyweight: true }
+    S.routines[0].ex[0] = { ...S.routines[0].ex[0], side: true, reps: 16, bodyweight: true, rirMin: 0, rirMax: 2 }
     const e = apply(S, proposal([change({ type: 'swap-exercise', after: { id: '0002' } })]), ['c1']).routines[0].ex[0]
     // A lunge's "per side" is not a leg press's. Carrying it over would have the app halve a
     // rep count that was never per-side; the new exercise goes back to the catalogue.
     expect(e.side).toBeUndefined()
     expect(e.bodyweight).toBeUndefined()
+    expect(e.rirMin).toBeUndefined()
+    expect(e.rirMax).toBeUndefined()
     expect(e.reps).toBe(16)     // the prescription itself still survives
   })
 
@@ -346,6 +433,15 @@ describe('applying changes', () => {
     expect(changeValues(c, S)).toEqual({ before: 'Full body A + Full body B', after: 'Full body A' })
     expect(changeValues({ type: 'week', target: { weekday: 3 }, before: ['r1', 'r2'], after: 'rest' }, S).after).toBe('Rest')
     expect(changeValues({ type: 'week', target: { weekday: 3 }, before: null, after: 'r2' }, S).before).toBe('Rest')
+  })
+
+  it('previews a target RIR as old and new labels, with an unset side and the effort scale', () => {
+    const S = state({ targetRirEnabled: true })
+    const c = { type: 'target-rir', target: { routineId: 'r1', exId: '0001' }, before: null, after: { rirMin: 0, rirMax: 2 } }
+    expect(changeTitle(c, S)).toBe('3/4 Sit-up: Target RIR')
+    expect(changeValues(c, S)).toEqual({ before: '–', after: 'RIR 0–2' })
+    expect(changeValues({ ...c, before: { rirMin: 0, rirMax: 2 }, after: null }, S)).toEqual({ before: 'RIR 0–2', after: '–' })
+    expect(changeValues(c, { ...S, effort: 'rpe' }).after).toBe('RPE 8–10')
   })
 
   it('changeValues never shows raw JSON for superset or cardio changes', () => {
@@ -465,6 +561,35 @@ describe('the log', () => {
 })
 
 describe('created plans', () => {
+  it('imports a prescribed RIR pair and preserves it in the accepted plan card', () => {
+    const S = state({ targetRirEnabled: true })
+    const before = JSON.stringify(S.routines)
+    const b = structuredClone(bundle)
+    Object.assign(b.routines[0].ex[0], { rirMin: 0, rirMax: 1.5 })
+    const res = applyCreatedPlan(S, { id: 'p1', kind: 'create', bundle: b }, {})
+    expect(S.routines[2].ex[0]).toMatchObject({ rirMin: 0, rirMax: 1.5 })
+    expect(logEntry(S, res.logId).bundle.routines[0].ex[0]).toMatchObject({ rirMin: 0, rirMax: 1.5 })
+    expect(JSON.stringify(S.routines.slice(0, 2))).toBe(before)
+    expect(revertLast(S)).toBe(true)
+    expect(JSON.stringify(S.routines)).toBe(before)
+  })
+
+  it('refuses a hidden, partial or non-reps target before changing the plan', () => {
+    for (const [enabled, fields] of [
+      [false, { rirMin: 0, rirMax: 2 }],
+      [true, { rirMin: 0 }],
+      [true, { mode: 'time', rirMin: 0, rirMax: 2 }],
+      [true, { rirMin: 3, rirMax: 2 }]
+    ]) {
+      const S = state({ targetRirEnabled: enabled })
+      const before = JSON.stringify(S)
+      const b = structuredClone(bundle)
+      Object.assign(b.routines[0].ex[0], fields)
+      expect(() => applyCreatedPlan(S, { id: 'p1', kind: 'create', bundle: b }, {})).toThrow()
+      expect(JSON.stringify(S)).toBe(before)
+    }
+  })
+
   // Accepting a plan replaces the whole week, so reschedules aimed at the old one are stale:
   // 'rest' would hide a session the new plan schedules, and an id outranks the new week.
   describe('per-date reschedules', () => {
@@ -823,4 +948,31 @@ describe('defaultTrainingDays (the intake pre-selection, #620)', () => {
     defaultTrainingDays(3).push(0)
     expect(defaultTrainingDays(3)).toEqual([1, 3, 5])
   })
+})
+
+it('keeps the prescribed RIR pair in the Coach plan, hash and unrelated exercise revisions', () => {
+  const S = state(), oldHash = planHash(S)
+  Object.assign(S.routines[0].ex[0], { rirMin: 0, rirMax: 2 })
+  expect(canonicalPlan(S)).toEqual(serverPayload.canonicalPlan(S))
+  expect(planHash(S)).toBe(serverHashPlan(serverPayload.canonicalPlan(S)))
+  expect(planHash(S)).not.toBe(oldHash)
+  expect(serverPayload.cleanPlan(S).routines[0].ex[0]).toMatchObject({ rirMin: 0, rirMax: 2 })
+  const edited = apply(S, proposal([change()]), ['c1'])
+  expect(edited.routines[0].ex[0]).toMatchObject({ sets: 4, rirMin: 0, rirMax: 2 })
+  delete S.routines[0].ex[0].rirMax
+  expect(planHash(S)).toBe(oldHash)
+})
+
+it('does not offer or hash a prescribed RIR for distance or legacy cardio slots', () => {
+  for (const mode of [{ mode: 'distance', m: 20 }, { mode: undefined, min: 5 }]) {
+    const S = state()
+    Object.assign(S.routines[0].ex[0], mode, { rirMin: 0, rirMax: 2 })
+    expect(canonicalPlan(S)).toEqual(serverPayload.canonicalPlan(S))
+    expect(serverPayload.cleanPlan(S).routines[0].ex[0]).not.toHaveProperty('rirMin')
+    expect(serverPayload.cleanPlan(S).routines[0].ex[0].mode).not.toBe('reps')
+    S.targetRirEnabled = true
+    const p = proposal([change({ type: 'target-rir', before: null, after: { rirMin: 0, rirMax: 2 } })])
+    expect(markStale(p, S).changes[0].status).toBe('stale')
+    expect(() => apply(S, p, ['c1'])).toThrow('reps exercise')
+  }
 })

@@ -1,5 +1,8 @@
 // Simplified Chinese UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Compatible workouts": "兼容的训练",
+  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "相同的次数目标、进阶方式及计划位置（第一个动作或之后），若启用目标 RIR，也须相同。",
+  "Target RIR": "目标 RIR",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "{0} 新功能",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "十二月摇一摇手机，雪花就会像水晶球里一样狂舞。",
