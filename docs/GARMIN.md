@@ -180,7 +180,15 @@ settings, streak and discarded) down to what a Connect IQ message carries:
   whole (half a superset would be done in the wrong order), then long names are cut, then (only
   with more than one exercise in the superset up now) half of `acked`, and last the superset's
   exercises that come furthest after the one up now, never that one: a six-exercise circuit fits
-  whole even with the catalogue's longest names (#1471).
+  whole even with the catalogue's longest names (#1471). Before cutting a window containing ADP
+  exercises, ordinary rep rows can use the compact form
+  `[sid,w,r,at,flags]` with `[Lw,Lr,Lflags,Rw,Rr,Rflags]` appended for per-side rows.
+  The timestamp is relative to the workout start (absolute when start is absent).
+  The flag bits 1, 2, 4, 8 mean done, warmup, hideR, zeroIntent. An empty string reserves a
+  missing value (nulls would be removed by the bridges); numeric zero stays numeric. Core decodes
+  the rows before matching pending ticks or storing the session. If a large ADP exercise still
+  needs room, retain the newest four acknowledged event IDs; retransmitted events are named again.
+  Other rows, including timed or band rows, keep their dictionaries.
 
 Same field names as the other watches' snapshot. The fixture `frontend/garmin/test/snapshot.json`
 is what the watch is written against; `garmin-snapshot.test.js` builds it from the Wear OS fixture

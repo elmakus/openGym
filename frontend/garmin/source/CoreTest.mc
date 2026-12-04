@@ -288,6 +288,40 @@ module CoreTest {
         return true;
     }
 
+    (:test)
+    function packedAdpSnapshotPreservesNumbersAndSideProof(logger as Test.Logger) as Boolean {
+        var s = Core.emptyState();
+        var snap = coreSnap();
+        var e = snap["active"]["entries"][0];
+        e["adp"] = true;
+        // A completed weighted set, a bilateral row with proof only for L,
+        // and an open row with no captured weight or count.
+        e["sets"] = [
+            ["done", 60.5, 8, 100000, 1],
+            ["pair", 0, 16, "", 0, 0, 8, 12, 0, 8, 4],
+            ["missing", "", "", "", 6]
+        ];
+        Core.applySnapshot(s, snap);
+        Test.assertEqual(coreRow(s, 0, 0)["at"], 1761742900000l);
+        Test.assertEqual(coreRow(s, 0, 0)["w"], 60.5);
+        Test.assert(Core.isTrue(coreRow(s, 0, 0)["done"]));
+        Test.assertEqual(coreRow(s, 0, 1)["sid"], "pair");
+        Test.assert(Core.hidesReps(Core.repRow(coreRow(s, 0, 1), "L")));
+        Test.assert(Core.hasZeroIntent(coreRow(s, 0, 1), "L"));
+        Test.assert(!Core.hasZeroIntent(coreRow(s, 0, 1), "R"));
+        Test.assert(coreRow(s, 0, 2)["w"] == null);
+        Test.assert(coreRow(s, 0, 2)["r"] == null);
+        Test.assert(Core.isTrue(coreRow(s, 0, 2)["warmup"]));
+        var left = Core.tick(s, 0, 1, "L", 0.0, 8.0, null, null);
+        Test.assert(Core.isTrue(left["zeroEntered"]));
+        Test.assertEqual(left["sid"], "pair");
+        var right = Core.tick(s, 0, 1, "R", 0.0, null, null, null);
+        Test.assert(!Core.isTrue(right["zeroEntered"]));
+        Test.assert(Core.isTrue(right["blankR"]));
+        Test.assertEqual(right["sid"], "pair");
+        return true;
+    }
+
     //! A snapshot from before the tick does not undo it; one that shows it done clears it.
     (:test)
     function hiddenRepTickSurvivesThePackedQueue(logger as Test.Logger) as Boolean {

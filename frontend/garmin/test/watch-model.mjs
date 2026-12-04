@@ -36,6 +36,27 @@ const isTrue = v => v === true || v === 1
 const toI = (v, d) => (isNum(v) ? Math.trunc(v) : d)
 const strOf = v => (typeof v === 'string' ? v : v == null ? '' : String(v))
 
+// Core.unpackSnapshotRows: decode compact ADP rows before pending-tick merge.
+const snapshotNumbers = (w, r, flags) => ({
+  ...(isNum(w) ? { w } : {}), ...(isNum(r) ? { r } : {}),
+  ...(flags & 1 ? { done: true } : {}), ...(flags & 2 ? { warmup: true } : {}),
+  ...(flags & 4 ? { hideR: true } : {}), ...(flags & 8 ? { zeroIntent: true } : {}),
+})
+function unpackSnapshotRows(es, start) {
+  for (const e of es) {
+    if (!dictOf(e)) continue
+    const sets = arrOf(e.sets)
+    sets.forEach((v, j) => {
+      if (!Array.isArray(v) || (v.length !== 5 && v.length !== 11)) return
+      const row = snapshotNumbers(v[1], v[2], v[4])
+      if (typeof v[0] === 'string' && v[0]) row.sid = v[0]
+      if (isNum(v[3])) row.at = v[3] + (isNum(start) ? start : 0)
+      if (v.length === 11) row.sides = { L: snapshotNumbers(v[5], v[6], v[7]), R: snapshotNumbers(v[8], v[9], v[10]) }
+      sets[j] = row
+    })
+  }
+}
+
 export const emptyState = () => ({
   w: null, rd: null, set: {}, u: 'kg', rs: 90, stk: null, sy: false,
   sh: null, fh: [], p: {}, pos: 0, sk: [], rest: null, ob: [], obn: 0, rec: null,
@@ -309,6 +330,7 @@ export class GarminWatch {
     if (!sameOne) { s.p = {}; s.sk = []; s.rest = null; s.rh = null; s.ra = 0 }
 
     let es = arrOf(nx.entries)
+    unpackSnapshotRows(es, nx.start)
     // the phone behind a drain: the watch keeps its own exercises
     const held = sameOne && onId != null && this.waiting() > 0 && posIn(es, onId) == null
     if (held) { es = this.entries(); nx.entries = es; nx.unit = cur.unit }

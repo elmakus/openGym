@@ -137,6 +137,24 @@ const leanEntry = (e, unit) => {
   if (out.step === ((e.unit || unit) === 'lb' ? 5 : 2.5)) delete out.step
   return out
 }
+// For a large ADP exercise, the names of these same row fields cost more
+// than their values. Compact only ordinary rep rows, retaining every fact,
+// SID, side and flag. Empty strings reserve missing numbers: both native
+// bridges remove nulls even inside arrays. Core decodes before using a row.
+const rowFlags = r => (r.done ? 1 : 0) | (r.warmup ? 2 : 0) | (r.hideR ? 4 : 0) | (r.zeroIntent ? 8 : 0)
+const SIDE_FIELDS = ['w', 'r', 'done', 'warmup', 'hideR', 'zeroIntent']
+const ROW_FIELDS = [...SIDE_FIELDS, 'sid', 'at', 'sides']
+const packRow = (r, start) => {
+  if (Object.keys(r).some(k => !ROW_FIELDS.includes(k))) return r
+  const out = [r.sid ?? '', r.w ?? '', r.r ?? '', r.at == null ? '' : r.at - (Number.isFinite(start) ? start : 0), rowFlags(r)]
+  if (r.sides) {
+    const { L, R } = r.sides
+    if (!L || !R || Object.keys(r.sides).some(k => k !== 'L' && k !== 'R')
+      || [L, R].some(v => Object.keys(v).some(k => !SIDE_FIELDS.includes(k)))) return r
+    for (const v of [L, R]) out.push(v.w ?? '', v.r ?? '', rowFlags(v))
+  }
+  return out
+}
 // A name cut for room, at a space, to at most this long (the watch shows two lines of it at the
 // most, and cuts what is longer itself).
 const NAME_MAX = 32
@@ -211,6 +229,13 @@ export function garminSnapshot (snap, { max = GARMIN_MAX_BYTES } = {}) {
       out.active.entries = out.active.entries.map(e => ({ ...e, sets: (e.sets || []).map(s => ({ ...leanRow(s),
         ...(s.sides ? { sides: { L: leanRow(s.sides.L), R: leanRow(s.sides.R) } } : {}) })) }))
     },
+    // Keep the whole exercise and its facts before dropping exercises from the window.
+    () => {
+      if (out.active) out.active.entries = out.active.entries.map(e => e.adp
+        ? { ...e, sets: (e.sets || []).map(r => packRow(r, out.active.start)) } : e)
+    },
+    // Garmin does not consume the health activity classification.
+    () => { if (out.active?.entries.some(e => e.adp)) delete out.active.healthType },
     // the block after the one up now, all of it
     () => { if (out.active && upNow >= 0) out.active.entries = out.active.entries.filter(e => inBlock(e.i)) },
     () => { if (out.active) out.active.entries = out.active.entries.map(shortName) },
@@ -240,5 +265,9 @@ export function garminSnapshot (snap, { max = GARMIN_MAX_BYTES } = {}) {
       out.active.entries = out.active.entries.filter(e => e.i !== drop)
     }
   }
+  // For a single very long ADP exercise, a batch of acknowledgements is
+  // enough: duplicate deliveries are named again, and no row has to be cut.
+  if (bytesOf(out) > max && out.acked && out.active?.entries.some(e => e.adp))
+    out.acked = out.acked.slice(-4)
   return out
 }

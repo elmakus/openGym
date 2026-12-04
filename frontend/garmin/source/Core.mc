@@ -428,6 +428,41 @@ module Core {
     var rx = false;
     var ptick = null;
 
+    //! Large ADP snapshots pack row values, not facts. The empty string is a
+    //! missing value (the bridges remove nulls from lists). Decode in place
+    //! before comparing pending SIDs, stamps or drawing the workout.
+    function snapshotNumbers(w, r, flags) {
+        var row = {};
+        if (isNum(w)) { row["w"] = w; }
+        if (isNum(r)) { row["r"] = r; }
+        var f = toI(flags, 0);
+        if ((f & 1) != 0) { row["done"] = true; }
+        if ((f & 2) != 0) { row["warmup"] = true; }
+        if ((f & 4) != 0) { row["hideR"] = true; }
+        if ((f & 8) != 0) { row["zeroIntent"] = true; }
+        return row;
+    }
+
+    function unpackSnapshotRows(es, start) {
+        var origin = toMs(start);
+        for (var i = 0; i < es.size(); i += 1) {
+            var e = dictOf(es[i]);
+            if (e == null) { continue; }
+            var sets = arrOf(e["sets"]);
+            for (var j = 0; j < sets.size(); j += 1) {
+                var v = sets[j];
+                if (!(v instanceof Lang.Array) || (v.size() != 5 && v.size() != 11)) { continue; }
+                var row = snapshotNumbers(v[1], v[2], v[4]);
+                if (v[0] instanceof Lang.String && v[0].length() > 0) { row["sid"] = v[0]; }
+                if (isNum(v[3])) { row["at"] = (origin == null ? 0l : origin) + toMs(v[3]); }
+                if (v.size() == 11) {
+                    row["sides"] = { "L" => snapshotNumbers(v[5], v[6], v[7]), "R" => snapshotNumbers(v[8], v[9], v[10]) };
+                }
+                sets[j] = row;
+            }
+        }
+    }
+
     //! A snapshot from the phone, over what the watch has. Returns the summary of a workout the
     //! phone ended (finished there while the watch had it running), else null.
     function applySnapshot(s, snap) {
@@ -477,6 +512,7 @@ module Core {
         if (!sameOne) { refill(s, true); s["of"] = false; s["p"] = {}; s["sk"] = []; s["rest"] = null; s["rh"] = null; s["ra"] = 0; }
 
         var es = arrOf(nx["entries"]);
+        unpackSnapshotRows(es, nx["start"]);
         // A workout logged here with the phone away reaches the phone a few sets at a time, and the
         // phone's window follows what it has applied so far. Until it has every set (none waiting
         // here), a window without the exercise on screen is the phone behind, not moved on: the

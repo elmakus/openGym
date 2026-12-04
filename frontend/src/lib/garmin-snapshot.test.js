@@ -9,6 +9,9 @@ import { fileURLToPath } from 'node:url'
 import { garminSnapshot, garminWindow, garminUpNow, garminTotals, garminLook, GARMIN_MAX_BYTES, GARMIN_ACKED_MAX } from './garmin-snapshot.js'
 import { EXIDX } from './exercises.js'
 import { exerciseNameText } from './format.js'
+import { buildSnapshot } from './watch-sync.js'
+import { ensureSetIds } from './workout-model.js'
+import { GarminWatch } from '../../garmin/test/watch-model.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const wearSnap = () => JSON.parse(readFileSync(join(here, '..', '..', 'android', 'wear', 'src', 'test', 'resources', 'snapshot.json'), 'utf8'))
@@ -192,6 +195,39 @@ describe('the Garmin snapshot', () => {
     expect(out.active.entries[0].sets.map(s => s.sid)).toEqual(sets.map(s => s.sid))
     expect(out.active.entries[0].sets.every(s => s.sides.L.hideR && s.sides.R.hideR && s.sides.L.r === 4 && s.sides.R.r === 4)).toBe(true)
     expect(sets[0].done).toBe(false)
+  })
+
+  it.each([[20, 0, 0], [20, 18, 0], [50, 0, 0], [50, 48, 0], [50, 48, 27.5]])('fits an ADP bilateral exercise of %s rows (%s completed, %s load)', (count, done, load) => {
+    const S = { unit: 'kg', wc: { hideSuggestedRepsWatches: true }, workouts: [], routines: [], restSec: 90,
+      active: { id: 'w-adp', name: 'Weighted ADP', cur: 0, start: 1761742800000, entries: [{
+        id: '0841', target: { side: true, bodyweight: false, reps: 16, repsMin: 12, sets: count },
+        planned: { policy: 'adp', adpGoal: null, reps: 16, repsMin: 12, sets: count },
+        sets: Array.from({ length: count }, (_, i) => {
+          const limb = { w: load, r: 8, done: i < done, ...(load === 0 ? { adpZero: true } : {}) }
+          return { w: load, r: 16, done: i < done, ...(i < done ? { at: 1761742900000 + i * 1000 } : {}),
+            sides: { L: { ...limb }, R: { ...limb } } }
+        })
+      }] } }
+    ensureSetIds(S.active)
+    const snap = { ...buildSnapshot(S), settings: { lang: 'en', accent: '#a3e635', onAccent: '#000000', crown: 'reps', effort: 'rir', autoHolds: true },
+      now: 1761743000000, streak: { weeks: 10, thisWeekDone: true },
+      acked: Array.from({ length: 16 }, (_, i) => 'g1761742900000-' + (123456 + i)) }
+    const before = structuredClone(snap)
+    const out = garminSnapshot(snap)
+    expect(bytes(out)).toBeLessThanOrEqual(GARMIN_MAX_BYTES)
+    // The real bridges strip nulls from maps AND arrays.
+    const strip = v => Array.isArray(v) ? v.filter(x => x != null).map(strip)
+      : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, x]) => x != null).map(([k, x]) => [k, strip(x)])) : v
+    const watch = new GarminWatch({ now: () => 1761743000000 })
+    watch.applySnapshot(strip(JSON.parse(JSON.stringify(out))))
+    const received = watch.s.w.entries[0].sets
+    const lean = v => Object.fromEntries(Object.entries(v).filter(([, x]) => x != null && x !== false))
+    const expected = snap.active.entries[0].sets.map(r => ({ ...lean(r), sides: { L: lean(r.sides.L), R: lean(r.sides.R) } }))
+    expect(received).toEqual(expected)
+    expect(out.active.progress).toEqual([done, count])
+    expect(snap).toEqual(before)
+    expect(out.acked.length).toBeGreaterThanOrEqual(4)
+    expect(out.acked).toEqual(snap.acked.slice(-out.acked.length))
   })
 
   // #1471: a circuit of six exercises, four rows each, with real catalogue names (the longest
