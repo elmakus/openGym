@@ -151,7 +151,11 @@ const packRow = (r, start) => {
     const { L, R } = r.sides
     if (!L || !R || Object.keys(r.sides).some(k => k !== 'L' && k !== 'R')
       || [L, R].some(v => Object.keys(v).some(k => !SIDE_FIELDS.includes(k)))) return r
-    for (const v of [L, R]) out.push(v.w ?? '', v.r ?? '', rowFlags(v))
+    const left = [L.w ?? '', L.r ?? '', rowFlags(L)]
+    const right = [R.w ?? '', R.r ?? '', rowFlags(R)]
+    // Identical values need only one triple; the watch restores separate sides.
+    out.push(...left)
+    if (left.some((v, i) => v !== right[i])) out.push(...right)
   }
   return out
 }

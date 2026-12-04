@@ -182,7 +182,8 @@ settings, streak and discarded) down to what a Connect IQ message carries:
   exercises that come furthest after the one up now, never that one: a six-exercise circuit fits
   whole even with the catalogue's longest names (#1471). Before cutting a window containing ADP
   exercises, ordinary rep rows can use the compact form
-  `[sid,w,r,at,flags]` with `[Lw,Lr,Lflags,Rw,Rr,Rflags]` appended for per-side rows.
+  `[sid,w,r,at,flags]` with `[Lw,Lr,Lflags,Rw,Rr,Rflags]` appended for per-side rows;
+  if both side triples are identical, only the first triple is sent and decoded into two independent sides.
   The timestamp is relative to the workout start (absolute when start is absent).
   The flag bits 1, 2, 4, 8 mean done, warmup, hideR, zeroIntent. An empty string reserves a
   missing value (nulls would be removed by the bridges); numeric zero stays numeric. Core decodes

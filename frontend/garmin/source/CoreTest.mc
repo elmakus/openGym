@@ -299,7 +299,8 @@ module CoreTest {
         e["sets"] = [
             ["done", 60.5, 8, 100000, 1],
             ["pair", 0, 16, "", 0, 0, 8, 12, 0, 8, 4],
-            ["missing", "", "", "", 6]
+            ["missing", "", "", "", 6],
+            ["equal", 0, 16, "", 0, 0, 8, 12]
         ];
         Core.applySnapshot(s, snap);
         Test.assertEqual(coreRow(s, 0, 0)["at"], 1761742900000l);
@@ -319,6 +320,13 @@ module CoreTest {
         Test.assert(!Core.isTrue(right["zeroEntered"]));
         Test.assert(Core.isTrue(right["blankR"]));
         Test.assertEqual(right["sid"], "pair");
+        Test.assert(Core.hasZeroIntent(coreRow(s, 0, 3), "L"));
+        Test.assert(Core.hasZeroIntent(coreRow(s, 0, 3), "R"));
+        var equalLeft = Core.tick(s, 0, 3, "L", 0.0, 7.0, null, null);
+        Test.assert(Core.isTrue(equalLeft["zeroEntered"]));
+        Test.assertEqual(equalLeft["sid"], "equal");
+        Test.assertEqual(Core.repRow(coreRow(s, 0, 3), "R")["r"], 8);
+        Test.assert(!Core.isTrue(Core.repRow(coreRow(s, 0, 3), "R")["done"]));
         return true;
     }
 

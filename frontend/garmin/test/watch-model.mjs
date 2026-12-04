@@ -47,11 +47,14 @@ function unpackSnapshotRows(es, start) {
     if (!dictOf(e)) continue
     const sets = arrOf(e.sets)
     sets.forEach((v, j) => {
-      if (!Array.isArray(v) || (v.length !== 5 && v.length !== 11)) return
+      if (!Array.isArray(v) || (v.length !== 5 && v.length !== 8 && v.length !== 11)) return
       const row = snapshotNumbers(v[1], v[2], v[4])
       if (typeof v[0] === 'string' && v[0]) row.sid = v[0]
       if (isNum(v[3])) row.at = v[3] + (isNum(start) ? start : 0)
-      if (v.length === 11) row.sides = { L: snapshotNumbers(v[5], v[6], v[7]), R: snapshotNumbers(v[8], v[9], v[10]) }
+      if (v.length > 5) {
+        const right = v.length === 8 ? 5 : 8
+        row.sides = { L: snapshotNumbers(v[5], v[6], v[7]), R: snapshotNumbers(v[right], v[right + 1], v[right + 2]) }
+      }
       sets[j] = row
     })
   }

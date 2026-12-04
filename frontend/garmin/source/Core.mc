@@ -451,12 +451,13 @@ module Core {
             var sets = arrOf(e["sets"]);
             for (var j = 0; j < sets.size(); j += 1) {
                 var v = sets[j];
-                if (!(v instanceof Lang.Array) || (v.size() != 5 && v.size() != 11)) { continue; }
+                if (!(v instanceof Lang.Array) || (v.size() != 5 && v.size() != 8 && v.size() != 11)) { continue; }
                 var row = snapshotNumbers(v[1], v[2], v[4]);
                 if (v[0] instanceof Lang.String && v[0].length() > 0) { row["sid"] = v[0]; }
                 if (isNum(v[3])) { row["at"] = (origin == null ? 0l : origin) + toMs(v[3]); }
-                if (v.size() == 11) {
-                    row["sides"] = { "L" => snapshotNumbers(v[5], v[6], v[7]), "R" => snapshotNumbers(v[8], v[9], v[10]) };
+                if (v.size() > 5) {
+                    var right = v.size() == 8 ? 5 : 8;
+                    row["sides"] = { "L" => snapshotNumbers(v[5], v[6], v[7]), "R" => snapshotNumbers(v[right], v[right + 1], v[right + 2]) };
                 }
                 sets[j] = row;
             }

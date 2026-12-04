@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url'
 import { garminSnapshot, garminWindow, garminUpNow, garminTotals, garminLook, GARMIN_MAX_BYTES, GARMIN_ACKED_MAX } from './garmin-snapshot.js'
 import { EXIDX } from './exercises.js'
 import { exerciseNameText } from './format.js'
-import { buildSnapshot } from './watch-sync.js'
+import { buildSnapshot, buildReady } from './watch-sync.js'
+import { buildSessionEntries } from './session-start.js'
 import { ensureSetIds } from './workout-model.js'
 import { GarminWatch } from '../../garmin/test/watch-model.mjs'
 
@@ -330,3 +331,45 @@ describe('the Garmin snapshot', () => {
   })
 })
 
+it.each([0, 280])('fits a planned 50-row bilateral ADP session with active rest and note length %s', length => {
+  const note = 'x'.repeat(length)
+  const start = 1761742800000
+  const cfg = { id: '0289', mode: 'reps', side: true, sets: 50, reps: 16, repsMin: 12, weight: 27.5, inc: 2.5, prog: 'adp' }
+  const S = { unit: 'kg', targetRirEnabled: true, workouts: [], routines: [{ id: 'routine001', name: 'Legs', ex: [cfg] }] }
+  const e = buildSessionEntries(S, S.routines[0])[0]
+  expect(e.sets.length).toBe(50)
+  for (const [i, row] of e.sets.entries()) if (i < 48) {
+    const at = start + (i + 1) * 90000
+    Object.assign(row, { done: true, at })
+    for (const side of ['L', 'R']) Object.assign(row.sides[side], { done: true, at })
+  }
+  // A few unequal sides must retain their own values rather than use the shared triple.
+  e.sets[47].sides.R.w = 30
+  e.sets[47].sides.R.r = 7
+  e.sets[47].w = 30
+  e.sets[47].r = 15
+  S.active = { id: 'mhm5zp6oldlg7', name: 'Legs', note, start, entries: [e], cur: 0 }
+  ensureSetIds(S.active)
+  const snap = { ...buildSnapshot(S, { ready: buildReady(S), activeAt: start + 4353000, restAt: start + 4320000,
+    timer: { endsAt: start + 4410000, total: 90 } }), now: start + 4354000,
+    settings: { lang: 'en', accent: '#a3e635', onAccent: '#000000', crown: 'reps', effort: 'rir', autoHolds: true },
+    acked: Array.from({ length: 16 }, (_, i) => 'g1761742800000-' + (123456 + i)) }
+  const out = garminSnapshot(snap)
+  expect(bytes(out)).toBeLessThanOrEqual(GARMIN_MAX_BYTES)
+  expect(out.active.note ?? '').toBe(note)
+  const watch = new GarminWatch({ now: () => snap.now })
+  watch.applySnapshot(JSON.parse(JSON.stringify(out)))
+  const received = watch.s.w.entries[0].sets
+  expect(received.map(r => r.sid)).toEqual(e.sets.map(r => r.sid))
+  expect(received.map(r => [r.w, r.r, !!r.done, r.at ?? null])).toEqual(snap.active.entries[0].sets.map(r => [r.w, r.r, !!r.done, r.at ?? null]))
+  const lean = v => Object.fromEntries(Object.entries(v).filter(([, x]) => x != null && x !== false))
+  expect(received.map(r => r.sides)).toEqual(snap.active.entries[0].sets.map(r => ({ L: lean(r.sides.L), R: lean(r.sides.R) })))
+  expect(received[0].sides.L).not.toBe(received[0].sides.R)
+  expect(out.active.entries[0].sets[0]).toHaveLength(8)
+  expect(out.active.entries[0].sets[47]).toHaveLength(11)
+  expect(out.acked).toEqual(snap.acked.slice(-out.acked.length))
+  expect(out.active.rest).toEqual(snap.active.rest)
+  expect(out.active.progress).toEqual([48, 50])
+  expect(out.acked.length).toBeGreaterThanOrEqual(4)
+  expect(S.active.note).toBe(note)
+})
