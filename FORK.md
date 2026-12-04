@@ -24,14 +24,13 @@ These features are not yet released in this fork.
 | Feature | Description |
 | --- | --- |
 | Estimated reps to failure | On-demand, informational estimate of maximum reps at the selected weight (RIR 0), accessible from the exercise menu. Hidden by default; never changes the workout, effort ratings, rep hints or progression. Research the prediction model and reuse native estimators where appropriate. Inspired by [sphr2k's load forecast](https://github.com/sphr2k/openGym/blob/main/frontend/src/lib/progression.js#L579). |
+| Strength trends grouped by exercise and muscle | Informational trends from comparable logged exercise performance, summarized by muscle group. Design and prediction methodology pending; no effect on workout prescriptions or progression. Inspired by [Go Hevier — D140–141](https://github.com/lodepav/openGym-Hevier/blob/hevier/main/hevier/FEATURES.md#home-navigation-and-look). |
 
 ## Ideas and research
 
 Candidates only, not implementation commitments. Compare against the current upstream before approving any change.
 
-| Idea | Reference |
-| --- | --- |
-| Strength trends grouped by exercise and muscle | [Go Hevier — D140–141](https://github.com/lodepav/openGym-Hevier/blob/hevier/main/hevier/FEATURES.md#home-navigation-and-look) |
+No additional research candidates listed.
 
 ## Merged upstream
 
