@@ -466,3 +466,16 @@ describe('ADP builder preserves a directional limit', () => {
     expect(built.sets.filter(r => !r.warmup && r.phase !== 'warmup').map(r => r.w)).toEqual([50, 50, 50])
   })
 })
+
+it.each(['routine', 'any'])('chooses the compatible load meaning in one repeated workout (%s)', lastFrom => {
+  const cfg = { id: '0289', mode: 'reps', side: true, sets: 3, reps: 16, repsMin: 12, weight: 0, inc: 2.5, prog: 'adp' }
+  const good = { id: cfg.id, rid: 'routine001', target: cfg, planned: { ...cfg, policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 } },
+    sets: [{ w: 30, r: 16, rir: 2, done: true, sides: { L: { w: 30, r: 8, rir: 2, done: true }, R: { w: 30, r: 8, rir: 2, done: true } } }] }
+  const bad = { ...good, target: { ...cfg, side: false }, sets: [{ w: 40, r: 8, rir: 2, done: true }] }
+  const routine = { id: 'routine001', name: 'Legs', ex: [cfg] }
+  const w = { id: 'history', d: '2026-01-01', routineIds: [routine.id], entries: [good] }
+  const S = { unit: 'kg', targetRirEnabled: true, lastFrom, workouts: [w], routines: [routine] }
+  expect(nextAdpPrescription(S, cfg, routine)?.weight).toBe(32.5)
+  w.entries = [bad, good]
+  expect(nextAdpPrescription(S, cfg, routine)?.weight).toBe(32.5)
+})

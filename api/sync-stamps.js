@@ -526,8 +526,11 @@ function keepKeys(old, x, place, repairs, state) {
   const drops = V139_DROPS[place] || new Set();
   for (const k of Object.keys(old)) {
     if (k in x || drops.has(k) || ENTRY_META.has(k) || (place === 'state' && NOT_KEPT.has(k))) continue;
+    if (place === 'workouts.entries.sets' && k === 'adpZero' && (old.w !== 0 || x.w !== 0)) continue;
     x[k] = clone(old[k]);
   }
+  // Zero evidence describes a particular recorded load, not just the SID.
+  if (place === 'workouts.entries.sets' && x.w !== 0) delete x.adpZero;
   for (const f of NESTED[place] || []) {
     const a = old[f], b = x[f];
     if (!Array.isArray(a) || !Array.isArray(b)) continue;

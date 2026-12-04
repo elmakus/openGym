@@ -963,12 +963,16 @@ export function sessionsFor(S, exId, fallback, rid, { withEntry = false } = {}) 
 function sessionsIn(S, exId, fallback, rid, withEntry = false) {
   const out = []
   ;(S.workouts || []).forEach(w => {
-    const entry = (w.entries || []).find(e => {
+    const matches = e => {
       if (!e || e.id !== exId || (rid && entryRoutineId(w, e) !== rid)) return false
       if (!withEntry) return true
       const cfg = { ...e.target, id: e.id }
       return !entryExcluded(w, e) && !adpOverridden(e) && !!adpHistoryAnchor(e, null, isPerSide(cfg), cfg, recordedAdpBw(w, profileUnit(S)))
-    })
+    }
+    const entries = w.entries || []
+    // Prefer the matching load meaning within this workout; keep an incompatible
+    // session as a boundary if there is no compatible occurrence here.
+    const entry = (withEntry && entries.find(e => matches(e) && adpLoadMatches({ ...e.target, id: e.id }, fallback))) || entries.find(matches)
     if (!entry) return
     // A session that does not count for this exercise cannot become the baseline for its next
     // prescription. Exclusion is per-entry now (ENG-11): a legacy whole-workout

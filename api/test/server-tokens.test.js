@@ -204,6 +204,34 @@ test('a current workout token cannot transfer ADP evidence to another SID on reo
   assert.deepEqual(result.entries[0].sets, [second, first]);
 });
 
+test('an unstamped workout token never carries zero proof through a changed load', async t => {
+  const h = await startServer(t);
+  const state = STATE('u_t_1');
+  const bare = { sid: 'z', w: 0, r: 8, done: true };
+  const other = { sid: 'a', w: 20, r: 8, done: true };
+  state.workouts[0].entries = [{ id: '0841', planned: { policy: 'adp', adpGoal: null },
+    sets: [other, { ...bare, adpZero: true }] }];
+  assert.equal((await h.call('PUT', '/api/data', { headers: page('u_t_1'),
+    body: { state, baseRev: 3, stamped: true } })).status, 200);
+  const made = await h.call('POST', '/api/tokens', { headers: page('u_t_1'), body: { scopes: { workouts: 'apply' } } });
+  assert.equal(made.status, 200);
+  const headers = bearer(made.body.token);
+  const edit = async row => {
+    const read = await h.call('GET', '/api/token/data', { headers });
+    const w = structuredClone(read.body.state.workouts[0]);
+    w.entries[0].sets = [row, other];
+    const write = await h.call('PUT', '/api/token/data', { headers,
+      body: { state: { workouts: [w] }, baseRev: read.body.rev, baseWid: read.body.wid } });
+    assert.equal(write.status, 200);
+    return (await h.call('GET', '/api/token/data', { headers })).body.state.workouts[0].entries[0].sets[0];
+  };
+  assert.equal((await edit(bare)).adpZero, true, 'unchanged zero survives reorder');
+  assert.equal((await edit({ ...bare, w: 25 })).adpZero, undefined);
+  assert.equal((await edit(bare)).adpZero, undefined, 'new zero has no captured proof');
+  assert.equal((await edit({ ...bare, adpZero: true })).adpZero, true, 'explicit new proof');
+  assert.equal((await edit({ ...bare, w: 25, adpZero: true })).adpZero, undefined, 'positive load cannot carry zero proof');
+});
+
 test('revoke, sign out everywhere, a disabled and a deleted account all end a token', async t => {
   const h = await startServer(t);
   const mk = async uid => (await h.call('POST', '/api/tokens', { headers: page(uid), body: { scopes: { workouts: 'view' } } })).body;

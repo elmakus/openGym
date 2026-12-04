@@ -328,8 +328,9 @@ const sideRow = (v, stored, adp, hideR) => ({ w: num(v?.w), r: num(v?.r), done: 
 
 // One set as the watch shows it. A per-side set (a unilateral exercise) carries its two sides,
 // each ticked on its own; `done` is both.
-function watchSet (s, stored, adp, S) {
-  const known = adp && sidOk(s.sid)
+function watchSet (s, stored, adp, S, ready = false) {
+  // Ready rows are built together with their exact stored plan, before SIDs are assigned.
+  const known = adp && (ready || sidOk(s.sid))
   const sides = isSideSet(s)
   const hidden = side => hidesSuggestedReps(S, s, side, 'hideSuggestedRepsWatches')
   return {
@@ -383,7 +384,7 @@ function watchEntry (stored, H, S, ready = false) {
     restSec: num(target.restSec),
     last,
     ...(stored.planned?.policy === 'adp' ? { adp: true } : {}),
-    sets: (e.sets || []).map((s, i) => watchSet(s, stored.sets?.[i], stored.planned?.policy === 'adp', mode === 'reps' ? (ready ? { wc: S?.wc } : S) : null)),
+    sets: (e.sets || []).map((s, i) => watchSet(s, stored.sets?.[i], stored.planned?.policy === 'adp', mode === 'reps' ? (ready ? { wc: S?.wc } : S) : null, ready)),
     ...(isBw(cfg) ? { bodyweight: true } : {}),
     ...(isPerSide(cfg) ? { perSide: true } : {}),
     // a superset: the exercises next to each other with the same group, done in turns
