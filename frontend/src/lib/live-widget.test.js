@@ -84,15 +84,15 @@ it('reveals a matching forecast as a draft, preserves newer input, and logs thro
   LA.applyLiveEvents([log], () => st)
   expect(tick).toHaveBeenCalledOnce()
   expect(profile.active.entries[0].sets[0]).toMatchObject({ r: 14, done: true })
-  for (const change of [{ w: 65 }, { sid: 'other' }, { r: 11, repEntered: { set: true } }]) {
+  for (const change of [{ w: 65 }, { sid: 'other' }, { r: 11, repEntered: { set: true } }, { type: 'dropset', drops: [{ w: 50, r: 6 }] }]) {
     const stale = make()
     const row = stale.active.entries[0].sets[0]
     Object.assign(row, change)
-    LA.applyAdjust(stale, 0, 0, 'r', reveal.value, undefined, reveal)
+    LA.applyAdjust(stale, 0, 0, 'r', reveal.value, reveal)
     expect(stale.active.entries[0].sets[0].r).toBe(change.r ?? 8)
   }
   const unit = make(); unit.unit = 'lb'
-  LA.applyAdjust(unit, 0, 0, 'r', reveal.value, undefined, reveal)
+  LA.applyAdjust(unit, 0, 0, 'r', reveal.value, reveal)
   expect(unit.active.entries[0].sets[0].r).toBe(8)
   const large = structuredClone(live)
   large.state.ahead.push({ ...large.state.cur, target: 'x'.repeat(LA.LIVE_BUDGET) })
@@ -201,11 +201,11 @@ it('accepts an ADP forecast as a manual draft and never overwrites newer reps', 
     id: 'old' + d, start: now - d * 86400000, entries: [entry('0025', [set({ r: 12, done: true })])]
   })) })
   const reveal = LA.liveActionEvent('rDown', profile, { workoutScreen: false })
-  expect(LA.applyAdjust(profile, 0, 0, 'r', reveal.value, undefined, reveal)).toBe(true)
+  expect(LA.applyAdjust(profile, 0, 0, 'r', reveal.value, reveal)).toBe(true)
   expect(A.entries[0].sets[0]).toMatchObject({ r: 14, done: false, repEntered: { set: true }, adpReps: { manual: true } })
   expect(A.entries[0].sets[0]).not.toHaveProperty('adpUnverified')
   A.entries[0].sets[0].r = 11
-  expect(LA.applyAdjust(profile, 0, 0, 'r', reveal.value, undefined, reveal)).toBe(false)
+  expect(LA.applyAdjust(profile, 0, 0, 'r', reveal.value, reveal)).toBe(false)
   expect(A.entries[0].sets[0].r).toBe(11)
 })
 

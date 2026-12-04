@@ -39,6 +39,7 @@ import { t } from './i18n.js'
 import { exerciseNameText, fmtNum } from './format.js'
 import { supersetUnits, fmtSec, fmtMetres } from './history.js'
 import { viewRow, exUnitOf } from './ex-unit.js'
+import { estimatedRepsForKeys } from './reps-forecast.ts'
 import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited, stampAdpZero, stampAdpUnverified, WEIGHT_ORIGIN_MANUAL, sidOk, uniqueRowBySid } from './workout-model.js'
 import { convertStoredLoad } from './units.js'
 import { newerAdpEdit } from './watch-sync.js'
@@ -544,7 +545,7 @@ export function prevExerciseTarget (A, fromEntryIdx) {
  * 'w' or 'r' (on a per-side set the side still open), 'e' the effort on the profile's scale (-1
  * clears it). Absolute values, so an event applied twice does no harm. False when nothing changed.
  */
-export function applyAdjust (s, idx, setIdx, field, value, ev, opts = {}) {
+export function applyAdjust (s, idx, setIdx, field, value, ev = {}) {
   const A = s?.active
   const e = A?.entries?.[idx]
   const row = e?.sets?.[setIdx]
@@ -552,12 +553,10 @@ export function applyAdjust (s, idx, setIdx, field, value, ev, opts = {}) {
   if (!row || row.done || v == null || !['w', 'r', 'e'].includes(field)) return false
   const adp = e.planned?.policy === 'adp'
   const perSide = isSideSet(row)
-  // Older callers pass the side and options separately; newer ones pass one event object.
-  const base = ev && typeof ev === 'object' ? ev : (opts && typeof opts === 'object' ? opts : {})
-  const eo = ev === 'L' || ev === 'R' ? { ...base, adjustSide: ev } : base
   // A side named by the caller or carried by the event wins over the side still open; the ADP
   // snapshot's frozen side wins over both (a delayed tap never lands on today's open side).
-  const named = eo.adjustSide
+  const eo = ev && typeof ev === 'object' ? ev : {}
+  const named = typeof ev === 'string' ? ev : eo.adjustSide
   const adjustSide = named === 'L' || named === 'R' ? named : null
   const side = perSide ? ((adp && eo.side) || adjustSide || (!row.sides.L.done ? 'L' : 'R')) : null
   if (adp && field === 'w' && eo.unit != null && !['kg', 'lb'].includes(eo.unit)) return false
@@ -577,7 +576,7 @@ export function applyAdjust (s, idx, setIdx, field, value, ev, opts = {}) {
     const loadMatches = keys.every(k => (k === 'set' ? row : row.sides[k])?.w === forecast?.w)
     const useForecast = forecast && eo.sid && row.sid === eo.sid && Number.isInteger(v) && v > 0 && forecast.r === v &&
       Number.isFinite(forecast.w) && forecast.unit === (s.unit === 'lb' ? 'lb' : 'kg') && matched && loadMatches &&
-      (perSide ? rSides === keys.join('') : !rSides)
+      (perSide ? rSides === keys.join('') : !rSides) && estimatedRepsForKeys(s, idx, setIdx, keys, forecast.w) === v
     next = useForecast ? (perSide ? withNumbers(row, { r: v, rSides }) : { ...row, r: v }) : row
     for (const key of eo.revealR) {
       const at = perSide ? (key === 'L' || key === 'R' ? key : undefined) : key === 'set' ? null : undefined

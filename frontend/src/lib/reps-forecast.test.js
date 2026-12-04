@@ -49,6 +49,22 @@ describe('estimated reps from comparable history', () => {
     S.workouts.push(session(42, entry([row(60, 12)])))
     expect(forecast(S)).toBe(14)
   })
+  it('keeps the 42-day cutoff at the original start after a pause', () => {
+    const S = state([entry([row(60, 8, false)])], [
+      session(1, entry([row(60, 12)])), session(42, entry([row(60, 12)])),
+    ])
+    expect(forecast(S)).toBe(14)
+    S.active.start += 3600000
+    S.active.pausedMs = 3600000
+    expect(forecast(S)).toBe(14)
+  })
+  it('never reads a historical row completed after the active session began', () => {
+    const S = state([entry([row(60, 8, false)])], [
+      session(1, entry([row(60, 12)])),
+      session(2, entry([{ ...row(60, 12), at: now + 1000 }])),
+    ])
+    expect(forecast(S)).toBeNull()
+  })
   it('does not compress incomplete ordinary rows', () => {
     const S = state([entry([row(60, 8, false), row(60, 8, false)])], [
       session(1, entry([row(60, 20, false), row(60, 7)])),
@@ -185,6 +201,16 @@ describe('estimated reps from comparable history', () => {
     S.active.entries[0].sets[0].w = 0
     S.workouts.forEach(w => { w.entries[0].sets[0].w = 0 })
     expect(forecast(S)).toBe(14)
+  })
+  it('does not admit a weigh-in taken during a pause when resuming', () => {
+    const assist = sets => entry(sets, { id: '0017', target: { mode: 'reps' } })
+    const S = state([assist([row(25, 8, false)])], [1, 2].map(d => session(d, assist([row(30, 12)]), { bw: 90 })))
+    S.active.start = new Date(2026, 11, 4, 15).getTime()
+    S.bodyweight = [{ d: '2026-12-04', w: 90, t: S.active.start + 1800000 }]
+    expect(forecast(S)).toBeNull()
+    S.active.start += 3600000
+    S.active.pausedMs = 3600000
+    expect(forecast(S)).toBeNull()
   })
   it('does not assume an untimed same-day weigh-in preceded the session', () => {
     const assist = sets => entry(sets, { id: '0017', target: { mode: 'reps' } })

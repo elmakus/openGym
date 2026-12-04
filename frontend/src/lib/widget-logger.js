@@ -109,8 +109,6 @@ export function loggerSet (S, A, { entryIdx, setIdx }) {
         if (Number.isInteger(forecast) && forecast > 0) out.r.forecastR = forecast
       }
     }
-    // Stable row identity also survives switching hiding off while a widget draft is open.
-    if (!A.backfill && !warm && sidOk(s.sid)) out.sid = s.sid
     if (S.wc?.hideSuggestedRepsWidgets && !A.backfill && !warm) {
       if (isSideSet(s)) {
         const sides = repSidesFor(s, blankR)
@@ -162,7 +160,11 @@ export function buildLogger (S) {
     unit: profileUnit(S),
     // Any ADP snapshot whose carried rows or numbers change invalidates a local ladder index.
     ...(sets.some(x => A.entries[x.entryIdx].planned?.policy === 'adp') ? {
-      revision: JSON.stringify(sets.map(x => [x.sid, x.k, x.exId, x.mode, x.bw, x.w, x.r, x.sec, x.zeroIntent, x.rir, x.rpe, x.effort, x.blankR])),
+      revision: JSON.stringify(sets.map(x => {
+        // The optional forecast may refresh without invalidating numbers already entered.
+        const { forecastR: _forecast, ...r } = x.r || {}
+        return [x.sid, x.k, x.exId, x.mode, x.bw, x.w, x.r ? r : x.r, x.sec, x.zeroIntent, x.rir, x.rpe, x.effort, x.blankR]
+      })),
     } : {}),
     sets,
     // Sets are left after the ones carried: once those are logged the widget says to open the app.

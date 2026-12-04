@@ -48,11 +48,17 @@ function loadMode(entry: Entry, ex: CatalogueEx, value: SetRow) {
   return isLoadedEq(ex) || ex.eq === 'weight plate' ? 'external' : null
 }
 
+// The native workout clock advances start by the accumulated pause time.
+function forecastStart(workout: Workout): number {
+  const paused = typeof workout.pausedMs === 'number' && Number.isFinite(workout.pausedMs) ? Math.max(0, workout.pausedMs) : 0
+  return workoutAt(workout) - paused
+}
+
 // Reuse the native prior-only lookup; frozen ADP evidence (including unknown) wins.
 function priorBodyweight(S: State, workout: Workout): number | null {
   const bw = Object.hasOwn(workout, 'adpBw')
     ? recordedAdpBw(workout, profileUnit(S))
-    : bodyweightForAdp(workout, S)
+    : bodyweightForAdp(Number.isFinite(workout.start) ? { ...workout, start: forecastStart(workout) } : workout, S)
   return bw > 0 ? bw : null
 }
 
@@ -90,7 +96,7 @@ export function estimatedRepsForRow(S: State, entryIndex: number, rowIndex: numb
   if (side && (isDropSet(value) || isRestPauseSet(value))) return null
   const ordinal = ordinaryRows(entry).indexOf(row)
   const mode = loadMode(entry, ex, value)
-  const at = workoutAt(active)
+  const at = forecastStart(active)
   if (ordinal < 0 || !mode || !Number.isFinite(at)) return null
   const load = effectiveLoad(S, active, value, mode)
   if (load === null) return null
@@ -123,7 +129,7 @@ export function estimatedRepsForRow(S: State, entryIndex: number, rowIndex: numb
     // Native ADP proof (progression.js validLoad): an unverified log is never factual, and an ADP
     // zero without its explicit-edit stamp is a missing load, not a measured one. Legacy rows from
     // before ADP carry no plan and stay valid.
-    if (actual.adpUnverified === true) continue
+    if (actual.adpUnverified === true || (typeof actual.at === 'number' && actual.at > at) || (typeof w.end === 'number' && w.end > at)) continue
     if (actual.w === 0 && actual.adpZero !== true && old?.planned?.policy === 'adp') continue
     if (actual.done !== true || typeof actual.r !== 'number' || !Number.isFinite(actual.r) || actual.r <= 0 || hasBands({}, old, prior, actual) || loadMode(old, ex, actual) !== mode) continue
     const oldLoad = effectiveLoad(S, w, actual, mode)
