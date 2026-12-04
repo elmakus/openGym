@@ -57,7 +57,7 @@ describe('ADP exposure and anchor at the real store boundary', () => {
     const before = state()
     // Reload the stored profile, then deliver an older watch event to a skipped row.
     useStore.setState({ S: JSON.parse(localStorage.getItem('gym_state_v1')) })
-    update(s => { patchSetIn(s, { wid: 'w', exId: '0025', entryIdx: 0, setIdx: 1 }, { done: true, w: 50, r: 14, at: 1500 }) })
+    update(s => { patchSetIn(s, { wid: 'w', exId: '0025', entryIdx: 0, setIdx: 1 }, { done: true, w: 50, r: 14, at: 1500, unit: 'kg' }) })
     update(s => { Object.assign(s.active.entries[0].sets[3], { done: true, at: 3000, r: 15 }) })
     expect(anchors(active().entries[0])).toEqual([2])
     expect(before.active.entries[0].sets[1].done).toBe(false)
@@ -124,10 +124,10 @@ describe('ADP live weight corrections at the store boundary', () => {
 
   it('uses the first watch completion after reload and restores open loads when excluded', () => {
     start([entry({ sets: [row({ warmup: true, w: 25 }), row(), row(), row()] })])
-    update(s => { patchSetIn(s, { wid: 'w', exId: '0025', entryIdx: 0, setIdx: 2 }, { done: true, w: 50, r: 14, at: 2000 }) })
+    update(s => { patchSetIn(s, { wid: 'w', exId: '0025', entryIdx: 0, setIdx: 2 }, { done: true, w: 50, r: 14, at: 2000, unit: 'kg' }) })
     expect(weights()).toEqual([25, 55, 50, 55])
     useStore.setState({ S: JSON.parse(localStorage.getItem('gym_state_v1')) })
-    update(s => { patchSetIn(s, { wid: 'w', exId: '0025', entryIdx: 0, setIdx: 1 }, { done: true, w: 45, r: 6, at: 1500 }) })
+    update(s => { patchSetIn(s, { wid: 'w', exId: '0025', entryIdx: 0, setIdx: 1 }, { done: true, w: 45, r: 6, at: 1500, unit: 'kg' }) })
     expect(anchors(active().entries[0])).toEqual([2])
     expect(weights()).toEqual([25, 45, 50, 55])
     update(s => { s.active.entries[0].noProg = true })

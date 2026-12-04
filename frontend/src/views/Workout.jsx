@@ -2518,7 +2518,7 @@ function ActiveWorkout() {
   // The time is the watch's: the phone may hear of the set much later (lib/finish-workout.js
   // sessionEnd reads the sets' times). The watch's Finish runs the phone's Finish and save.
   useEffect(() => bindWatchActions({
-    setDone: (idx, i, { w, r, sec, side, at, hr, rpe, rir, restEnd, zeroEntered }) => {
+    setDone: (idx, i, { w, r, sec, side, at, hr, rpe, rir, restEnd, zeroEntered, weightUnverified }) => {
       if (useStore.getState().S.active?.editingWorkoutId) return   // a saved workout being edited is not the session
       const now = useStore.getState().S.active?.entries?.[idx]?.sets?.[i]
       // One side of a per-side set (a unilateral exercise): that side's numbers and its own tick.
@@ -2564,7 +2564,9 @@ function ActiveWorkout() {
           if (eff) en.sets[i] = setSideField(en.sets[i], oneSide, eff[0], eff[1])
           if (adp) {
             en.sets[i] = syncSideAggregate(en.sets[i])
-            stampAdpUnverified(en.sets[i].sides[oneSide], w, r)
+            const fact = en.sets[i].sides[oneSide]
+            stampAdpUnverified(fact, w, r)
+            if (weightUnverified) { fact.adpUnverified = true; delete fact.adpZero; en.sets[i] = syncSideAggregate(en.sets[i]) }
           }
           return
         }
@@ -2576,7 +2578,10 @@ function ActiveWorkout() {
         if (r != null) { set.r = r; if (en.planned?.policy === 'adp') set.adpReps = { manual: true } }
         if (sec != null) set.sec = sec   // a hold: the seconds it lasted on the watch
         if (eff) { delete set.rpe; delete set.rir; set[eff[0]] = eff[1] }
-        if (adp) stampAdpUnverified(set, w, r)
+        if (adp) {
+          stampAdpUnverified(set, w, r)
+          if (weightUnverified) { set.adpUnverified = true; delete set.adpZero }
+        }
       }
       if (wasDone || !adp) mutEntry(idx, writeNumbers)
       if (!wasDone) {

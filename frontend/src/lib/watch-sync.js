@@ -55,6 +55,7 @@ import { forgottenForWatch, readForgottenPrefs, readForgottenState, onForgottenC
 import { garminSnapshot, GARMIN_ACKED_MAX } from './garmin-snapshot.js'
 import { plannedType } from './health-connect.js'
 import { exView, exConverted, exUnitOf, viewEntry, viewRow, shownWeight, storedWeight } from './ex-unit.js'
+import { convertStoredLoad } from './units.js'
 import { streakInfo } from './streak.js'
 import { accentValue, accentPair, customAccentVars } from './accent.js'
 import { circuitClock } from './circuit.js'
@@ -238,6 +239,21 @@ const sideOf = v => (v === 'L' || v === 'R' ? v : null)
 const sidOf = ev => (ev?.sid != null ? { sid: ev.sid } : {})
 // What a tick of a hold (`sec`) or of one side carries besides the numbers; nothing for a plain set.
 const zeroOf = ev => ev.w === 0 && ev.zeroEntered === true ? { zeroEntered: true } : {}
+// The wrist's numbers are in the exercise unit it showed at logging time. Older ordinary
+// watches keep their positional/unit contract. ADP cannot promote an unlabelled positive load
+// to a fact; numeric zero is unit-independent, but still needs its own proof.
+function watchWeight(S, entry, w, unit) {
+  if (num(w) == null) return null
+  const to = exUnitOf(S, entry?.id)
+  if (unit == null) return entry?.planned?.policy === 'adp' && w !== 0 ? null : w
+  if (unit !== 'kg' && unit !== 'lb') return null
+  const converted = convertStoredLoad(S, entry?.id, w, unit, to)
+  // Grid rounding cannot turn a positive captured weight into proof of zero.
+  return entry?.planned?.policy === 'adp' && w !== 0 && converted === 0 ? null : converted
+}
+const tickShapeMatches = (entry, row, side) => entry?.planned?.policy !== 'adp' ||
+  (isSideSet(row) ? sideOf(side) != null : side == null)
+
 const extraOf = ev => ({ ...(num(ev.sec) != null ? { sec: num(ev.sec) } : {}), ...(sideOf(ev.side) ? { side: sideOf(ev.side) } : {}), ...effortFrom(ev) })
 // The effort the watch logged on a set: { rpe } or { rir } on the half-point grid, inside the
 // phone's own scale (lib/history.js EFFORT); nothing for none, or for a number that does not hold up.
@@ -578,12 +594,12 @@ export function inWatchOrder (events) {
 // A tick as the fields of a set, for a set that is written directly (a saved workout's, or a row
 // the running workout had to be given): what the workout screen's own tick would have put there.
 function tickFields (ev) {
-  const fields = { done: true, ...(num(ev.w) != null ? { w: num(ev.w) } : {}), ...(num(ev.r) != null ? { r: num(ev.r) } : {}), ...(num(ev.sec) != null ? { sec: num(ev.sec) } : {}), ...(num(ev.at) ? { at: num(ev.at) } : {}), ...effortFrom(ev), ...zeroOf(ev) }
+  const fields = { done: true, ...(num(ev.w) != null ? { w: num(ev.w) } : {}), ...(num(ev.r) != null ? { r: num(ev.r) } : {}), ...(num(ev.sec) != null ? { sec: num(ev.sec) } : {}), ...(num(ev.at) ? { at: num(ev.at) } : {}), ...effortFrom(ev), ...zeroOf(ev), ...(ev.unit != null ? { unit: ev.unit } : {}) }
   const hr = sanitizeHr(ev.hr)
   if (hr) fields.hr = hr
   return fields
 }
-const whereOf = (ev, wid = ev.wid) => ({ wid, exId: ev.exId, entryIdx: ev.entryIdx, setIdx: ev.setIdx, ...(sideOf(ev.side) ? { side: sideOf(ev.side) } : {}), ...sidOf(ev) })
+const whereOf = (ev, wid = ev.wid) => ({ wid, exId: ev.exId, entryIdx: ev.entryIdx, setIdx: ev.setIdx, ...(sideOf(ev.side) ? { side: sideOf(ev.side) } : {}), ...(ev.side != null && !sideOf(ev.side) ? { invalidSide: true } : {}), ...sidOf(ev) })
 
 /** The entry an event means: by position when it still holds that exercise, else by the exercise. */
 function entryIndexOf (A, ev) {
@@ -778,7 +794,13 @@ function applyEach (events, getState, now = Date.now()) {
         const hit = rowOf(A, ev)
         // `restEnd`: the end of the rest the watch started for this set (0: none), for the phone's
         // to end with it (watchTickRest).
-        if (hit) handlers.setDone(hit[0], hit[1], { w: num(ev.w), r: num(ev.r), at: num(ev.at), hr: sanitizeHr(ev.hr), ...extraOf(ev), ...zeroOf(ev), ...(ev.restEnd === 0 || num(ev.restEnd) ? { restEnd: num(ev.restEnd) } : {}) })
+        if (hit) {
+          const e = A.entries[hit[0]]
+          if (tickShapeMatches(e, e.sets[hit[1]], ev.side)) {
+            const w = watchWeight(S, e, ev.w, ev.unit)
+            handlers.setDone(hit[0], hit[1], { w, ...(e.planned?.policy === 'adp' && num(ev.w) != null && w == null ? { weightUnverified: true } : {}), r: num(ev.r), at: num(ev.at), hr: sanitizeHr(ev.hr), ...extraOf(ev), ...zeroOf(ev), ...(ev.restEnd === 0 || num(ev.restEnd) ? { restEnd: num(ev.restEnd) } : {}) })
+          }
+        }
         // The workout here has no such row: the exercise was taken out on the phone while the watch
         // logged it, a row was removed, or the watch started a routine the phone has changed (or
         // deleted) since the watch last heard. A set done at the wrist is never thrown away: the
@@ -1449,19 +1471,23 @@ export function _resetWatchSync () { restClock = null; uiRef = null; extraLinks.
  * (lib/sync-merge.js: of two copies of a workout the one edited last wins). Only these optional
  * fields are ever added; nothing is removed or renamed.
  */
-export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid = null }, fields, stamp, { ifNewer = null, recount = null } = {}) {
+export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side: eventSide = null, invalidSide = false, sid = null }, fields, stamp, { ifNewer = null, recount = null } = {}) {
   // An id that is there but does not hold up names no row at all, never a neighbour's; without
   // one the event is the legacy positional kind still sent by older watches.
+  const side = sideOf(eventSide)
   const explicitSid = sid != null
   if (explicitSid && !sidOk(sid)) return false
   // One side of a per-side set: that side takes the numbers and the tick, the row's own w/r/done
   // follow from both sides (lib/workout-model.js syncSideAggregate).
   const write = (set, fields, entry) => {
-    const { zeroEntered, ...given } = fields
+    const { zeroEntered, unit, w: rawWeight, ...given } = fields
     const adp = entry?.planned?.policy === 'adp'
-    const explicitZero = given.w === 0 && zeroEntered === true ? true : undefined
-    // A weight from the watch is in the exercise's own unit (#657), the one it was sent in.
-    const f = given.w != null ? { ...given, w: storedWeight(s, exId, given.w, side && isSideSet(set) ? set.sides[side]?.w : set.w) } : given
+    const explicitZero = rawWeight === 0 && zeroEntered === true ? true : undefined
+    // Convert the captured exercise unit to the current exercise unit, then back to storage,
+    // just like the mounted workout's own setter. The unit is event metadata, not a row field.
+    const w = watchWeight(s, entry, rawWeight, unit)
+    const weightUnverified = adp && num(rawWeight) != null && w == null
+    const f = w != null ? { ...given, w: storedWeight(s, entry?.id ?? exId, w, side && isSideSet(set) ? set.sides[side]?.w : set.w) } : given
     // A warm-up whose numbers the watch changed is set by hand, as on the phone (#525).
     const cur = side && isSideSet(set) ? set.sides[side] || {} : set
     if (isWarmupRow(set) && ((f.w != null && f.w !== cur.w) || (f.r != null && f.r !== cur.r))) set.edited = true
@@ -1476,6 +1502,7 @@ export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid =
       if (done) {
         if (adp) {
           stampAdpUnverified(one, w, r)
+          if (weightUnverified) { one.adpUnverified = true; delete one.adpZero }
           if (!one.done && w == null) delete one.adpZero
           delete one.adpEffort
         }
@@ -1492,6 +1519,7 @@ export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid =
       const prev = set.w
       if (adp && f.done === true) {
         stampAdpUnverified(set, f.w, f.r)
+        if (weightUnverified) { set.adpUnverified = true; delete set.adpZero }
         if (!set.done && f.w == null) delete set.adpZero
         delete set.adpEffort
       }
@@ -1527,16 +1555,22 @@ export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side = null, sid =
   if (s.active && s.active.id === wid) {
     const set = find(s.active)
     if (set) {
+      const entry = s.active.entries.find(e => e?.sets?.includes(set))
+      if (fields.done === true && !tickShapeMatches(entry, set, invalidSide ? 'invalid' : eventSide)) return false
       const f = isStale(set) ? staleFields(set) : fields
       if (f !== fields && !Object.keys(f).length) return true
-      write(set, f, s.active.entries.find(e => e?.sets?.includes(set)))
+      write(set, f, entry)
     }
     return !!set
   }
   const w = (s.workouts || []).find(x => x && x.id === wid)
   // A set the watch logged after the phone saved the workout, of an exercise the phone had left
   // without a set done (so not in what it saved), or past its last row: it gets its place there.
-  const set = find(w) || (w && Array.isArray(w.entries) && fields.done && exId != null && Number.isInteger(setIdx) && setIdx >= 0 && setIdx < 100 ? lateRow(w, exId, setIdx, explicitSid ? sid : null, sideOf(side)) : null)
+  const located = find(w)
+  const existingEntry = located ? w.entries.find(e => e?.sets?.includes(located)) : w?.entries?.find(e => e?.id === exId)
+  const shape = located || existingEntry?.sets?.[existingEntry.sets.length - 1]
+  if (fields.done === true && shape && !tickShapeMatches(existingEntry, shape, invalidSide ? 'invalid' : eventSide)) return false
+  const set = located || (w && Array.isArray(w.entries) && fields.done && exId != null && Number.isInteger(setIdx) && setIdx >= 0 && setIdx < 100 ? lateRow(w, exId, setIdx, explicitSid ? sid : null, sideOf(side)) : null)
   if (!set) return false
   let f = fields
   if (isStale(set)) {
@@ -1576,6 +1610,8 @@ export function ensureWatchSet (s, where, build, fields = null, stamp = null, op
     A.entries.push(e)
   }
   if (!Array.isArray(e.sets)) e.sets = []
+  const seed = e.sets[e.sets.length - 1]
+  if (fields?.done === true && seed && !tickShapeMatches(e, seed, where.invalidSide ? 'invalid' : where.side)) return false
   // A set named by an id this workout has no row for (#1162): a row of its own at the end of the
   // exercise, with that id, never a place another set holds now.
   if (sidOk(where.sid)) {

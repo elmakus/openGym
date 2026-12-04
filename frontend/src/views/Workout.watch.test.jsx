@@ -210,7 +210,7 @@ describe('ADP explicit zero in mounted watch replay', () => {
     expect(row()).not.toHaveProperty('adpZero')
     send('explicit-z', { zeroEntered: true })
     expect(row()).toMatchObject({ done: true, w: 0, adpZero: true })
-    send('positive-z', { w: 5 })
+    send('positive-z', { w: 5, unit: 'kg' })
     expect(row()).not.toHaveProperty('adpZero')
   })
 })
@@ -317,7 +317,7 @@ describe('ADP watch facts with a missing number', () => {
     }
   }))
   const tick = (id, extra) => act(() => applyEvents([{
-    id, type: 'setDone', wid: 'w-watch', exId: '0841', entryIdx: 0, setIdx: 0, ...extra,
+    id, type: 'setDone', wid: 'w-watch', exId: '0841', entryIdx: 0, setIdx: 0, unit: 'kg', ...extra,
   }], useStore.getState))
 
   it('keeps the delayed row but does not make it an ADP anchor without the watch reps', () => {
@@ -408,5 +408,32 @@ describe('ADP watch facts with a missing number', () => {
     expect(row.sides.R).toMatchObject({ done: true, w: 20, r: 7 })
     expect(row.sides.R).not.toHaveProperty('adpUnverified')
     expect(row.adpAnchor).toBe(true)
+  })
+})
+
+describe('ADP mounted delayed unit and shape', () => {
+  const row = () => useStore.getState().S.active.entries[0].sets[0]
+  const setup = () => act(() => useStore.getState().update(s => {
+    s.unit = 'lb'
+    s.active.entries[0].planned = { policy: 'adp', reps: 8, repsMin: 6, adpGoal: null }
+  }))
+  const send = extra => act(() => applyEvents([{ id: 'unit-test', type: 'setDone', wid: 'w-watch', exId: '0025', entryIdx: 0, setIdx: 0, w: 50, r: 8, ...extra }], useStore.getState))
+  it('converts a delayed kg tick after the profile changed to lb', () => {
+    setup()
+    send({ unit: 'kg' })
+    expect(row()).toMatchObject({ w: 110, r: 8, done: true })
+    expect(row()).not.toHaveProperty('unit')
+  })
+  it('keeps a missing positive load unit conservative', () => {
+    setup()
+    const w = row().w
+    send({})
+    expect(row()).toMatchObject({ w, r: 8, done: true, adpUnverified: true })
+  })
+  it('never turns a limb tick into a whole ADP row', () => {
+    setup()
+    const before = structuredClone(row())
+    send({ unit: 'kg', side: 'L' })
+    expect(row()).toEqual(before)
   })
 })

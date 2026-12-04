@@ -93,7 +93,7 @@ describe('ADP zero evidence in native watch messages', () => {
     expect(row(s).adpZero).toBe(true)
     send('older-positive', { w: 5, at: 3 })
     expect(row(s)).toMatchObject({ w: 0, adpZero: true })
-    send('positive', { w: 5, zeroEntered: true, at: 5 })
+    send('positive', { w: 5, zeroEntered: true, at: 5, unit: 'kg' })
     expect(row(s)).not.toHaveProperty('adpZero')
     send('string-zero', { w: '0', zeroEntered: true, at: 6 })
     expect(row(s).w).toBe(5)
@@ -109,7 +109,7 @@ describe('ADP zero evidence in native watch messages', () => {
     expect(row(s)).not.toHaveProperty('adpZero')
     patchSetIn(s, { ...where, side: 'R' }, { w: 0, zeroEntered: true, done: true })
     expect(row(s)).toMatchObject({ done: true, w: 0, adpZero: true })
-    patchSetIn(s, { ...where, side: 'L' }, { w: 5, done: true })
+    patchSetIn(s, { ...where, side: 'L' }, { w: 5, done: true, unit: 'kg' })
     expect(row(s).sides.L).not.toHaveProperty('adpZero')
     expect(row(s).sides.R.adpZero).toBe(true)
     expect(row(s)).not.toHaveProperty('adpZero')
@@ -139,7 +139,7 @@ describe('ADP direct watch tick evidence', () => {
     patchSetIn(s, where, { done: true, w: 20, at: 1 })
     expect(read(s)).toMatchObject({ done: true, w: 20, r: 8, adpUnverified: true })
     expect(read(s).adpAnchor).not.toBe(true)
-    patchSetIn(s, where, { done: true, w: 20, r: 6, at: 2 }, null, { ifNewer: 2 })
+    patchSetIn(s, where, { done: true, w: 20, r: 6, at: 2, unit: 'kg' }, null, { ifNewer: 2 })
     expect(read(s)).toMatchObject({ done: true, w: 20, r: 6 })
     expect(read(s)).not.toHaveProperty('adpUnverified')
     expect(read(s).adpAnchor).toBe(true)
@@ -159,7 +159,7 @@ describe('ADP direct watch tick evidence', () => {
     expect(read(s).sides.L).toEqual({ w: 20, r: 8, done: true })
     expect(read(s).sides.R).toMatchObject({ done: true, w: 20, r: 8, adpUnverified: true })
     expect(read(s).adpAnchor).not.toBe(true)
-    patchSetIn(s, { ...where, side: 'R' }, { done: true, w: 20, r: 7, at: 2 }, null, { ifNewer: 2 })
+    patchSetIn(s, { ...where, side: 'R' }, { done: true, w: 20, r: 7, at: 2, unit: 'kg' }, null, { ifNewer: 2 })
     expect(read(s).sides.R).toMatchObject({ done: true, w: 20, r: 7 })
     expect(read(s).sides.R).not.toHaveProperty('adpUnverified')
     expect(read(s).adpAnchor).toBe(true)
@@ -212,9 +212,9 @@ describe('ADP delayed watch replay', () => {
   it('rejects a malformed explicit sid instead of using its place, while an absent sid stays legacy', () => {
     const s = state([{ sid: 'keep', w: 20, r: 8, done: true, at: 1000 }])
     const before = JSON.parse(JSON.stringify(s))
-    expect(patchSetIn(s, { ...where, sid: 'bad sid' }, { done: true, w: 25, r: 6, at: 2000 }, null, { ifNewer: 2000 })).toBe(false)
+    expect(patchSetIn(s, { ...where, sid: 'bad sid' }, { done: true, w: 25, r: 6, at: 2000, unit: 'kg' }, null, { ifNewer: 2000 })).toBe(false)
     expect(s).toEqual(before)
-    expect(patchSetIn(s, where, { done: true, w: 25, r: 6, at: 2000 }, null, { ifNewer: 2000 })).toBe(true)
+    expect(patchSetIn(s, where, { done: true, w: 25, r: 6, at: 2000, unit: 'kg' }, null, { ifNewer: 2000 })).toBe(true)
     expect(row(s)).toMatchObject({ sid: 'keep', w: 25, r: 6, done: true })
   })
 
@@ -271,7 +271,7 @@ describe('ADP delayed watch replay', () => {
       R: { w: 20, r: 8, done: true },
     } }
     const s = state([first])
-    expect(patchSetIn(s, { ...where, setIdx: 1, sid: 'gone', side: 'L' }, { done: true, w: 22, r: 7, at: 2000 }, null, { ifNewer: 2000 })).toBe(true)
+    expect(patchSetIn(s, { ...where, setIdx: 1, sid: 'gone', side: 'L' }, { done: true, w: 22, r: 7, at: 2000, unit: 'kg' }, null, { ifNewer: 2000 })).toBe(true)
     const appended = s.workouts[0].entries[0].sets[1]
     expect(appended.sides.L).toMatchObject({ done: true, w: 22, r: 7 })
     expect(appended.sides.R.done).not.toBe(true)
@@ -282,7 +282,7 @@ describe('ADP delayed watch replay', () => {
 
   it('still appends an ordinary legacy tick without a sid by its position', () => {
     const s = state([{ sid: 'keep', w: 20, r: 8, done: true, at: 1000 }])
-    expect(patchSetIn(s, { ...where, setIdx: 1 }, { done: true, w: 30, r: 6, at: 2000 }, null, { ifNewer: 2000 })).toBe(true)
+    expect(patchSetIn(s, { ...where, setIdx: 1 }, { done: true, w: 30, r: 6, at: 2000, unit: 'kg' }, null, { ifNewer: 2000 })).toBe(true)
     expect(s.workouts[0].entries[0].sets[1]).toMatchObject({ w: 30, r: 6, done: true })
   })
 })
