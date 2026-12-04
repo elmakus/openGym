@@ -1541,10 +1541,9 @@ export function patchSetIn (s, where, fields, stamp, { ifNewer = null, recount =
   if (explicitSid && !sidOk(sid)) return false
   // One side of a per-side set: that side takes the numbers and the tick, the row's own w/r/done
   // follow from both sides (lib/workout-model.js syncSideAggregate).
-  const write = (set, fields, entry, saved = false) => {
+  const write = (set, fields, entry) => {
     const { zeroEntered, unit, w: rawWeight, ...given } = fields
     const adp = entry?.planned?.policy === 'adp'
-    const explicitZero = rawWeight === 0 && zeroEntered === true ? true : undefined
     // Convert the captured exercise unit to the current exercise unit, then back to storage,
     // just like the mounted workout's own setter. The unit is event metadata, not a row field.
     const w = watchWeight(s, entry, rawWeight, unit)
@@ -1558,12 +1557,10 @@ export function patchSetIn (s, where, fields, stamp, { ifNewer = null, recount =
       else delete f.r
     }
     // A warm-up whose numbers the watch changed is set by hand, as on the phone (#525).
-    // The displayed zero of this exact open row/side is only a fact once a captured tick carries
-    // its numeric zero and reps. A tick without a weight proves nothing and consumes the intent.
-    const zeroIntent = cur.adpZeroIntent === true
-    const intentZero = explicitSid && fields.done === true && rawWeight === 0 && Number.isFinite(fields.r) && zeroIntent ? true : undefined
-    // A saved open row's old `adpZero` is not evidence: only the displayed intention above is.
-    if (saved && cur.done !== true && cur.adpZero === true && !zeroIntent) delete cur.adpZero
+    // A current phone suggestion is not evidence of what a delayed watch tick saw.
+    // Only a captured proof can promote a new completion, while a completed zero
+    // already proved by the same row survives duplicate delivery.
+    const explicitZero = rawWeight === 0 && zeroEntered === true ? true : cur.done !== true ? false : undefined
     // A correction whose load cannot be interpreted must not replace a known completed tuple.
     if (weightUnverified && cur.done === true && cur.adpUnverified !== true && Number.isFinite(cur.w)
       && (cur.w > 0 || (cur.w === 0 && cur.adpZero === true)) && cur.r > 0) {
@@ -1578,7 +1575,7 @@ export function patchSetIn (s, where, fields, stamp, { ifNewer = null, recount =
       const one = { ...set.sides[side] }
       if (w != null) {
         one.w = w
-        stampAdpZero(one, cur.w, adp, intentZero === true ? true : explicitZero)
+        stampAdpZero(one, cur.w, adp, explicitZero)
       }
       if (r != null) one.r = r
       if (done) {
@@ -1611,7 +1608,7 @@ export function patchSetIn (s, where, fields, stamp, { ifNewer = null, recount =
       }
       if (adp && (f.rpe != null || f.rir != null)) { delete set.rpe; delete set.rir }
       Object.assign(set, f)
-      if (f.w != null) stampAdpZero(set, prev, adp, intentZero === true ? true : explicitZero)
+      if (f.w != null) stampAdpZero(set, prev, adp, explicitZero)
       if (f.w != null || f.done === true) delete set.adpZeroIntent
     }
   }
@@ -1739,7 +1736,7 @@ export function patchSetIn (s, where, fields, stamp, { ifNewer = null, recount =
     if (!Object.keys(f).length) return false
   }
   const before = JSON.stringify(set)
-  write(set, f, entry, true)
+  write(set, f, entry)
   // The same event again (the queue handed it over twice): nothing new, so the saved workout is
   // not stamped as edited now, which would let it win over a later edit made on another device.
   if (JSON.stringify(set) === before) return true

@@ -2694,7 +2694,7 @@ function ActiveWorkout() {
           if (w != null) {
             const prev = set.sides[oneSide].w
             const next = setSideField(set, oneSide, 'w', w)
-            stampAdpZero(next.sides[oneSide], prev, en.planned?.policy === 'adp', w === 0 && zeroEntered === true ? true : undefined)
+            stampAdpZero(next.sides[oneSide], prev, en.planned?.policy === 'adp', w === 0 && zeroEntered === true ? true : !wasDone ? false : undefined)
             en.sets[i] = syncSideAggregate(next)
           }
           if (r != null) {
@@ -2716,7 +2716,7 @@ function ActiveWorkout() {
         if (w != null) {
           const prev = set.w
           set.w = w
-          stampAdpZero(set, prev, en.planned?.policy === 'adp', w === 0 && zeroEntered === true ? true : undefined)
+          stampAdpZero(set, prev, en.planned?.policy === 'adp', w === 0 && zeroEntered === true ? true : !wasDone ? false : undefined)
         }
         if (r != null) { set.r = r; if (en.planned?.policy === 'adp') set.adpReps = { manual: true } }
         if (sec != null) set.sec = sec   // a hold: the seconds it lasted on the watch

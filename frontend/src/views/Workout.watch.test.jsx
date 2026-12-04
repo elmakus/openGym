@@ -387,10 +387,17 @@ describe('ADP intended zero through the real store', () => {
     expect(rows()[1]).not.toHaveProperty('adpZero')
     expect(rows()[0].adpAnchor).toBe(true)
   })
+  it('does not turn a current watch tick without proof into a factual zero', () => {
+    setup()
+    expect(rows()[1]).toMatchObject({ w: 0, adpZero: true, done: false })
+    tick('watch', { w: 0, unit: 'kg' })
+    expect(rows()[1]).toMatchObject({ w: 0, r: 12, done: true })
+    expect(rows()[1]).not.toHaveProperty('adpZero')
+  })
   it.each(['watch', 'widget'])('accepts a numeric zero matching the deliberate recommendation (%s)', kind => {
     setup()
     expect(rows()[1]).toMatchObject({ w: 0, adpZero: true, done: false })
-    tick(kind, { w: 0 })
+    tick(kind, { w: 0, unit: 'kg', zeroEntered: true })
     expect(rows()[1]).toMatchObject({ w: 0, r: 12, done: true, adpZero: true })
   })
   it.each(['watch', 'widget'])('a missing-weight tick cannot replace an undone anchor (%s)', kind => {
@@ -402,7 +409,7 @@ describe('ADP intended zero through the real store', () => {
   })
   it.each(['watch', 'widget'])('a verified zero can replace an undone anchor (%s)', kind => {
     setup()
-    tick(kind, { w: 0 })
+    tick(kind, { w: 0, unit: 'kg', zeroEntered: true })
     act(() => useStore.getState().update(s => { s.active.entries[0].sets[0].done = false }))
     expect(rows()[1]).toMatchObject({ done: true, w: 0, adpZero: true, adpAnchor: true })
   })

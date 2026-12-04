@@ -210,12 +210,28 @@ describe('ADP displayed-zero intention saved with the workout', () => {
       sets: [{ sid: 'anchor', w: 10, r: 8, done: true }, { sid: 'z', w: 0, r: 8, done: false, adpZero: true }],
     }] }, { end: 2 }).entries[0].sets[1]
     expect(read(s)).toMatchObject({ adpZeroIntent: true })
-    const fields = { done: true, w: 0, r: 8, unit: 'kg', at: 10 }
+    const fields = { done: true, w: 0, r: 8, unit: 'kg', zeroEntered: true, at: 10 }
     expect(patchSetIn(s, where('0841'), fields)).toBe(true)
     expect(read(s)).toMatchObject({ done: true, w: 0, r: 8, adpZero: true })
     expect(read(s)).not.toHaveProperty('adpZeroIntent')
     patchSetIn(s, where('0841'), fields)
     expect(read(s)).toMatchObject({ done: true, w: 0, r: 8, adpZero: true })
+  })
+  it.each(['adpZero', 'adpZeroIntent'])('requires captured zero evidence instead of a newer phone suggestion (%s)', flag => {
+    const row = { sid: 'z', w: 0, r: 8, done: false, [flag]: true }
+    const active = { id: 'w', entries: [{ id: '0841', planned: { policy: 'adp', adpGoal: null }, sets: [row] }] }
+    const fields = { done: true, w: 0, r: 8, unit: 'kg', at: 10 }
+    patchSetIn({ active }, where('0841'), fields)
+    expect(row).toMatchObject({ done: true, w: 0, r: 8 })
+    expect(row).not.toHaveProperty('adpZero')
+    expect(row).not.toHaveProperty('adpAnchor')
+  })
+  it('does not promote an unproved zero on a late tick into a saved intention', () => {
+    const s = state('0841', { sid: 'z', w: 0, r: 8, done: false, adpZeroIntent: true })
+    patchSetIn(s, where('0841'), { done: true, w: 0, r: 8, unit: 'kg', at: 10 })
+    expect(read(s)).toMatchObject({ done: true, w: 0, r: 8 })
+    expect(read(s)).not.toHaveProperty('adpZero')
+    expect(read(s)).not.toHaveProperty('adpZeroIntent')
   })
   it('does not promote an old saved open zero that carries no displayed intention', () => {
     const s = state('0841', { sid: 'z', w: 0, r: 8, done: false, adpZero: true })
@@ -228,11 +244,11 @@ describe('ADP displayed-zero intention saved with the workout', () => {
         L: { w: 0, r: 8, done: false, adpZeroIntent: true },
         R: { w: 0, r: 8, done: false, adpZeroIntent: true },
       } })
-      patchSetIn(s, { ...where(id, 'p'), side: 'L' }, { done: true, w: 0, r: 8, unit: 'kg', at: 1 })
+      patchSetIn(s, { ...where(id, 'p'), side: 'L' }, { done: true, w: 0, r: 8, unit: 'kg', zeroEntered: true, at: 1 })
       expect(read(s).sides.L).toMatchObject({ w: 0, adpZero: true })
       expect(read(s).sides.R).toMatchObject({ w: 0, adpZeroIntent: true })
       expect(read(s)).not.toHaveProperty('adpZero')
-      patchSetIn(s, { ...where(id, 'p'), side: 'R' }, { done: true, w: 0, r: 8, unit: 'kg', at: 2 })
+      patchSetIn(s, { ...where(id, 'p'), side: 'R' }, { done: true, w: 0, r: 8, unit: 'kg', zeroEntered: true, at: 2 })
       expect(read(s).sides.R).toMatchObject({ w: 0, adpZero: true })
       expect(read(s)).toMatchObject({ done: true, w: 0, adpZero: true })
       expect(read(s).sides.L).not.toHaveProperty('adpZeroIntent')
@@ -260,7 +276,7 @@ describe('ADP displayed-zero intention saved with the workout', () => {
     expect(w.entries).toHaveLength(1)
     expect(w.adpDeferred[0].sets[0]).toMatchObject({ w: null, r: null, done: false, adpZeroIntent: true })
     expect(w.adpDeferred[0].sets[0]).not.toHaveProperty('adpZero')
-    const fields = { done: true, w: 0, r: 8, unit: 'kg', at: 10 }
+    const fields = { done: true, w: 0, r: 8, unit: 'kg', zeroEntered: true, at: 10 }
     expect(patchSetIn(s, where(id), fields)).toBe(true)
     expect(read(s)).toMatchObject({ done: true, w: 0, adpZero: true })
     const loc = { ...where(id, 'p'), setIdx: 1 }
