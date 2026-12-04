@@ -41,7 +41,7 @@ describe('native watch ADP zero evidence producers', () => {
     expect(screens).toContain('fun set(f: Field, v: Double, explicit: Boolean = false)')
     expect(screens).toContain('Field.W -> fx.withWeight(v, explicit)')
     expect(screens).toContain('Field.W -> d.withWeight(v, explicit)')
-    expect(screens).toMatch(/onSave = \{ set\(f, it, explicit = true\); keypad = null \}/)
+    expect(screens).toContain("if (latestUnit == unit && WearStore.shownRef() == ref) set(f, it, explicit = true)")
     expect(screens).toContain('pad.value?.let(onSave) ?: onClose()')
     expect(screens).toMatch(/Field.W -> nudge\(v, d, e\.stepOr\(w\.unit\), 0\.0, hi\)/)
     expect(sessionCoreKt).toContain('if (w == 0.0 && zeroEntered) put("zeroEntered", true)')
@@ -69,7 +69,7 @@ describe('native watch ADP zero evidence producers', () => {
   })
 
   it('Swift marks typed zero, not the crown no-op, and sends it only with numeric zero', () => {
-    expect(setPage).toMatch(/KeypadView\(field: field, unit: entry\.weightUnit\(w\.unit\), start: value\(field\)\) \{ set\(field, \$0, explicit: true\) \}/, 'keypad is a real text edit')
+    expect(setPage).toMatch(/KeypadView\(field: field, unit: entry\.weightUnit\(w\.unit\), start: value\(field\)\) \{ number in[\s\S]*?set\(field, number, explicit: true\)/, 'keypad is a real text edit')
     expect(setPage).toContain('if let v = pad.value { save(v) }')
     expect(setPage).toContain('if fixing { store.editFixWeight(clean, explicit: explicit) } else { store.editWeight(clean, explicit: explicit) }')
     expect(sessionStore).toMatch(/func editFixWeight\(_ v: Double, explicit: Bool = false\) \{[\s\S]*?SessionCore\.weightZeroEntered\(previous: was, next: v, explicit: explicit, kept: kept\)/)
@@ -88,8 +88,15 @@ describe('native watch ADP zero evidence producers', () => {
 it('retains explicit typed-zero intent and does not reuse it on replacement sets', () => {
   expect(watchLogic).toContain('val touched: Boolean get() = zeroEntered ||')
   expect(wearStore).toContain('val changed get() = zeroEntered ||')
-  expect(wearStore).toContain('Drafts.key(s.workout?.id, e.id, entryIndex, si, side, row.sid)')
+  expect(wearStore).toContain('Drafts.key(s.workout?.id, e.id, entryIndex, si, side, row.sid, unit)')
   expect(sessionStore).toContain('return fixZeroEntered || fixW')
   expect(sessionStore).toContain('e.sets[si].sid')
   expect(sessionStore).toContain('zeroEntered: weightZeroEntered && weightZeroKey == weightKey')
+})
+
+it('invalidates the open weight keypad when its displayed unit changes', () => {
+  expect(screens).toContain('remember(ref, fixing, unit)')
+  expect(screens).toContain('latestUnit == unit && WearStore.shownRef() == ref')
+  expect(setPage).toContain('.onChange(of: entry.weightUnit(w.unit)) { _ in keypad = nil }')
+  expect(setPage).toContain('store.shownEntry?.weightUnit(latest.unit) == entry.weightUnit(w.unit)')
 })

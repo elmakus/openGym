@@ -308,7 +308,7 @@ export class GarminWatch {
     let es = arrOf(nx.entries)
     // the phone behind a drain: the watch keeps its own exercises
     const held = sameOne && onId != null && this.waiting() > 0 && posIn(es, onId) == null
-    if (held) { es = this.entries(); nx.entries = es }
+    if (held) { es = this.entries(); nx.entries = es; nx.unit = cur.unit }
     const old = sameOne && !held ? this.doneKeys() : null
 
     const p = s.p
@@ -328,7 +328,10 @@ export class GarminWatch {
           if (!held && isTrue(row.done) && (rowAt == null || rowAt >= t[2])) delete p[k]
           else {
             row.done = true
-            if (t[0] != null) row.w = t[0]
+            if (t[0] != null) {
+              const shown = e.unit || nx.unit
+              row.w = t[6] === 'kg' && shown === 'lb' ? t[0] / 0.45359237 : t[6] === 'lb' && shown === 'kg' ? t[0] * 0.45359237 : t[0]
+            }
             if (t[1] != null) row.r = t[1]
             if (t[3] != null) row.sec = t[3]
             row.at = t[2]
@@ -507,7 +510,7 @@ export class GarminWatch {
     const k = pkey(this.entryAt(pos), pos, si)
     const had = this.s.p[k]
     const newTick = had != null && (had.length === 4 || !isTrue(had[4]))
-    const unit = had?.[6] === 'kg' || had?.[6] === 'lb' ? had[6] : null
+    const unit = this.unitOf(this.entryAt(pos))
     const ev = this.tick(pos, si, w, r, { at, unit, zero: zero || (had?.[5] === true && had[0] === 0) })
     if (ev && !newTick) this.s.p[k][4] = true
     this.save()

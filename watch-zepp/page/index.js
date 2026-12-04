@@ -382,7 +382,7 @@ Page(
       const row = e.sets[si]
       const side = S.sideUp(row)
       const d0 = this.state.draft
-      if (!d0 || d0.ei !== ei || d0.si !== si || d0.side !== side) {
+      if (!d0 || d0.ei !== ei || d0.si !== si || d0.side !== side || d0.unit !== S.weightUnit(e, w.unit)) {
         const src = side && row.sides ? row.sides[side] : row
         this.state.draft = { ei, si, side, w: src.w != null ? src.w : row.w || 0, r: src.r != null ? src.r : row.r || 0, sec: row.sec || 0, unit: S.weightUnit(e, w.unit) }
         this.state.focus = S.isTimed(e) ? 's' : 'r'

@@ -129,9 +129,9 @@ module CoreTest {
         return true;
     }
 
-    //! A correction of a tick the phone has not confirmed keeps that tick's unit, not today's.
+    //! A correction is in the current shown unit after the pending load is converted.
     (:test)
-    function aCorrectionKeepsTheLoggedUnit(logger as Test.Logger) as Boolean {
+    function aCorrectionUsesTheConvertedUnit(logger as Test.Logger) as Boolean {
         var s = Core.emptyState();
         var snap = coreSnap();
         snap["active"]["entries"][0]["unit"] = "lb";
@@ -141,9 +141,10 @@ module CoreTest {
         later["unit"] = "kg";
         later["active"]["unit"] = "kg";
         Core.applySnapshot(s, later);
-        var ev = Core.fix(s, 0, 1, null, 105.0, 5.0, null, null);
-        Test.assert(Core.same(ev["unit"], "lb"));
-        Test.assert(Core.same(Core.unpack(Core.pack(ev))["unit"], "lb"));
+        Test.assert(Core.toF(coreRow(s, 0, 1)["w"]) > 45.35 && Core.toF(coreRow(s, 0, 1)["w"]) < 45.37);
+        var ev = Core.fix(s, 0, 1, null, 47.5, 5.0, null, null);
+        Test.assert(Core.same(ev["unit"], "kg"));
+        Test.assert(Core.same(Core.unpack(Core.pack(ev))["unit"], "kg"));
         return true;
     }
 

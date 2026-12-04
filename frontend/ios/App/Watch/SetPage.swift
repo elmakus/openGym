@@ -44,9 +44,14 @@ struct SetPanel: View {
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .animation(Motion.fade(reduceMotion, dimmed), value: ref)
             .onAppear { pickCrown(entry) }
-            .onChange(of: ref) { _ in pickCrown(entry) }
+            .onChange(of: ref) { _ in keypad = nil; pickCrown(entry) }
+            .onChange(of: entry.weightUnit(w.unit)) { _ in keypad = nil }
             .fullScreenCover(item: $keypad) { field in
-                KeypadView(field: field, unit: entry.weightUnit(w.unit), start: value(field)) { set(field, $0, explicit: true) }
+                KeypadView(field: field, unit: entry.weightUnit(w.unit), start: value(field)) { number in
+                    guard store.shownRef == ref, let latest = store.workout,
+                          store.shownEntry?.weightUnit(latest.unit) == entry.weightUnit(w.unit) else { return }
+                    set(field, number, explicit: true)
+                }
             }
             .confirmationDialog(Text("Skip this set?"), isPresented: $confirmSkip) {
                 Button("Skip set") { store.skipSet() }

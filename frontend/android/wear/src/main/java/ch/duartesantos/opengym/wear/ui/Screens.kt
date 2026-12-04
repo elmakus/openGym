@@ -643,7 +643,7 @@ fun SetPanel(onScreen: Boolean) {
         else -> Field.R
     }
     var sel by remember(ref, fixing) { mutableStateOf(first) }
-    var keypad by remember(ref, fixing) { mutableStateOf<Field?>(null) }
+    var keypad by remember(ref, fixing, unit) { mutableStateOf<Field?>(null) }
     var confirmSkip by remember(ref) { mutableStateOf(false) }
     fun value(f: Field): Double = when (f) {
         Field.W -> fix?.w ?: draft.w
@@ -669,7 +669,12 @@ fun SetPanel(onScreen: Boolean) {
         KeypadView(
             decimals = if (f == Field.W) 2 else 0, unit = when (f) { Field.W -> unit; Field.SEC -> "s"; Field.R -> null },
             range = when (f) { Field.W -> 0.0..hi; Field.R -> 0.0..200.0; Field.SEC -> 1.0..3600.0 },
-            start = value(f), onSave = { set(f, it, explicit = true); keypad = null }, onClose = { keypad = null },
+            start = value(f), onSave = {
+                val latest = WearStore.state.value.workout
+                val latestUnit = latest?.let { active -> active.entries.getOrNull(ref.entry)?.weightUnit(active.unit) }
+                if (latestUnit == unit && WearStore.shownRef() == ref) set(f, it, explicit = true)
+                keypad = null
+            }, onClose = { keypad = null },
         )
         return
     }

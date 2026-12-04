@@ -205,6 +205,14 @@ module Core {
         if (w != null && (w["unit"] instanceof Lang.String)) { return w["unit"]; }
         return s["u"];
     }
+    //! Display a pending weight in the incoming snapshot's unit without changing its queued value.
+    function pendingWeight(t, unit) {
+        var w = t[0];
+        if (w == null || t.size() <= 6) { return w; }
+        if (same(t[6], "kg") && same(unit, "lb")) { return w / 0.45359237; }
+        if (same(t[6], "lb") && same(unit, "kg")) { return w * 0.45359237; }
+        return w;
+    }
     //! The step the weight moves in: the phone's, else 2.5 kg / 5 lb.
     function stepOf(s, e) {
         var st = e == null ? null : toF(e["step"]);
@@ -455,6 +463,7 @@ module Core {
         if (held) {
             es = entries(s);
             nx["entries"] = es;
+            nx["unit"] = cur["unit"];
         }
         // The sets done before this snapshot, to tell the ones the phone ticked since (held: none).
         var old = (sameOne && !held) ? doneKeys(s) : null;
@@ -464,6 +473,7 @@ module Core {
         for (var ei = 0; ei < es.size(); ei += 1) {
             var e = dictOf(es[ei]);
             if (e == null) { continue; }
+            var shown = e["unit"] instanceof Lang.String ? e["unit"] : nx["unit"];
             var sets = arrOf(e["sets"]);
             for (var si = 0; si < sets.size(); si += 1) {
                 var row = dictOf(sets[si]);
@@ -479,7 +489,7 @@ module Core {
                         p.remove(k);
                     } else {
                         row["done"] = true;
-                        if (t[0] != null) { row["w"] = t[0]; }
+                        if (t[0] != null) { row["w"] = pendingWeight(t, shown); }
                         if (t[1] != null) { row["r"] = t[1]; }
                         if (t[3] != null) { row["sec"] = t[3]; }
                         row["at"] = t[2];
@@ -499,7 +509,7 @@ module Core {
                     if (!held && one != null && isTrue(one["done"]) && (rowAt2 == null || rowAt2 >= ts[2])) {
                         p.remove(ks);
                     } else if (sd != null) {
-                        markSide(row, sides[j], ts[0], ts[1], ts[2]);
+                        markSide(row, sides[j], pendingWeight(ts, shown), ts[1], ts[2]);
                     } else {
                         p.remove(ks);
                     }
@@ -861,8 +871,7 @@ module Core {
         var row = dictOf(sets[si]);
         if (row == null) { return null; }
         // The unit the weight was shown in, captured with the tick (a later snapshot may switch it).
-        var unit = when.size() > 3 ? when[3] : null;
-        if (!same(unit, "kg") && !same(unit, "lb")) { unit = unitOf(s, e); }
+        var unit = unitOf(s, e);
         if (!same(unit, "kg") && !same(unit, "lb")) { unit = null; }
         var oneSide = (side != null && (row["sides"] instanceof Lang.Dictionary)) ? side : null;
         // The set keeps the tick's time on the phone's clock, as the phone will (protocol 2: the
@@ -901,21 +910,6 @@ module Core {
         return ev;
     }
 
-    //! A setDone made with the current unit (Core.tick) takes the unit the page actually showed;
-    //! an older caller with no unit keeps today's. The pending tick follows, for Core.refill.
-    function keepUnit(s, pos, si, side, ev, unit) {
-        if (ev == null || ev["w"] == null || (!same(unit, "kg") && !same(unit, "lb"))) { return; }
-        ev["unit"] = unit;
-        var e = entryAt(s, pos);
-        var row = e == null ? null : dictOf(arrOf(e["sets"])[si]);
-        var oneSide = (side != null && row != null && (row["sides"] instanceof Lang.Dictionary)) ? side : null;
-        var pending = s["p"][pkey(e, pos, si, oneSide)];
-        if (pending != null) {
-            while (pending.size() < 6) { pending.add(null); }
-            if (pending.size() == 6) { pending.add(unit); } else { pending[6] = unit; }
-        }
-    }
-
     /* ---------- fixing a logged set (the other watches' SetFix) ---------- */
 
     //! What was logged on a done set (one side's numbers on a per-side set) as [w, r, sec], or null.
@@ -944,9 +938,6 @@ module Core {
 
     (:fixui)
     function fixEntered(s, pos, si, side, w, r, sec, eff, zeroEntered) {
-        // The page's unit rides in the effort slot's third place: nine arguments at most.
-        var unit = null;
-        if (eff != null && eff.size() > 2) { unit = eff[2]; eff = null; }
         var e = entryAt(s, pos);
         var was = logged(s, pos, si, side);
         if (was == null) { return null; }
@@ -965,12 +956,10 @@ module Core {
         }
         var k = pkey(e, pos, si, oneSide);
         var had = s["p"][k];
-        // an unconfirmed tick kept the unit it was logged in; a later snapshot does not relabel it
-        if ((!same(unit, "kg") && !same(unit, "lb")) && had != null && had.size() > 6) { unit = had[6]; }
         // a tick the phone has not confirmed yet stays one set; a fix of a confirmed set is none
         var newTick = had != null && (had.size() == 4 || !isTrue(had[4]));
         var proved = zeroEntered || (had != null && had.size() > 5 && isTrue(had[5]) && had[0] == 0.0);
-        var ev = tickAt(s, pos, si, oneSide, w, r, sec, null, [at, eff, proved, unit]);
+        var ev = tickAt(s, pos, si, oneSide, w, r, sec, null, [at, eff, proved]);
         if (!newTick) {
             var pending = s["p"][k];
             if (pending.size() == 4) { pending.add(true); } else { pending[4] = true; }

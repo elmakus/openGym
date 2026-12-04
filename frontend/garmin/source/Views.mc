@@ -84,7 +84,7 @@ module Ed {
 
     //! A new set on screen: its own numbers, and the focus where the phone's settings put it.
     function load(k, e, ww, rr) {
-        if (k.equals(key)) {
+        if (k.equals(key) && Core.same(unit, Core.unitOf(G.state, e))) {
             return;
         }
         key = k;

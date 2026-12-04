@@ -85,7 +85,7 @@ for (const device of [{ width: 480, height: 480 }, { width: 466, height: 466 }, 
   })
 }
 
-test('a draft keeps the unit it was typed in when the phone switches unit', async () => {
+test('a unit switch reloads the draft in the new shown unit', async () => {
   fresh()
   const p = await load('page/index.js')
   const snap = {
@@ -100,12 +100,14 @@ test('a draft keeps the unit it was typed in when the phone switches unit', asyn
   assert.equal(p.state.draft.unit, 'kg')
   snap.unit = 'lb'
   snap.active.unit = 'lb'
+  snap.active.entries[0].sets[0].w = 220
   await p.syncNow()
   p.go('set')
-  assert.equal(p.state.draft.unit, 'kg')
+  assert.equal(p.state.draft.unit, 'lb')
+  assert.equal(p.state.draft.w, 220)
   buttonOf('Done').props.click_func()
   await settle()
-  assert.equal(sent.find(e => e.type === 'setDone').unit, 'kg')
+  assert.equal(sent.find(e => e.type === 'setDone').unit, 'lb')
   p.onDestroy()
 })
 

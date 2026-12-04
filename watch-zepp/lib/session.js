@@ -154,6 +154,10 @@ export function applySnapshot (s0, snap, now = 0) {
   if (!same) s = { ...s, pending: {}, skipped: [], entryIndex: next0.cur }
 
   const pending = { ...s.pending }
+  const pendingWeight = (p, e) => {
+    const shown = weightUnit(e, next0.unit)
+    return p.w == null ? null : p.unit === 'kg' && shown === 'lb' ? p.w / 0.45359237 : p.unit === 'lb' && shown === 'kg' ? p.w * 0.45359237 : p.w
+  }
   const es = next0.entries.map(e => ({
     ...e,
     sets: e.sets.map((row0, si) => {
@@ -162,14 +166,14 @@ export function applySnapshot (s0, snap, now = 0) {
       const p = pending[k]
       if (p) {
         if (row0.done && (row0.at == null ? Infinity : row0.at) >= p.at) delete pending[k]
-        else row = { ...row, done: true, w: p.w != null ? p.w : row.w, r: p.r != null ? p.r : row.r, sec: p.sec != null ? p.sec : row.sec, at: p.at }
+        else row = { ...row, done: true, w: pendingWeight(p, e) ?? row.w, r: p.r != null ? p.r : row.r, sec: p.sec != null ? p.sec : row.sec, at: p.at }
       }
       for (const side of ['L', 'R']) {
         const ks = key(e.id, si, side)
         const ps = pending[ks]
         if (!ps) continue
         if (row.sides && row.sides[side].done && (row0.at == null ? Infinity : row0.at) >= ps.at) delete pending[ks]
-        else if (row.sides) row = markSide(row, side, ps.w, ps.r, ps.at)
+        else if (row.sides) row = markSide(row, side, pendingWeight(ps, e), ps.r, ps.at)
         else delete pending[ks]
       }
       return row
@@ -215,7 +219,7 @@ export function tick (s0, { ei, si, side = null, w = null, r = null, sec = null,
   const oneSide = side && row.sides ? side : null
   // An exercise with a unit of its own shows it even when an older caller passed none.
   const own = weightUnit(e, workout.unit)
-  const shown = unit === 'kg' || unit === 'lb' ? unit : (own === 'kg' || own === 'lb') && own !== workout.unit ? own : null
+  const shown = unit === 'kg' || unit === 'lb' ? unit : own === 'kg' || own === 'lb' ? own : null
   const newRow = oneSide ? markSide(row, oneSide, w, r, at)
     : { ...row, done: true, w: w != null ? w : row.w, r: r != null ? r : row.r, sec: sec != null ? sec : row.sec, at }
   const s = {

@@ -19,7 +19,8 @@ describe('the Garmin watch sends zeroEntered only for a stepped zero', () => {
   it('keeps the new event field last, so old outboxes and snapshots still read', () => {
     const m = core.match(/const EV_KEYS = \[([^\]]+)\]/)
     expect(m[1].split(',').map(s => s.trim().replace(/"/g, ''))).toEqual(EV_KEYS)
-    expect(EV_KEYS.at(-1)).toBe('zeroEntered')
+    expect(EV_KEYS[19]).toBe('zeroEntered')
+    expect(EV_KEYS[20]).toBe('unit')
     // the fields before it keep their places (PLACES and the pair encoding in Core.mc)
     expect(EV_KEYS.slice(0, 9)).toEqual(['id', 'type', 'at', 'wid', 'exId', 'entryIdx', 'setIdx', 'w', 'r'])
     expect(EV_KEYS[16]).toBe('restEnd')
@@ -68,12 +69,12 @@ describe('the Garmin watch sends zeroEntered only for a stepped zero', () => {
     const stepped = new GarminWatch({ radio: { transmit () {} }, now: () => 1000 })
     stepped.s.w = { id: 'w', unit: 'kg', count: 1, cur: 0, entries: [{ id: '0017', i: 0, name: 'x', sets: [{ w: 0, r: 8 }] }] }
     expect(stepped.tick(0, 0, 0, 8, { zero: true })).toMatchObject({ w: 0, r: 8, zeroEntered: true })
-    expect(stepped.s.p['e0:0017#0']).toEqual([0, 8, 1000, null, false, true])
+    expect(stepped.s.p['e0:0017#0']).toEqual([0, 8, 1000, null, false, true, 'kg'])
 
     const ordinary = new GarminWatch({ radio: { transmit () {} }, now: () => 1000 })
     ordinary.s.w = { id: 'w', unit: 'kg', count: 1, cur: 0, entries: [{ id: '0017', i: 0, name: 'x', sets: [{ w: 0, r: 8 }] }] }
     expect(ordinary.tick(0, 0, 0, 8)).not.toHaveProperty('zeroEntered')
-    expect(ordinary.s.p['e0:0017#0']).toEqual([0, 8, 1000, null])
+    expect(ordinary.s.p['e0:0017#0']).toEqual([0, 8, 1000, null, null, null, 'kg'])
   })
 })
 
@@ -84,13 +85,26 @@ it('does not treat old corrections as new ticks or invent proof; keeps proof acr
   watch.s.p[k] = [0, 8, 999, null, true]
   expect(watch.fix(0, 0, 0, 9)).not.toHaveProperty('zeroEntered')
   expect(watch.s.p[k][4]).toBe(true)
-  expect(watch.s.p[k][5]).toBeUndefined()
+  expect(watch.s.p[k][5]).toBeNull()
   expect(watch.fix(0, 0, 0, 9, { zero: true }).zeroEntered).toBe(true)
-  expect(watch.s.p[k].slice(4)).toEqual([true, true])
+  expect(watch.s.p[k].slice(4)).toEqual([true, true, 'kg'])
   expect(watch.fix(0, 0, 0, 10).zeroEntered).toBe(true)
   expect(watch.fix(0, 0, 5, 10)).not.toHaveProperty('zeroEntered')
-  expect(watch.s.p[k].slice(4)).toEqual([true])
+  expect(watch.s.p[k].slice(4)).toEqual([true, null, 'kg'])
   watch.tick(0, 0, 0, 8, { zero: true })
   expect(watch.fix(0, 0, 0, 9).zeroEntered).toBe(true)
-  expect(watch.s.p[k].slice(4)).toEqual([false, true])
+  expect(watch.s.p[k].slice(4)).toEqual([false, true, 'kg'])
+})
+
+it('preserves the captured load when a newer snapshot changes the display unit', () => {
+  const watch = new GarminWatch({ radio: { transmit () {} }, now: () => 1000 })
+  const snap = unit => ({ unit, active: { id: 'w', unit, count: 1, cur: 0,
+    entries: [{ id: '0017', i: 0, name: 'x', sets: [{ w: 50, r: 8, done: false }] }] } })
+  watch.applySnapshot(snap('kg'))
+  const ev = watch.tick(0, 0, 100, 8)
+  expect(ev.unit).toBe('kg')
+  watch.applySnapshot(snap('lb'))
+  expect(watch.entryAt(0).sets[0].w).toBeCloseTo(100 / 0.45359237, 6)
+  expect(watch.s.p['e0:0017#0'][6]).toBe('kg')
+  expect(watch.fix(0, 0, 225, 8).unit).toBe('lb')
 })

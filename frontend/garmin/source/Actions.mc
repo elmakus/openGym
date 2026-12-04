@@ -76,7 +76,6 @@ module Actions {
         var e = Core.entryAt(s, pos);
         var hr = Workout.hrForSet();
         var ev = zeroEntered ? Core.tickZero(s, pos, si, side, w, r, sec, hr) : Core.tick(s, pos, si, side, w, r, sec, hr);
-        Core.keepUnit(s, pos, si, side, ev, Ed.unit);
         if (ev == null) {
             return;
         }
@@ -394,9 +393,7 @@ module Actions {
         G.fix = null;
         if (pos != null) {
             var timed = Core.isTimed(Core.entryAt(s, pos));
-            // the third effort slot carries the unit the page showed (Core.fixEntered)
-            var shown = (Core.same(Ed.unit, "kg") || Core.same(Ed.unit, "lb")) ? [null, null, Ed.unit] : null;
-            Link.send(Core.fixEntered(s, pos, f[1], f[2], w, timed ? null : r, timed ? r : null, shown, zeroEntered));
+            Link.send(Core.fixEntered(s, pos, f[1], f[2], w, timed ? null : r, timed ? r : null, null, zeroEntered));
             Rest.buzz([[40, 60]]);
         }
         G.changed();
