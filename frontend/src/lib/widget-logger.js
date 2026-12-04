@@ -193,14 +193,6 @@ const numbersFor = (A, ev) => ({
   ...(!A.backfill && ['L', 'R', 'LR'].includes(ev.rSides) ? { rSides: ev.rSides } : {}),
 })
 
-const targetOf = (A, ev) => ev.sid ? rowBySid(A, ev.sid) : [entryIndexOf(A, ev), ev.setIdx]
-
-const numbersFor = (A, ev) => ({
-  w: num(ev.w), r: num(ev.r), sec: num(ev.sec),
-  ...(!A.backfill && Array.isArray(ev.blankR) ? { blankR: ev.blankR } : {}),
-  ...(!A.backfill && ['L', 'R', 'LR'].includes(ev.rSides) ? { rSides: ev.rSides } : {}),
-})
-
 /**
  * One widget tick applied to a store draft `s` without the workout screen: the numbers, the tick,
  * when it happened, and the exercise's best weight once all its sets are done (as the screen's own

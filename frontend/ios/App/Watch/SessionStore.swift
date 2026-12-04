@@ -788,13 +788,6 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
         reps = value
     }
 
-    func editReps(_ value: Double) {
-        repsTouched = true
-        repsEdited = repsBlank || repsEdited
-        repsBlank = false
-        reps = value
-    }
-
     /* ---------- what the lifter does here ---------- */
 
     /// The set up next, done: the numbers on the screen (a hold's seconds as it lasted, one side of

@@ -437,7 +437,6 @@ export class GarminWatch {
     if (o !== 0) ev.off = o
     if (w != null && !keep) ev.w = w
     if (r != null) ev.r = r
-    if (blank) ev.blankR = true
     if (sec != null) ev.sec = sec
     if (w != null && shown != null && !keep) ev.unit = shown
     if (proved) ev.zeroEntered = true
