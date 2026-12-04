@@ -531,7 +531,10 @@ function keepKeys(old, x, place, repairs, state) {
   for (const f of NESTED[place] || []) {
     const a = old[f], b = x[f];
     if (!Array.isArray(a) || !Array.isArray(b)) continue;
-    for (const [o, n] of pairItems(a, b)) keepKeys(o, n, `${place}.${f}`);
+    const pairs = place === 'workouts.entries' ? pairSets(a, b)
+      : place === 'workouts' && (hasAdp(old) || hasAdp(x)) ? pairAdpEntries(a, b)
+        : pairItems(a, b);
+    for (const [o, n] of pairs) keepKeys(o, n, `${place}.${f}`);
   }
   if (repair && !same(old.entries, x.entries)) {
     if (repairs) repairs.set(x, repair);
@@ -547,9 +550,25 @@ function rowOwners(entries) {
   return owners;
 }
 
-// Like the editor, anchor a gap to the next surviving occurrence, or after the preceding one.
-function rebaseDeferred(deferred, original, visible, before, after) {
-  const slots = deferred.filter(e => e?.removed !== true && Number.isInteger(e?.position)).sort((a, b) => a.position - b.position);
+// Once sets carry identity, position is no longer evidence. Never fill a missing
+// SID or its ADP facts from a different (or multiply claimed) set.
+function pairSets(a, b) {
+  const before = rowOwners([{ sets: a }]), after = rowOwners([{ sets: b }]);
+  if (!before.size && !after.size) return pairItems(a, b);
+  const by = new Map(a.filter(isMap).map(row => [row.sid, row]));
+  return b.filter(row => before.get(row?.sid) === 0 && after.get(row.sid) === 0)
+    .map(row => [by.get(row.sid), row]);
+}
+
+// Repeated exercise IDs do not identify an ADP occurrence. Use a surviving unique
+// SID on the same exercise and refuse a split/merged or ambiguous occurrence.
+function pairAdpEntries(a, b) {
+  const before = rowOwners(a), after = rowOwners(b);
+  if (!before.size && !after.size) return pairItems(a, b);
+  return matchOccurrences(a, b, before, after).flatMap((j, i) => j >= 0 ? [[a[i], b[j]]] : []);
+}
+
+function matchOccurrences(original, visible, before, after) {
   const indices = original.map((entry, i) => {
     const matches = new Set(list(entry?.sets).flatMap(row => {
       const j = after.get(row?.sid);
@@ -559,7 +578,14 @@ function rebaseDeferred(deferred, original, visible, before, after) {
   });
   const claims = new Map();
   for (const j of indices) claims.set(j, (claims.get(j) || 0) + 1);
-  const matched = j => j >= 0 && claims.get(j) === 1;
+  return indices.map(j => j >= 0 && claims.get(j) === 1 ? j : -1);
+}
+
+// Like the editor, anchor a gap to the next surviving occurrence, or after the preceding one.
+function rebaseDeferred(deferred, original, visible, before, after) {
+  const slots = deferred.filter(e => e?.removed !== true && Number.isInteger(e?.position)).sort((a, b) => a.position - b.position);
+  const indices = matchOccurrences(original, visible, before, after);
+  const matched = j => j >= 0;
   const unmatchedIds = new Set(visible.flatMap((e, i) => matched(i) ? [] : [e?.id]));
   const neighbors = indices.map((j, i) => matched(j) ? { index: j } : unmatchedIds.has(original[i]?.id) ? {} : null);
   const positions = new Map();

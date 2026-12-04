@@ -173,6 +173,25 @@ test('a set taken out of the middle is not guessed at, and the app\'s own pushes
   assert.equal('queue' in app, false);
 });
 
+test('an unstamped ADP reorder matches repeated exercise occurrences by surviving SID', () => {
+  const cur = stored();
+  const first = { id: '0017', planned: { policy: 'adp', adpGoal: null }, sets: [
+    { sid: 'z', w: 0, r: 8, done: true, adpAnchor: true, adpZero: true },
+    { sid: 'p', w: 20, r: 8, done: true },
+  ] };
+  const second = { id: '0017', planned: { policy: 'adp', adpGoal: { min: 0, max: 2 } }, sets: [
+    { sid: 'other', w: 30, r: 8, done: true },
+  ] };
+  cur.workouts[0].entries = [first, second];
+  const next = clone(cur);
+  next.workouts[0].entries = [
+    { id: second.id, sets: clone(second.sets) },
+    { id: first.id, sets: [{ ...first.sets[1] }, { sid: 'z', w: 0, r: 8, done: true }] },
+  ];
+  stampPut(cur, next, { overRead: true, stamped: false, now: NOW });
+  assert.deepEqual(next.workouts[0].entries, [second, { ...first, sets: [first.sets[1], first.sets[0]] }]);
+});
+
 test('an unstamped writer keeps deferred positions with the exact surviving occurrence', () => {
   const cur = stored();
   const preceding = { id: '0025', sets: [{ sid: 'preceding', w: 25, r: 8, done: true }] };
