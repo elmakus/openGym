@@ -103,7 +103,6 @@ export function loggerSet (S, A, { entryIdx, setIdx }) {
     const blankR = blankRepKeys(S, s, 'hideSuggestedRepsWidgets')
     if (blankR.length) out.blankR = blankR
     if (S.wc?.hideSuggestedRepsWidgets && !A.backfill && !warm) {
-      if (s.sid) out.sid = s.sid
       if (isSideSet(s)) {
         const sides = repSidesFor(s, blankR)
         if (sides.length) {
@@ -154,7 +153,7 @@ export function buildLogger (S) {
     unit: profileUnit(S),
     // Any ADP snapshot whose carried rows or numbers change invalidates a local ladder index.
     ...(sets.some(x => A.entries[x.entryIdx].planned?.policy === 'adp') ? {
-      revision: JSON.stringify(sets.map(x => [x.sid, x.k, x.exId, x.mode, x.bw, x.w, x.r, x.sec, x.zeroIntent, x.rir, x.rpe, x.effort])),
+      revision: JSON.stringify(sets.map(x => [x.sid, x.k, x.exId, x.mode, x.bw, x.w, x.r, x.sec, x.zeroIntent, x.rir, x.rpe, x.effort, x.blankR])),
     } : {}),
     sets,
     // Sets are left after the ones carried: once those are logged the widget says to open the app.

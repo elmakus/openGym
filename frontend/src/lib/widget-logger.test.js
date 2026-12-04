@@ -77,6 +77,14 @@ describe('the logger in the widget snapshot', () => {
     expect(off).not.toHaveProperty('blankR')
   })
 
+  it('changes the ADP log button revision when the same scalar reps become blank', () => {
+    const A = { id: 'w', cur: 0, entries: [entry('0025', [set({ sid: 'lift' })], { planned: { policy: 'adp' } })] }
+    const shown = W.buildLogger(S(A))
+    const hidden = W.buildLogger(S(A, { wc: { hideSuggestedRepsWidgets: true } }))
+    expect(hidden.sets[0]).toMatchObject({ sid: 'lift', r: shown.sets[0].r, blankR: ['set'] })
+    expect(hidden.revision).not.toBe(shown.revision)
+  })
+
   it('walks the dumbbells you own, bell to bell', () => {
     const S0 = { unit: 'kg', dumbbells: { kg: { weights: [8, 10, 12, 14, 16], _ts: 1 } } }
     const lad = W.weightLadder(S0, { id: CURL, mode: 'reps' }, 12)
@@ -202,6 +210,9 @@ describe('ADP native provenance in widget logging', () => {
     const cur = W.buildLogger(S(A)).sets[0]
     expect(cur).toMatchObject({ bw: true })
     expect(cur).not.toHaveProperty('sid')
+    const hidden = W.buildLogger(S(A, { wc: { hideSuggestedRepsWidgets: true } })).sets[0]
+    expect(hidden).toMatchObject({ blankR: ['set'], bw: true })
+    expect(hidden).not.toHaveProperty('sid')
   })
 
   it('matches a logged set by its sid wherever the rows moved', () => {

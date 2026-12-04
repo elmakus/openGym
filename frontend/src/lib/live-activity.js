@@ -54,7 +54,7 @@ import { ACTIONS, REST_ADD_SEC } from './live-layout.js'
 import { setBandsOf, bandText, bandsOf } from './bands.js'
 import { glanceOf, kindOf, plainLift, detailsFor, workButtons, restButtons, sessionDetails, detailRoom, bodyweightOf, KINDS } from './live-glance.js'
 import { liveTarget, setValues, sessionValues, heartSource, clip, effortText } from './live-tiles.js'
-import { adjustFor, stepped, NO_EFFORT, ratedEffortFor, openSide, withNumbers } from './live-adjust.js'
+import { adjustFor, stepped, NO_EFFORT, ratedEffortFor, openSide, repSidesFor, withNumbers } from './live-adjust.js'
 import { isPaused } from './workout-pause.js'
 import { liveHeartRate, onLiveHeartRate } from './phone-workout.js'
 import { makeWarmupAt, makeWorkAt, canBeWarmup, modeOf, EFFORT, effortOf } from './history.js'
@@ -154,14 +154,13 @@ function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs, withAdj, p
     entryIdx,
     setIdx,
     ...(sidOk(s.sid) ? { sid: s.sid } : {}),
-    ...(adp ? { adp, adpRev: hashId(JSON.stringify([adp, effortOf(S), extras.adj])) } : {}),
+    ...(adp ? { adp, adpRev: hashId(JSON.stringify([adp, effortOf(S), extras.adj, blankR])) } : {}),
     // Cased as the workout screen shows it: the stored names are lower-case and only CSS title-cases
     // them in the app, which the Lock Screen never sees (Discord).
     exName: clip(EXIDX[e.id] ? exerciseNameText(EXIDX[e.id]) : String(target.name || e.name || e.id), 60),
     setLine: clip(warmup ? t('Warm-up') + ' ' + n : t('Set {0} of {1}', n, work.length), 40),
     target: clip(label, 60),
     ...(blankR.length ? { blankR } : {}),
-    ...(hide && s.sid ? { sid: s.sid } : {}),
     ...(hide && s.sides ? { adjustSide: openSide(s) } : {}),
     restAfter: Math.max(0, Math.min(3600, Math.round(num(restAfter) || 0))),
     // The superset unit's first entry: Next exercise moves on to the next set with another one.
@@ -557,11 +556,12 @@ export function applyAdjust (s, idx, setIdx, field, value, ev = {}) {
   const side = perSide ? ((adp && eo.side) || adjustSide || (!row.sides.L.done ? 'L' : 'R')) : null
   if (adp && field === 'w' && eo.unit != null && !['kg', 'lb'].includes(eo.unit)) return false
   if (adp && eo.side != null && (!perSide || !['L', 'R'].includes(eo.side))) return false
-  if (side && (!row.sides?.[side] || row.sides[side].done)) return false
+  const reveal = field === 'r' && Array.isArray(eo.revealR) && eo.revealR.length > 0
+  const rSides = field === 'r' && perSide && ['L', 'R', 'LR'].includes(eo.rSides) ? eo.rSides : null
+  // Scoped reps name their own limbs, even if the card's weight side is now done.
+  if (!reveal && !rSides && side && (!row.sides?.[side] || row.sides[side].done)) return false
   let next
-  // A scoped rep event names its own sides; the shared single-side mark below must not widen it.
-  let scoped = false
-  if (field === 'r' && Array.isArray(eo.revealR) && eo.revealR.length) {
+  if (reveal) {
     // A first tap reveals the prescription, not a stale absolute edit from a sleeping widget.
     if (!tracksRepEntry(s)) return false
     next = row
@@ -570,10 +570,13 @@ export function applyAdjust (s, idx, setIdx, field, value, ev = {}) {
       if (at !== undefined && hasSuggestedReps(next, at)) next = withEnteredReps(next, at)
     }
     if (next === row) return false
-    if (adp && !isWarmupRow(row)) { next = markAdpRepEdited(next); scoped = true }
-  } else if (field === 'r' && perSide && ['L', 'R', 'LR'].includes(eo.rSides)) {
-    next = withNumbers(row, { r: Math.max(0, Math.round(v)), rSides: eo.rSides })
-    if (adp && !isWarmupRow(row)) { next = markAdpRepEdited(next, eo.rSides.length > 1 ? undefined : eo.rSides); scoped = true }
+  } else if (rSides) {
+    next = withNumbers(row, { r: Math.max(0, Math.round(v)), rSides })
+    if (adp && !isWarmupRow(row)) {
+      for (const key of repSidesFor(row, [])) {
+        if (rSides.includes(key)) next = markAdpRepEdited(next, key)
+      }
+    }
   } else if (field === 'e' && !adp) {
     const sc = EFFORT[effortOf(s)] || EFFORT.rir
     next = { ...row }
@@ -596,7 +599,7 @@ export function applyAdjust (s, idx, setIdx, field, value, ev = {}) {
     next = side ? syncSideAggregate({ ...row, sides: { ...row.sides, [side]: change(row.sides[side]) } }) : change(row)
     if (field === 'r' && tracksRepEntry(s) && hasSuggestedReps(row, side)) next = withEnteredReps(next, side)
   }
-  if (field === 'r' && adp && !isWarmupRow(row) && !scoped) next = markAdpRepEdited(next, side || undefined)
+  if (field === 'r' && adp && !isWarmupRow(row) && !reveal && !rSides) next = markAdpRepEdited(next, side || undefined)
   e.sets = e.sets.map((y, i) => (i === setIdx ? next : y))
   return true
 }

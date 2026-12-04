@@ -157,6 +157,38 @@ public class WorkoutCardTest {
     }
 
     @Test
+    public void loggingAnAdpPairAfterRevealKeepsItsAsymmetricFacts() throws Exception {
+        JSONObject s = laid();
+        JSONObject c = WorkoutCard.cur(s);
+        c.put("sid", "pair").put("adjustSide", "L").put("blankR", new JSONArray("[\"L\",\"R\"]"));
+        c.put("adp", new JSONObject("{\"u\":\"kg\",\"side\":\"L\",\"L\":{\"w\":60,\"r\":5},\"R\":{\"w\":55,\"r\":8}}"));
+        c.getJSONObject("adj").put("r", new JSONObject("{\"v\":[13],\"t\":[\"\"],\"i\":0,\"step\":2,\"sides\":\"LR\"}"));
+        WorkoutCard.Move reveal = WorkoutCard.adjust(s, "w1", "0:1", "pair", "r", 1, NOW);
+        JSONObject facts = WorkoutCard.logSet(reveal.state, "w1", "0:1", "pair", NOW + 1).event.getJSONObject("adp");
+        assertEquals(5, facts.getJSONObject("L").getInt("r"));
+        assertEquals(8, facts.getJSONObject("R").getInt("r"));
+
+        WorkoutCard.Move edit = WorkoutCard.adjust(reveal.state, "w1", "0:1", "pair", "r", 1, NOW + 1);
+        facts = WorkoutCard.logSet(edit.state, "w1", "0:1", "pair", NOW + 2).event.getJSONObject("adp");
+        assertEquals(8, facts.getJSONObject("L").getInt("r"));
+        assertEquals(7, facts.getJSONObject("R").getInt("r"));
+    }
+
+    @Test
+    public void loggingAnAdpRepEditUsesTheSelectedSideRatherThanTheWeightSide() throws Exception {
+        JSONObject s = laid();
+        JSONObject c = WorkoutCard.cur(s);
+        c.put("sid", "pair").put("adjustSide", "L").put("blankR", new JSONArray("[\"R\"]"));
+        c.put("adp", new JSONObject("{\"u\":\"kg\",\"side\":\"L\",\"L\":{\"w\":60,\"r\":5},\"R\":{\"w\":55,\"r\":8}}"));
+        c.getJSONObject("adj").put("r", new JSONObject("{\"v\":[8],\"t\":[\"\"],\"i\":0,\"step\":1,\"sides\":\"R\"}"));
+        WorkoutCard.Move reveal = WorkoutCard.adjust(s, "w1", "0:1", "pair", "r", -1, NOW);
+        WorkoutCard.Move edit = WorkoutCard.adjust(reveal.state, "w1", "0:1", "pair", "r", 1, NOW + 1);
+        JSONObject facts = WorkoutCard.logSet(edit.state, "w1", "0:1", "pair", NOW + 2).event.getJSONObject("adp");
+        assertEquals(5, facts.getJSONObject("L").getInt("r"));
+        assertEquals(9, facts.getJSONObject("R").getInt("r"));
+    }
+
+    @Test
     public void aButtonFromACardThatMovedOnDoesNothing() throws Exception {
         assertNull(WorkoutCard.logSet(state(), "w1", "0:0", NOW));
         assertNull(WorkoutCard.nextExercise(state(), "w1", "1:0", NOW));

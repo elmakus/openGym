@@ -487,11 +487,19 @@ final class WorkoutCard {
                 String scale = list.optString("f", "");
                 if ("e".equals(field) && !scale.isEmpty()) ev.put("scale", scale);
                 JSONObject limb = "L".equals(side) || "R".equals(side) ? adp.optJSONObject(side) : null;
-                if (limb != null) {
+                // A reveal is display only. Rep edits use the rep selection, which can differ from the weight side.
+                if (!reveal && !rSides.isEmpty()) {
+                    for (String key : new String[]{"L", "R"}) {
+                        JSONObject selected = adp.optJSONObject(key);
+                        if (selected == null || selected.optBoolean("d") || !rSides.contains(key)) continue;
+                        double reps = rSides.length() == 1 ? value : "L".equals(key) ? Math.ceil(value / 2) : Math.floor(value / 2);
+                        selected.put("r", reps);
+                    }
+                } else if (!reveal && limb != null) {
                     if ("e".equals(field)) { if (!scale.isEmpty()) { limb.put("f", scale); limb.put("v", value); } }
                     else limb.put(field, value);
                     if ("w".equals(field)) { if (value == 0) limb.put("z", true); else limb.remove("z"); }
-                } else if (!adp.has("L") && !adp.has("R")) {
+                } else if (!reveal && !adp.has("L") && !adp.has("R")) {
                     if ("e".equals(field)) { if (!scale.isEmpty()) { adp.put("f", scale); adp.put("v", value); } }
                     else adp.put(field, value);
                     if ("w".equals(field)) { if (value == 0) adp.put("z", true); else adp.remove("z"); }

@@ -116,6 +116,48 @@ it('does not redirect a delayed left-side adjustment to the right side', () => {
   expect(A.entries[0].sets[0].sides.R.r).toBe(8)
 })
 
+it.each([['R', 9, 9], ['LR', 17, 8]])('replays a delayed ADP %s rep edit without changing a completed limb', (rSides, value, rightReps) => {
+  const left = { w: 60, r: 5, done: true, rir: 0 }
+  const row = set({ sid: 'lift', r: 12, sides: { L: left, R: { w: 55, r: 7, done: false } } })
+  const A = { id: 'w', cur: 0, entries: [entry('0025', [row], { planned: { policy: 'adp' } })] }
+  const profile = S(A, { wc: { hideSuggestedRepsWidgets: true } })
+  const event = { id: 'tap', wid: 'w', exId: '0025', sid: 'lift', type: 'adjust', field: 'r',
+    adjustSide: 'L', side: 'L', rSides, value }
+  const getState = () => ({ S: profile, update: fn => fn(profile) })
+  expect(LA.applyLiveEvents([event], getState)).toEqual(['tap'])
+  expect(A.entries[0].sets[0].sides.L).toEqual(left)
+  expect(A.entries[0].sets[0].sides.R).toMatchObject({ w: 55, r: rightReps, adpReps: { manual: true } })
+})
+
+it('changes the ADP log button revision when Hide changes without rep steppers', () => {
+  const A = { id: 'w', cur: 0, entries: [entry('0025', [set({ sid: 'lift' })], { planned: { policy: 'adp' } })] }
+  const profile = S(A, { liveWidget: { buttons: { adjust: false } } })
+  const shown = LA.buildLiveActivity(profile).state.cur
+  const hidden = LA.buildLiveActivity({ ...profile, wc: { hideSuggestedRepsWidgets: true } }).state.cur
+  expect(hidden).toMatchObject({ sid: 'lift', blankR: ['set'], adp: shown.adp })
+  expect(shown.adj?.r).toBeUndefined()
+  expect(hidden.adj?.r).toBeUndefined()
+  expect(hidden.adpRev).not.toBe(shown.adpRev)
+})
+
+it('revealing ADP reps does not mark inherited hints as manually edited', () => {
+  const row = set({ sid: 'lift', r: 12, sides: {
+    L: { w: 60, r: 4, adpReps: { base: 8 } }, R: { w: 55, r: 8, adpReps: { base: 9 } },
+  } })
+  const A = { id: 'w', cur: 0, entries: [entry('0025', [row], { planned: { policy: 'adp' } })] }
+  const profile = S(A, { wc: { hideSuggestedRepsWidgets: true } })
+  const reveal = LA.liveActionEvent('rUp', profile, { workoutScreen: false })
+  expect(LA.applyAdjust(profile, 0, 0, 'r', reveal.value, reveal)).toBe(true)
+  expect(A.entries[0].sets[0]).toMatchObject({ sides: row.sides, repEntered: { L: true, R: true } })
+})
+
+it('does not publish an invalid SID when Hide is enabled', () => {
+  const A = { id: 'w', cur: 0, entries: [entry('0025', [set({ sid: 'bad sid' })])] }
+  const profile = S(A, { wc: { hideSuggestedRepsWidgets: true } })
+  expect(LA.buildLiveActivity(profile).state.cur).toMatchObject({ blankR: ['set'] })
+  expect(LA.buildLiveActivity(profile).state.cur).not.toHaveProperty('sid')
+})
+
 describe('clip', () => {
   it('makes one short line of anything, never half an emoji', () => {
     expect(T.clip(null)).toBe('')
