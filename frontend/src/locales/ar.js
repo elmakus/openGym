@@ -1,5 +1,7 @@
 // Arabic UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "التقدم المزدوج ذاتي التنظيم",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "تحدد المجموعة العاملة الأولى الحمل. التكرارات خارج النطاق تصحح المجموعات الأخرى مرة واحدة، وأعلى النطاق يرفع الجلسة التالية.",
   "No heavier weight is available.": "لا يتوفر وزن أثقل.",
   "No lighter weight is available.": "لا يتوفر وزن أخف.",
   "No suitable weight is available.": "لا يتوفر وزن مناسب.",

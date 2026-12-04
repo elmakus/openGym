@@ -1,5 +1,7 @@
 // Korean UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "자기조절 이중 점진법",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "첫 작업 세트가 중량을 정합니다. 반복 횟수가 범위를 벗어나면 나머지 세트를 한 번만 보정하고, 범위의 상단에 도달하면 다음 세션에서 중량을 올립니다.",
   "No heavier weight is available.": "더 무거운 중량을 사용할 수 없습니다.",
   "No lighter weight is available.": "더 가벼운 중량을 사용할 수 없습니다.",
   "No suitable weight is available.": "적절한 중량을 사용할 수 없습니다.",

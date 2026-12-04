@@ -138,6 +138,20 @@ describe('rep range and progression rule (#1258)', () => {
     expect(r.routine.ex[1].repsMin).toBeUndefined()
     expect(r.routine.ex[2].prog).toBe('time')
   })
+  test('ADP is a native rep-range rule and keeps both zero Target RIR bounds', () => {
+    const S = base()
+    const r = createRoutine(S, { name: 'ADP', policy: 'adp', exercises: [
+      { exercise: 'squat', reps: 12, reps_min: 8, rir_min: 0, rir_max: 0 },
+    ] }, { id: 'n3' })
+    expect(r.problems).toBeUndefined()
+    expect(r.routine).toMatchObject({ prog: 'adp' })
+    expect(r.routine.ex[0]).toMatchObject({ reps: 12, repsMin: 8, rirMin: 0, rirMax: 0 })
+    const u = updateRoutine(S, 'r1', { exercises: [
+      { exercise: '0025', reps: 10, reps_min: 6, policy: 'adp', rir_min: 0, rir_max: 2 },
+    ] })
+    expect(u.problems).toBeUndefined()
+    expect(u.routine.ex[0]).toMatchObject({ prog: 'adp', reps: 10, repsMin: 6, rirMin: 0, rirMax: 2 })
+  })
   test('a range needs a rule that climbs one, and has to sit below reps', () => {
     const S = base()
     let r = createRoutine(S, { name: 'X', exercises: [{ exercise: 'squat', reps: 12, reps_min: 8 }] })

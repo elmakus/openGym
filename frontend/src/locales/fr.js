@@ -1,5 +1,7 @@
 // French UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "Double progression autorégulée",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "La première série de travail fixe la charge. Les répétitions hors de la plage corrigent une fois les autres séries, et le haut de la plage augmente la séance suivante.",
   "No heavier weight is available.": "Aucune charge plus lourde n’est disponible.",
   "No lighter weight is available.": "Aucune charge plus légère n’est disponible.",
   "No suitable weight is available.": "Aucune charge adaptée n’est disponible.",

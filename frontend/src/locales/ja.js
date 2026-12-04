@@ -1,5 +1,7 @@
 // Japanese UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "自己調整ダブルプログレッション",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "最初のワークセットで重量を決めます。レップ数が範囲外なら残りのセットを一度だけ補正し、範囲の上限に達したら次回のセッションで重量を上げます。",
   "No heavier weight is available.": "これより重い重量はありません。",
   "No lighter weight is available.": "これより軽い重量はありません。",
   "No suitable weight is available.": "適切な重量がありません。",

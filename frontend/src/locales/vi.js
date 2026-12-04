@@ -1,5 +1,7 @@
 // Vietnamese UI strings. Generated for openGym.
 export default {
+  "Autoregulated double progression": "Tăng tiến kép tự điều chỉnh",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Hiệp làm việc đầu tiên quyết định mức tạ. Số lần ngoài khoảng sẽ chỉnh các hiệp còn lại một lần, và chạm đỉnh khoảng sẽ tăng tạ cho buổi sau.",
   "No heavier weight is available.": "Không có mức tạ nặng hơn.",
   "No lighter weight is available.": "Không có mức tạ nhẹ hơn.",
   "No suitable weight is available.": "Không có mức tạ phù hợp.",

@@ -603,6 +603,20 @@ test('Target RIR preference and routine range go through the native PUT stamping
   assert.deepEqual(next.routines[0].ex[0], { id: '0025', sets: 3, rirMin: 0, rirMax: 4 });
   assert.ok(next.routines[0]._f.ex >= NOW);
 });
+test('T45: ADP policy and both zero Target RIR bounds survive the native PUT stamping path', () => {
+  const cur = stored();
+  cur.routines[0].prog = 'adp';
+  cur.routines[0].ex = [{ id: '0025', mode: 'reps', sets: 3, reps: 12, repsMin: 8, prog: 'adp', rirMin: 0, rirMax: 0 }];
+  const next = clone(cur);
+  next.routines[0].ex[0].reps = 10;
+  stampPut(cur, next, { overRead: true, stamped: false, now: NOW });
+  assert.equal(next.routines[0].prog, 'adp');
+  assert.deepEqual(next.routines[0].ex[0], {
+    id: '0025', mode: 'reps', sets: 3, reps: 10, repsMin: 8, prog: 'adp', rirMin: 0, rirMax: 0,
+  });
+  assert.ok(next.routines[0]._f.ex >= NOW);
+});
+
 test('tagged ADP evidence follows its own unit, independently of the entries stamp', () => {
   const context = { id: 'lift', adpUnit: 'kg', planned: { policy: 'adp', weight: 20.4117, inc: 2.5 },
     sets: [{ sid: 'later', done: false, w: null, adpZeroIntent: true }] };

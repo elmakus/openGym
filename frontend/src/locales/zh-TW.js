@@ -1,4 +1,6 @@
 export default {
+  "Autoregulated double progression": "自我調節雙重漸進",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "第一組工作組決定重量。次數超出範圍時只修正其餘組一次，達到範圍上限則下次訓練加重。",
   "No heavier weight is available.": "沒有可用的更重重量。",
   "No lighter weight is available.": "沒有可用的更輕重量。",
   "No suitable weight is available.": "沒有合適的可用重量。",

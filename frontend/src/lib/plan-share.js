@@ -20,7 +20,7 @@ import { deriveSessionName } from './session-merge.js'
 import { isPyramid, normalizePyramid, normalizePyramidRest, normalizePyramidWeight } from './pyramid.js'
 import { isBackoff } from './backoff.js'
 import { dbLoadOf } from './dumbbells.js'
-import { MAX_TRIPLE_SETS, POLICIES } from './progression.js'
+import { MAX_TRIPLE_SETS } from './progression.js'
 import { uid, todayISO, DAYN, weekOrder, weekStartOf, exCount, routineCount } from './format.js'
 import { t, exerciseNameFor, exerciseNameClass } from './i18n-core.js'
 import { convertStep, convertWeight } from './units.js'
@@ -362,7 +362,6 @@ export function parsePlan(raw, destinationUnit = 'kg') {
       const { warmupSets, warmup: _warmup, warmupRows: _warmupRows, intensifier, restSec, restOff: _restOff, warmupRestSec, warmupRestOff: _warmOff, sideRestSec: _sideRest, sideRestOff: _sideOff, subs: _subs, subCfg: _subCfg, pyramid: _pyramid, pyramidRest: _pyramidRest, pyramidWeight: _pyramidWeight, sgName: _sgName, sgRest: _sgRest, sgCircuit: _sgCircuit, incline: _incline, level: _level, tempo: _tempo, inc: _inc, ...passthrough } = e
       delete passthrough.rirMin
       delete passthrough.rirMax
-      if (passthrough.prog === 'adp' && !POLICIES.includes('adp')) delete passthrough.prog
       const custom = known.has(e.id) && customEx.find(c => c.id === e.id)
       const mode = custom && !['reps', 'time', 'cardio', 'distance'].includes(e.mode) && e.min == null && e.speed == null
         ? (isCardio(custom) ? 'cardio' : 'reps') : modeOf(e)
@@ -371,8 +370,6 @@ export function parsePlan(raw, destinationUnit = 'kg') {
       return convertedExercise({ ...passthrough, ...(pyramid.length ? { pyramid } : {}), ...(pyramidRest.length ? { pyramidRest } : {}), ...(pyramidWeight.length ? { pyramidWeight } : {}), ...(warm ? { warmupSets: warm } : {}), ...warmChoice, ...(intens ? { intensifier: intens } : {}), ...(rest ? { restSec: rest } : restOff ? { restOff: true } : {}), ...(warmOff ? { warmupRestOff: true } : warmRest ? { warmupRestSec: warmRest } : {}), ...(sideOff ? { sideRestOff: true } : sideRest ? { sideRestSec: sideRest } : {}), ...(subs.length ? { subs } : {}), ...(sgName ? { sgName } : {}), ...(sgRest ? { sgRest } : {}), ...(sgCircuit ? { sgCircuit } : {}), ...(incline > 0 ? { incline } : {}), ...(level > 0 ? { level } : {}), ...(Number.isFinite(inc) && inc > 0 ? { inc } : {}), ...(normalizeTempo(_tempo) ? { tempo: normalizeTempo(_tempo) } : {}) }, sourceUnit || destination, destination)
     })
   }))
-  // Do not activate ADP through a public plan file before the policy is offered.
-  for (const r of routines) if (r.prog === 'adp' && !POLICIES.includes('adp')) delete r.prog
   // Exercise units (#657): only kg or lb, and only for exercises the plan still holds.
   const inPlan = new Set(routines.flatMap(r => r.ex.map(e => e.id)))
   const exUnit = Object.fromEntries(Object.entries(data.exUnit && typeof data.exUnit === 'object' && !Array.isArray(data.exUnit) ? data.exUnit : {})

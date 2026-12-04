@@ -1,5 +1,7 @@
 // Turkish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "Otoregüle çift ilerleme",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Yükü ilk çalışma seti belirler. Aralığın dışındaki tekrarlar diğer setleri bir kez düzeltir, aralığın üst sınırına ulaşmak sonraki antrenmanı ağırlaştırır.",
   "No heavier weight is available.": "Daha ağır bir ağırlık mevcut değil.",
   "No lighter weight is available.": "Daha hafif bir ağırlık mevcut değil.",
   "No suitable weight is available.": "Uygun bir ağırlık mevcut değil.",

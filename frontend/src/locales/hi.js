@@ -1,5 +1,7 @@
 // Hindi UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "स्व-नियंत्रित डबल प्रोग्रेशन",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "पहला कार्य सेट भार तय करता है। सीमा से बाहर की रेप्स बाकी सेटों को एक बार सुधारती हैं, और सीमा के शीर्ष पर अगला सत्र बढ़ जाता है।",
   "No heavier weight is available.": "इससे भारी वज़न उपलब्ध नहीं है।",
   "No lighter weight is available.": "इससे हल्का वज़न उपलब्ध नहीं है।",
   "No suitable weight is available.": "उपयुक्त वज़न उपलब्ध नहीं है।",

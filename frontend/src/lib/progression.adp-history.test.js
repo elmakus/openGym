@@ -364,9 +364,10 @@ describe('ADP history native boundaries', () => {
 })
 
 describe('ADP history integration boundaries', () => {
-  it('is not registered as a public policy and leaves other policies alone', () => {
-    expect(POLICIES).not.toContain('adp')
-    expect(POLICIES_FOR.reps).not.toContain('adp')
+  it('is registered as a public reps policy and leaves other policies alone', () => {
+    expect(POLICIES).toContain('adp')
+    expect(POLICIES_FOR.reps).toContain('adp')
+    expect(POLICIES_FOR.time).not.toContain('adp')
     const S = state([workout('2026-01-01', [entry([row(50, 5)], {
       planned: { policy: 'linear', sets: 1, reps: 5, weight: 50 },
       target: target({ sets: 1, reps: 5, weight: 50 }),

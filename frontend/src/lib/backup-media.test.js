@@ -106,6 +106,15 @@ describe('import', () => {
     expect(read.state.workouts).toEqual(S.workouts)
   })
 
+  it('T45: round-trips ADP policy and a zero Target RIR pair through a real backup zip', async () => {
+    const S = { ...stateWith([]), targetRirEnabled: true,
+      routines: [{ id: 'r', prog: 'adp', ex: [{ id: '0025', mode: 'reps', sets: 3, reps: 12, repsMin: 8, prog: 'adp', rirMin: 0, rirMax: 0 }] }] }
+    const out = await exportBackupZip(S, { media: createMediaStore(memoryBackend()) })
+    const read = await readBackupFile(new File([out.blob], 'b.zip'))
+    expect(read.state.targetRirEnabled).toBe(true)
+    expect(read.state.routines).toEqual(S.routines)
+  })
+
   it('refuses what is not an openGym backup, zipped or not', async () => {
     await expect(readBackupFile(new File(['{"hello":1}'], 'x.json'))).rejects.toThrow()
     const zip = await zipStore([{ name: 'something.txt', blob: new Blob(['x']) }])

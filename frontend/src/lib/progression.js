@@ -33,11 +33,11 @@ import { exView, viewTarget, viewRow, storedWeight, profileUnit } from './ex-uni
 import { dbLoadFor, historyAs, ownedWeightsFor, ownedKindFor, ownedUp, ownedDeload, ownedAround } from './dumbbells.js'
 import { frozenAdpValue } from '../../../api/weight-units.js'
 
-export const POLICIES = ['off', 'linear', 'greyskull', 'double', 'steady', 'triple', 'undulating', 'density', 'ladder', 'time']
+export const POLICIES = ['off', 'linear', 'greyskull', 'double', 'steady', 'triple', 'adp', 'undulating', 'density', 'ladder', 'time']
 
 // Which policies can sensibly drive which logging mode.
 export const POLICIES_FOR = {
-  reps: ['off', 'linear', 'greyskull', 'double', 'steady', 'triple', 'undulating', 'density', 'ladder'],
+  reps: ['off', 'linear', 'greyskull', 'double', 'steady', 'triple', 'adp', 'undulating', 'density', 'ladder'],
   time: ['off', 'time'],
   cardio: ['off']
 }
@@ -48,6 +48,7 @@ export const POLICY_NAME = {
   greyskull: 'Greyskull LP',
   double: 'Double progression',
   triple: 'Triple progression',
+  adp: 'Autoregulated double progression',
   steady: 'Steady double progression',
   undulating: 'Undulating days',
   density: 'Shorter rests',
@@ -60,6 +61,7 @@ export const POLICY_DESC = {
   greyskull: 'Two straight sets plus a final set taken to failure. Beat the target on that set and the weight goes up (twice as much if you double the reps). One failure resets 10 %.',
   double: 'Work up through a rep range at the same weight. Reach the top of the range in every set and the weight goes up, reps back to the bottom.',
   triple: 'Reps climb to the top of the range, then a set is added, up to your most sets. All of them at the top and the weight goes up, back to your first sets and reps.',
+  adp: 'The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.',
   steady: 'Work up a rep range one rep at a time. Every set has to hit the target before it moves, and at the top of the range the weight goes up.',
   undulating: 'Each session rotates: a medium day at your reps, a heavy day with fewer, a light day with more. The weights come from your estimated max, so they climb as you get stronger.',
   density: 'Same weight, a bit less rest each time every set is clean. At your shortest rest the weight goes up and the rest starts over.',
@@ -123,9 +125,7 @@ export function policyFor(cfg, routine, mode, fallback = 'linear') {
   const m = mode || modeOf(cfg || {})
   const allowed = POLICIES_FOR[m] || ['off']
   const pick = (cfg && cfg.prog) || (routine && routine.prog) || (m === 'reps' ? fallback || 'linear' : 'off')
-  // ADP is resolved for internal integration tests and explicit configs only;
-  // it is not yet in the selectable policies.
-  return allowed.includes(pick) || (m === 'reps' && pick === 'adp') ? pick : 'off'
+  return allowed.includes(pick) ? pick : 'off'
 }
 
 const round1 = v => Math.round(v * 10) / 10
@@ -761,7 +761,7 @@ function compatibleBounds(planned, cfg) {
 
 export function usesCompatibleHistory(S, cfg, policy) {
   return S?.lastFrom === 'compatible' && modeOf(cfg) === 'reps' && !isPyramid(cfg)
-    && (policy === 'adp' || POLICIES_FOR.reps.includes(policy)) && !['undulating', 'ladder'].includes(policy)
+    && POLICIES_FOR.reps.includes(policy) && !['undulating', 'ladder'].includes(policy)
 }
 
 /**

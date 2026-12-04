@@ -1,5 +1,7 @@
 // Lithuanian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "Autoreguliuojama dviguba progresija",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Pirmasis darbinis setas nustato svorį. Pakartojimai už diapazono ribų vieną kartą pakoreguoja kitus setus, o pasiekus diapazono viršų kitas treniruotės svoris didėja.",
   "No heavier weight is available.": "Nėra didesnio svorio.",
   "No lighter weight is available.": "Nėra mažesnio svorio.",
   "No suitable weight is available.": "Nėra tinkamo svorio.",

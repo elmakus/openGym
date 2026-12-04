@@ -1,5 +1,7 @@
 // Bengali UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "স্বয়ং-নিয়ন্ত্রিত ডাবল প্রগ্রেশন",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "প্রথম কার্য সেটটি লোড নির্ধারণ করে। রেঞ্জের বাইরের রেপগুলো বাকি সেটগুলো একবার সংশোধন করে, আর রেঞ্জের শীর্ষে পৌঁছালে পরের সেশনে ভার বাড়ে।",
   "No heavier weight is available.": "এর চেয়ে ভারী ওজন নেই।",
   "No lighter weight is available.": "এর চেয়ে হালকা ওজন নেই।",
   "No suitable weight is available.": "উপযুক্ত ওজন নেই।",

@@ -1,5 +1,7 @@
 // Thai UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "การเพิ่มน้ำหนักสองชั้นแบบปรับเอง",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "เซ็ตทำงานแรกเป็นตัวกำหนดน้ำหนัก หากจำนวนครั้งอยู่นอกช่วงจะแก้ไขเซ็ตที่เหลือหนึ่งครั้ง และเมื่อถึงขอบบนของช่วงจะเพิ่มน้ำหนักในเซสชันถัดไป",
   "No heavier weight is available.": "ไม่มีน้ำหนักที่หนักกว่านี้ให้ใช้",
   "No lighter weight is available.": "ไม่มีน้ำหนักที่เบากว่านี้ให้ใช้",
   "No suitable weight is available.": "ไม่มีน้ำหนักที่เหมาะสมให้ใช้",

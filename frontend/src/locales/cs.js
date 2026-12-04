@@ -1,5 +1,7 @@
 // Czech UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "Autoregulovaná dvojitá progrese",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Zátěž určuje první pracovní série. Opakování mimo rozsah jednou opraví ostatní série a na horní hranici rozsahu se příští trénink zvedne.",
   "No heavier weight is available.": "Těžší závaží není k dispozici.",
   "No lighter weight is available.": "Lehčí závaží není k dispozici.",
   "No suitable weight is available.": "Vhodné závaží není k dispozici.",

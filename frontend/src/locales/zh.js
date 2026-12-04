@@ -1,5 +1,7 @@
 // Simplified Chinese UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "自我调节双重渐进",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "第一组工作组决定重量。次数超出范围时只修正其余组一次，达到范围上限则下次训练加重。",
   "No heavier weight is available.": "没有可用的更重重量。",
   "No lighter weight is available.": "没有可用的更轻重量。",
   "No suitable weight is available.": "没有合适的可用重量。",

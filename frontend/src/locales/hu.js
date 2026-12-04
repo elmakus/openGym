@@ -1,5 +1,7 @@
 // Hungarian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "Autoregulált dupla progresszió",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "A terhelést az első munkasorozat határozza meg. A tartományon kívüli ismétlések egyszer korrigálják a többi sorozatot, a tartomány tetején pedig a következő edzés emelkedik.",
   "No heavier weight is available.": "Nincs elérhető nehezebb súly.",
   "No lighter weight is available.": "Nincs elérhető könnyebb súly.",
   "No suitable weight is available.": "Nincs elérhető megfelelő súly.",

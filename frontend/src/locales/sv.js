@@ -1,5 +1,7 @@
 // Swedish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "Autoreglerad dubbel progression",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Första arbetssetet bestämmer vikten. Reps utanför intervallet korrigerar de övriga seten en gång, och intervallets topp höjer nästa pass.",
   "No heavier weight is available.": "Ingen tyngre vikt finns tillgänglig.",
   "No lighter weight is available.": "Ingen lättare vikt finns tillgänglig.",
   "No suitable weight is available.": "Ingen lämplig vikt finns tillgänglig.",

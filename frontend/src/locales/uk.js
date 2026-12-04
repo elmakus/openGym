@@ -1,5 +1,7 @@
 // Ukrainian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "Саморегульована подвійна прогресія",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Перший робочий підхід визначає вагу. Повтори поза діапазоном один раз коригують інші підходи, а досягнення верхньої межі підвищує вагу наступного тренування.",
   "No heavier weight is available.": "Важча вага недоступна.",
   "No lighter weight is available.": "Легша вага недоступна.",
   "No suitable weight is available.": "Відповідна вага недоступна.",

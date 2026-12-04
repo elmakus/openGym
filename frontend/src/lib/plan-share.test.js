@@ -113,30 +113,35 @@ describe('what survives a shared plan', () => {
     expect(target.routines[0].excludeFromProgression).toBe(true)
   })
 
-  // ADP is still hidden behind internal opt-in. A plan file must not be a way around the
-  // picker, for either a slot's own policy or a routine default.
-  const importState = () => ({ unit: 'kg', routines: [], customEx: [], week: {}, workouts: [], exWeights: {}, dayPlan: {} })
+  const importState = () => ({ unit: 'kg', targetRirEnabled: true, routines: [], customEx: [], week: {}, workouts: [], exWeights: {}, dayPlan: {} })
   const startImported = data => {
     const s = importState()
     mergePlan(s, parsePlan(data))
     return buildSessionEntries(s, s.routines[0])[0]
   }
 
-  it('does not import an explicit ADP slot policy while ADP is hidden', () => {
-    const entry = startImported({ opengym_plan: 1, unit: 'kg', week: {}, routines: [{ id: 'r', name: 'Hidden', ex: [
-      { id: '0025', sets: 3, reps: 8, repsMin: 6, weight: 50, prog: 'adp' },
-    ] }] })
-    expect(entry.planned.policy).toBe('linear')
-    expect(entry.plan.policy).not.toBe('adp')
-    expect(entry.planned.adpGoal).toBeUndefined()
-  })
+  it('T45: round-trips ADP policies and Target RIR bounds including zero', () => {
+    const source = { unit: 'kg', week: {}, customEx: [], routines: [{ id: 'r', name: 'ADP', prog: 'adp', ex: [
+      { id: '0025', sets: 3, reps: 12, repsMin: 8, weight: 50, prog: 'adp', rirMin: 0, rirMax: 0 },
+      { id: '0043', sets: 3, reps: 10, repsMin: 6, weight: 60 },
+      { id: '0007', sets: 3, reps: 10, weight: 40, prog: 'linear' },
+    ] }] }
+    const bundle = parsePlan(JSON.stringify(buildPlanBundle(source, 'ADP')))
+    expect(bundle.routines[0].prog).toBe('adp')
+    expect(bundle.routines[0].ex[0]).toMatchObject({ prog: 'adp', rirMin: 0, rirMax: 0 })
+    expect(bundle.routines[0].ex[1]).not.toHaveProperty('rirMin')
+    expect(bundle.routines[0].ex[2]).not.toHaveProperty('rirMin')
 
-  it('does not import an explicit ADP routine policy while ADP is hidden', () => {
-    const entry = startImported({ opengym_plan: 1, unit: 'kg', week: {}, routines: [{ id: 'r', name: 'Hidden', prog: 'adp', ex: [
-      { id: '0025', sets: 3, reps: 8, repsMin: 6, weight: 50 },
-    ] }] })
-    expect(entry.planned.policy).toBe('linear')
-    expect(entry.plan.policy).not.toBe('adp')
+    const s = importState()
+    mergePlan(s, bundle)
+    expect(s.routines[0]).toMatchObject({ prog: 'adp' })
+    expect(s.routines[0].ex[0]).toMatchObject({ prog: 'adp', repsMin: 8, reps: 12, rirMin: 0, rirMax: 0 })
+    expect(s.routines[0].ex[1]).not.toHaveProperty('rirMin')
+    const [zero, inherited, linear] = buildSessionEntries(s, s.routines[0])
+    expect(zero.planned).toMatchObject({ policy: 'adp', adpGoal: { rirMin: 0, rirMax: 0 } })
+    expect(inherited.planned).toMatchObject({ policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 } })
+    expect(linear.planned.policy).toBe('linear')
+    expect(linear.planned).not.toHaveProperty('adpGoal')
   })
 
   it('still carries existing slot and routine policies through parse, merge and start', () => {

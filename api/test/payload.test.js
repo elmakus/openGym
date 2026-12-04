@@ -65,6 +65,17 @@ test('review payload carries the plan, the window, effort and aggregates', () =>
   }
 });
 
+test('ADP is a policy the Coach can read and propose', () => {
+  const S = sampleState();
+  S.routines[0].prog = 'adp';
+  S.routines[0].ex[0].prog = 'adp';
+  for (const kind of ['review', 'create', 'ask']) {
+    const p = payload.build(S, { handle: handleFor('u1'), kind });
+    assert.equal(p.plan.routines[0].prog, 'adp', kind);
+    assert.equal(p.plan.routines[0].ex[0].prog, 'adp', kind);
+  }
+});
+
 test('Target RIR stays within the plan-changing Coach tasks', () => {
   for (const enabled of [false, true]) {
     const S = sampleState({ targetRirEnabled: enabled });

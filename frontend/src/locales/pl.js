@@ -1,5 +1,7 @@
 // Polish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "Autoregulowana podwójna progresja",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Pierwsza seria robocza ustala obciążenie. Powtórzenia poza zakresem raz korygują pozostałe serie, a górna granica zakresu podnosi ciężar na następny trening.",
   "No heavier weight is available.": "Nie ma dostępnego większego ciężaru.",
   "No lighter weight is available.": "Nie ma dostępnego mniejszego ciężaru.",
   "No suitable weight is available.": "Nie ma dostępnego odpowiedniego ciężaru.",

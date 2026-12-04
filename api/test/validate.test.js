@@ -150,6 +150,17 @@ test('triple progression and its set ceiling survive a created plan', () => {
   assert.equal(wild.bundle.routines[0].ex[0].setsMax, undefined);
 });
 
+test('ADP and zero Target RIR bounds survive plan validation', () => {
+  const r = validatePlan({ routines: [{ id: 'r1', name: 'A', prog: 'adp', ex: [
+    { id: '0043', sets: 3, reps: 12, repsMin: 8, prog: 'adp', rirMin: 0, rirMax: 0 },
+  ] }] }, { targetRir: true });
+  assert.equal(r.ok, true);
+  assert.equal(r.bundle.routines[0].prog, 'adp');
+  assert.deepEqual(r.bundle.routines[0].ex[0], {
+    id: '0043', sets: 3, mode: 'reps', reps: 12, repsMin: 8, prog: 'adp', rirMin: 0, rirMax: 0,
+  });
+});
+
 test('unilateral reps are a total across both sides, so an odd one is refused', () => {
   const odd = validatePlan({ routines: [{ id: 'r1', name: 'A', ex: [{ id: '0043', sets: 3, reps: 15, side: true }] }] });
   assert.equal(odd.ok, false);
