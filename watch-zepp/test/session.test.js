@@ -67,6 +67,25 @@ test('sends the events the page applies', () => {
   assert.deepEqual(out, JSON.parse(resource('events.json')))
 })
 
+test('a tick carries the unit its weight was shown in', () => {
+  const pounds = { ...squat(), unit: 'lb' }
+  let s = started(pounds)
+  let ev
+  ;[s, ev] = C.tick(s, { ei: 0, si: 0, w: 100, r: 5, at: 1, id: 'u', unit: 'lb' })
+  assert.equal(ev.unit, 'lb')
+  assert.equal(s.pending['sq#0'].unit, 'lb')
+  // a later snapshot unit does not relabel a draft's old unit
+  s = C.applySnapshot(s, snapOf({ unit: 'kg', active: workout('w1', squat()) }))
+  ;[, ev] = C.tick(s, { ei: 0, si: 0, w: 100, r: 5, at: 2, id: 'old', unit: 'lb' })
+  assert.equal(ev.unit, 'lb')
+  // an exercise with a unit of its own shows it without an explicit one
+  ;[, ev] = C.tick(started(pounds), { ei: 0, si: 0, w: 100, r: 5, at: 3, id: 'own' })
+  assert.equal(ev.unit, 'lb')
+  // an older caller that does not know the unit sends none, never today's unit
+  ;[, ev] = C.tick(started(squat()), { ei: 0, si: 0, w: 100, r: 5, at: 4, id: 'plain' })
+  assert.equal('unit' in ev, false)
+})
+
 test('a tick stays until the phone shows it', () => {
   let s = started(squat())
   ;[s] = C.tick(s, { ei: 0, si: 0, w: 105, r: 5, at: 1000, id: 'e1' })

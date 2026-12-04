@@ -78,6 +78,75 @@ module CoreTest {
         return true;
     }
 
+    //! The setDone says the unit the weight was shown in: the exercise's own, else the workout's.
+    (:test)
+    function tickKeepsTheShownUnit(logger as Test.Logger) as Boolean {
+        var s = Core.emptyState();
+        var snap = coreSnap();
+        snap["active"]["entries"][0]["unit"] = "lb";
+        Core.applySnapshot(s, snap);
+        var ev = Core.tick(s, 0, 1, null, 100.0, 5.0, null, null);
+        Test.assert(Core.same(ev["unit"], "lb"));
+        var packed = Core.pack(ev);
+        Test.assert(Core.same(Core.evField(packed, 20), "lb"));
+        Test.assert(Core.same(Core.unpack(packed)["unit"], "lb"));
+        // a hold has no weight, so no unit
+        var hold = Core.emptyState();
+        var timed = coreSnap();
+        timed["active"]["entries"][0]["mode"] = "time";
+        Core.applySnapshot(hold, timed);
+        Test.assert(!Core.tick(hold, 0, 1, null, null, null, 30.0, null).hasKey("unit"));
+        return true;
+    }
+
+    //! A tick held back by the full outbox (Core.full) keeps its unit for Core.refill; an old
+    //! pending tick has no unit and gets none invented.
+    (:test)
+    function pendingRefillKeepsTheLoggedUnit(logger as Test.Logger) as Boolean {
+        var s = Core.emptyState();
+        Core.applySnapshot(s, coreSnap());
+        var ev = Core.tick(s, 0, 1, null, 100.0, 5.0, null, null);
+        Test.assert(Core.same(ev["unit"], "kg"));
+        s["of"] = true;
+        var later = coreSnap();
+        later["unit"] = "lb";
+        later["active"]["unit"] = "lb";
+        Core.applySnapshot(s, later);
+        Test.assertEqual(s["p"].size(), 1);
+        Core.refill(s, true);
+        Test.assertEqual(s["ob"].size(), 1);
+        var sent = Core.unpack(s["ob"][0]);
+        Test.assert(Core.same(sent["type"], "setDone"));
+        Test.assert(Core.same(sent["unit"], "kg"));
+
+        var old = Core.emptyState();
+        Core.applySnapshot(old, later);
+        old["of"] = true;
+        old["p"]["e0:0025#1"] = [100.0, 5.0, Core.nowMs(), null];
+        Core.refill(old, true);
+        var legacy = Core.unpack(old["ob"][0]);
+        Test.assert(!legacy.hasKey("unit"));
+        return true;
+    }
+
+    //! A correction of a tick the phone has not confirmed keeps that tick's unit, not today's.
+    (:test)
+    function aCorrectionKeepsTheLoggedUnit(logger as Test.Logger) as Boolean {
+        var s = Core.emptyState();
+        var snap = coreSnap();
+        snap["active"]["entries"][0]["unit"] = "lb";
+        Core.applySnapshot(s, snap);
+        Test.assert(Core.same(Core.tick(s, 0, 1, null, 100.0, 5.0, null, null)["unit"], "lb"));
+        var later = coreSnap();
+        later["unit"] = "kg";
+        later["active"]["unit"] = "kg";
+        Core.applySnapshot(s, later);
+        var ev = Core.fix(s, 0, 1, null, 105.0, 5.0, null, null);
+        Test.assert(Core.same(ev["unit"], "lb"));
+        Test.assert(Core.same(Core.unpack(Core.pack(ev))["unit"], "lb"));
+        return true;
+    }
+
     //! A zero the lifter stepped to goes out with zeroEntered (ADP); an ordinary tick of a zero
     //! (the snapshot's default) and a positive weight never carry the proof, and the outbox keeps
     //! it until the phone has the event.

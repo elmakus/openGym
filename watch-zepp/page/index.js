@@ -126,7 +126,7 @@ Page(
     state: {
       screen: 'start',
       focus: 'r',        // the tile the crown turns: 'w' or 'r' (or 's' for a hold)
-      draft: null,       // { ei, si, side, w, r, sec }
+      draft: null,       // { ei, si, side, w, r, sec, unit }
       rest: null,        // { endsAt, total, ei, si }
       hold: null,        // { startedAt }
       summary: null,
@@ -384,12 +384,12 @@ Page(
       const d0 = this.state.draft
       if (!d0 || d0.ei !== ei || d0.si !== si || d0.side !== side) {
         const src = side && row.sides ? row.sides[side] : row
-        this.state.draft = { ei, si, side, w: src.w != null ? src.w : row.w || 0, r: src.r != null ? src.r : row.r || 0, sec: row.sec || 0 }
+        this.state.draft = { ei, si, side, w: src.w != null ? src.w : row.w || 0, r: src.r != null ? src.r : row.r || 0, sec: row.sec || 0, unit: S.weightUnit(e, w.unit) }
         this.state.focus = S.isTimed(e) ? 's' : 'r'
         this.hrSamples = []
       }
       const d = this.state.draft
-      const unit = S.weightUnit(e, w.unit)
+      const unit = d.unit || S.weightUnit(e, w.unit)
       const work = e.sets.filter(x => !x.warmup)
       const wi = work.indexOf(row)
 
@@ -471,7 +471,7 @@ Page(
         ei: d.ei, si: d.si, side: d.side,
         w: timed ? null : d.w, r: timed ? null : d.r, sec: timed ? (secOverride != null ? secOverride : d.sec) : null,
         at: now, id: S.makeId('ev', now), hr: S.hrOf(this.hrSamples),
-        zeroEntered: !timed && d.zeroEntered === true && d.w === 0,
+        zeroEntered: !timed && d.zeroEntered === true && d.w === 0, unit: d.unit,
       })
       if (!ev) return
       buzz(VIBRATOR_SCENE_SHORT_STRONG)

@@ -207,21 +207,25 @@ function withRow (s0, ei, si, row) {
  * A set ticked here: [state with it done, the event for the phone (watch-sync.js setDone)].
  * `hr` is { avg, max } measured during the set, or null.
  */
-export function tick (s0, { ei, si, side = null, w = null, r = null, sec = null, at, id, hr = null, zeroEntered = false }) {
+export function tick (s0, { ei, si, side = null, w = null, r = null, sec = null, at, id, hr = null, zeroEntered = false, unit = null }) {
   const workout = s0.workout
   const e = workout && workout.entries[ei]
   const row = e && e.sets[si]
   if (!row) return [s0, null]
   const oneSide = side && row.sides ? side : null
+  // An exercise with a unit of its own shows it even when an older caller passed none.
+  const own = weightUnit(e, workout.unit)
+  const shown = unit === 'kg' || unit === 'lb' ? unit : (own === 'kg' || own === 'lb') && own !== workout.unit ? own : null
   const newRow = oneSide ? markSide(row, oneSide, w, r, at)
     : { ...row, done: true, w: w != null ? w : row.w, r: r != null ? r : row.r, sec: sec != null ? sec : row.sec, at }
   const s = {
     ...s0,
     workout: withRow(s0, ei, si, newRow),
-    pending: { ...s0.pending, [key(e.id, si, oneSide)]: { w, r, at, sec } },
+    pending: { ...s0.pending, [key(e.id, si, oneSide)]: { w, r, at, sec, ...(w != null && shown ? { unit: shown } : {}) } },
   }
   const ev = { id, type: 'setDone', wid: workout.id || '', exId: e.id, entryIdx: ei, setIdx: si, at: Math.round(at) }
   if (w != null) ev.w = w
+  if (w != null && shown != null) ev.unit = shown
   if (w === 0 && zeroEntered === true) ev.zeroEntered = true
   if (r != null) ev.r = r
   if (sec != null) ev.sec = sec

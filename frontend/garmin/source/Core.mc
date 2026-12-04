@@ -19,7 +19,7 @@
 //   rd   what can be started (`ready`)      set  the phone's watch settings   u  "kg" or "lb"
 //   rs   rest seconds                       stk  the week streak            sy  heard from the phone
 //   sh   id of a workout started here the phone has not reported back yet
-//   fh   ids of workouts finished here       p    pending ticks → [w, r, at, sec, correction?, zeroEntered?]
+//   fh   ids of workouts finished here       p    pending ticks → [w, r, at, sec, correction?, zeroEntered?, unit?]
 //   pos  the exercise on screen (window position; entries.size() is the end page)
 //   sk   sets passed over here ("exId#si")    rest when the rest ends (ms), or null
 //   ob   events not yet handed to the phone  rec  id of the workout Garmin Connect records
@@ -218,11 +218,11 @@ module Core {
     // a watch with 92 KB about twice the memory, and a workout logged with the phone away can leave
     // dozens there). hr { avg, max } is kept as [avg, max]. Unpacked again only to be sent.
     // (protocol 2's fields last, so an outbox stored by an older app reads the same)
-    const EV_KEYS = ["id", "type", "at", "wid", "exId", "entryIdx", "setIdx", "w", "r", "sec", "side", "hr", "rir", "rpe", "routineIds", "sid", "restEnd", "endsAt", "off", "zeroEntered"];
+    const EV_KEYS = ["id", "type", "at", "wid", "exId", "entryIdx", "setIdx", "w", "r", "sec", "side", "hr", "rir", "rpe", "routineIds", "sid", "restEnd", "endsAt", "off", "zeroEntered", "unit"];
 
-    //! The first 9 values by their place; from the 10th on (`sec`, `side`, `hr` ... `zeroEntered`),
-    //! those an event has, each after its place as a negative number (-9 .. -19). A set without most
-    //! of them stays short: 9 places plus its restEnd, not 18 (memory, Forerunner 55). An outbox
+    //! The first 9 values by their place; from the 10th on (`sec`, `side`, `hr` ... `unit`), those
+    //! an event has, each after its place as a negative number (-9 .. -20). A set without most
+    //! of them stays short: 9 places plus its restEnd, not 19 (memory, Forerunner 55). An outbox
     //! stored by an older app has a value or null at the 10th place, never a negative number: read by place.
     const PLACES = 9;
 
@@ -860,6 +860,10 @@ module Core {
         if (si < 0 || si >= sets.size()) { return null; }
         var row = dictOf(sets[si]);
         if (row == null) { return null; }
+        // The unit the weight was shown in, captured with the tick (a later snapshot may switch it).
+        var unit = when.size() > 3 ? when[3] : null;
+        if (!same(unit, "kg") && !same(unit, "lb")) { unit = unitOf(s, e); }
+        if (!same(unit, "kg") && !same(unit, "lb")) { unit = null; }
         var oneSide = (side != null && (row["sides"] instanceof Lang.Dictionary)) ? side : null;
         // The set keeps the tick's time on the phone's clock, as the phone will (protocol 2: the
         // event says how far off this watch is, `off`), so the two compare as one clock.
@@ -875,6 +879,11 @@ module Core {
             row["at"] = pat;
         }
         s["p"][pkey(e, pos, si, oneSide)] = zeroEntered ? [w, r, pat, sec, false, true] : [w, r, pat, sec];
+        if (w != null && unit != null) {
+            var pending = s["p"][pkey(e, pos, si, oneSide)];
+            while (pending.size() < 6) { pending.add(null); }
+            pending.add(unit);
+        }
         var ev = {
             "id" => newId(), "type" => "setDone", "wid" => strOf(wk["id"]), "exId" => strOf(e["id"]),
             "entryIdx" => entryIdx(s, pos), "setIdx" => si, "at" => at
@@ -884,11 +893,27 @@ module Core {
         if (w != null) { ev["w"] = w; }
         if (r != null) { ev["r"] = r; }
         if (sec != null) { ev["sec"] = sec; }
+        if (w != null && unit != null) { ev["unit"] = unit; }
         if (oneSide != null) { ev["side"] = oneSide; }
         if (hr != null) { ev["hr"] = { "avg" => hr[0], "max" => hr[1] }; }
         if (eff != null) { ev[eff[0]] = eff[1]; }
         if (zeroEntered) { ev["zeroEntered"] = true; }
         return ev;
+    }
+
+    //! A setDone made with the current unit (Core.tick) takes the unit the page actually showed;
+    //! an older caller with no unit keeps today's. The pending tick follows, for Core.refill.
+    function keepUnit(s, pos, si, side, ev, unit) {
+        if (ev == null || ev["w"] == null || (!same(unit, "kg") && !same(unit, "lb"))) { return; }
+        ev["unit"] = unit;
+        var e = entryAt(s, pos);
+        var row = e == null ? null : dictOf(arrOf(e["sets"])[si]);
+        var oneSide = (side != null && row != null && (row["sides"] instanceof Lang.Dictionary)) ? side : null;
+        var pending = s["p"][pkey(e, pos, si, oneSide)];
+        if (pending != null) {
+            while (pending.size() < 6) { pending.add(null); }
+            if (pending.size() == 6) { pending.add(unit); } else { pending[6] = unit; }
+        }
     }
 
     /* ---------- fixing a logged set (the other watches' SetFix) ---------- */
@@ -919,6 +944,9 @@ module Core {
 
     (:fixui)
     function fixEntered(s, pos, si, side, w, r, sec, eff, zeroEntered) {
+        // The page's unit rides in the effort slot's third place: nine arguments at most.
+        var unit = null;
+        if (eff != null && eff.size() > 2) { unit = eff[2]; eff = null; }
         var e = entryAt(s, pos);
         var was = logged(s, pos, si, side);
         if (was == null) { return null; }
@@ -937,10 +965,12 @@ module Core {
         }
         var k = pkey(e, pos, si, oneSide);
         var had = s["p"][k];
+        // an unconfirmed tick kept the unit it was logged in; a later snapshot does not relabel it
+        if ((!same(unit, "kg") && !same(unit, "lb")) && had != null && had.size() > 6) { unit = had[6]; }
         // a tick the phone has not confirmed yet stays one set; a fix of a confirmed set is none
         var newTick = had != null && (had.size() == 4 || !isTrue(had[4]));
         var proved = zeroEntered || (had != null && had.size() > 5 && isTrue(had[5]) && had[0] == 0.0);
-        var ev = tickAt(s, pos, si, oneSide, w, r, sec, null, [at, eff, proved]);
+        var ev = tickAt(s, pos, si, oneSide, w, r, sec, null, [at, eff, proved, unit]);
         if (!newTick) {
             var pending = s["p"][k];
             if (pending.size() == 4) { pending.add(true); } else { pending[4] = true; }
@@ -1145,7 +1175,8 @@ module Core {
                     var ev = { "id" => newId(), "type" => "setDone", "wid" => strOf(w["id"]), "exId" => strOf(e["id"]),
                         "entryIdx" => entryIdx(s, pos), "setIdx" => si, "at" => t[2] + o, "w" => t[0], "r" => t[1], "sec" => t[3], "side" => sides[j],
                         "sid" => row == null ? null : row["sid"], "off" => o == 0 ? null : o,
-                        "zeroEntered" => (t.size() > 5 && isTrue(t[5]) && isNum(t[0]) && t[0] == 0.0) ? true : null };
+                        "zeroEntered" => (t.size() > 5 && isTrue(t[5]) && isNum(t[0]) && t[0] == 0.0) ? true : null,
+                        "unit" => (t.size() > 6 && (t[6] instanceof Lang.String)) ? t[6] : null };
                     ob.add(pack(ev));
                     n += 1;
                 }

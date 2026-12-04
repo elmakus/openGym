@@ -21,6 +21,8 @@ module Ed {
     var key = null;
     var w = null;
     var r = null;
+    //! The unit the weight was shown in when the page loaded: a later snapshot does not relabel it.
+    var unit = null;
     var focus = :r;
     //! The weight on this page was stepped down to zero (ADP's zeroEntered proof); a default or
     //! a clamped no-op zero is not proof, and a new row or side starts without it.
@@ -89,6 +91,7 @@ module Ed {
         w = ww;
         r = rr;
         zeroEntered = false;
+        unit = Core.unitOf(G.state, e);
         var st = Core.dictOf(G.state["set"]);
         focus = (st != null && Core.same(st["crown"], "weight") && hasWeight(e)) ? :w : :r;
     }
@@ -646,8 +649,8 @@ class SessionView extends WatchUi.View {
             y = boxMin;
         }
         if (two) {
-            var unit = Core.unitOf(s, e);
-            wBox = value(dc, w / 2 - 4 - boxW, y, boxW, boxH, nf, v1, Core.isTrue(e["bodyweight"]) ? "+" + unit : unit, Ed.focus == :w);
+            var shown = Ed.unit == null ? Core.unitOf(s, e) : Ed.unit;
+            wBox = value(dc, w / 2 - 4 - boxW, y, boxW, boxH, nf, v1, Core.isTrue(e["bodyweight"]) ? "+" + shown : shown, Ed.focus == :w);
             rBox = value(dc, w / 2 + 4, y, boxW, boxH, nf, v2, label2, Ed.focus == :r);
         } else {
             rBox = value(dc, (w - boxW) / 2, y, boxW, boxH, nf, v2, label2, true);
