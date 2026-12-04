@@ -19,8 +19,9 @@ describe('the Garmin watch sends zeroEntered only with actual zero evidence', ()
   it('keeps existing event positions, so old outboxes and snapshots still read', () => {
     const m = core.match(/const EV_KEYS = \[([^\]]+)\]/)
     expect(m[1].split(',').map(s => s.trim().replace(/"/g, ''))).toEqual(EV_KEYS)
-    expect(EV_KEYS[19]).toBe('zeroEntered')
-    expect(EV_KEYS[20]).toBe('unit')
+    // Personal22's blankR keeps the released 19th place; ADP's fields are appended after it
+    expect(EV_KEYS[19]).toBe('blankR')
+    expect(EV_KEYS.slice(20)).toEqual(['zeroEntered', 'unit', 'adpTargetRirEnabled'])
     // the fields before it keep their places (PLACES and the pair encoding in Core.mc)
     expect(EV_KEYS.slice(0, 9)).toEqual(['id', 'type', 'at', 'wid', 'exId', 'entryIdx', 'setIdx', 'w', 'r'])
     expect(EV_KEYS[16]).toBe('restEnd')
@@ -31,10 +32,10 @@ describe('the Garmin watch sends zeroEntered only with actual zero evidence', ()
     expect(core).toMatch(/var zeroEntered = when\.size\(\) > 2 && isTrue\(when\[2\]\) && isNum\(w\) && w == 0\.0;/)
     expect(core).toMatch(/if \(zeroEntered\) \{ ev\["zeroEntered"\] = true; \}/)
     // a pending tick keeps the proof too (the full outbox's set waits there, Core.refill)
-    expect(core).toMatch(/s\["p"\]\[pk\] = zeroEntered \? \[w, r, pat, sec, false, true\] : \[w, r, pat, sec\];/)
-    expect(core).toMatch(/"zeroEntered" => \(t\.size\(\) > 5 && isTrue\(t\[5\]\) && isNum\(t\[0\]\) && t\[0\] == 0\.0\) \? true : null/)
-    expect(core).toMatch(/had != null && \(had\.size\(\) == 4 \|\| !isTrue\(had\[4\]\)\)/)
-    expect(core).toMatch(/pv\[k\]\.size\(\) == 4 \|\| !isTrue\(pv\[k\]\[4\]\)/)
+    expect(core).toMatch(/var pending = \[w, r, pat, sec\];\s*if \(blank\) \{ pending\.add\(true\); \} else if \(zeroEntered\) \{ pending\.add\(null\); \}\s*if \(zeroEntered\) \{ pending\.add\(true\); \}/)
+    expect(core).toMatch(/"zeroEntered" => \(isTrue\(pAt\(t, 5\)\) && isNum\(pAt\(t, 0\)\) && pAt\(t, 0\) == 0\.0\) \? true : null/)
+    expect(core).toMatch(/var newTick = had != null && !pendingCorrection\(e, had\);/)
+    expect(core).toMatch(/if \(!pendingCorrection\(null, pv\[k\]\)\) \{ ticks \+= 1; \}/)
   })
 
   it('tracks a changed draft step, resets it on a new row or side, and clears it on a positive weight', () => {
@@ -86,7 +87,7 @@ describe('the Garmin watch sends zeroEntered only with actual zero evidence', ()
     const stepped = new GarminWatch({ radio: { transmit () {} }, now: () => 1000 })
     stepped.s.w = { id: 'w', unit: 'kg', count: 1, cur: 0, entries: [{ id: '0017', i: 0, name: 'x', sets: [{ w: 0, r: 8 }] }] }
     expect(stepped.tick(0, 0, 0, 8, { zero: true })).toMatchObject({ w: 0, r: 8, zeroEntered: true })
-    expect(stepped.s.p['e0:0017#0']).toEqual([0, 8, 1000, null, false, true, 'kg'])
+    expect(stepped.s.p['e0:0017#0']).toEqual([0, 8, 1000, null, null, true, 'kg'])
 
     const ordinary = new GarminWatch({ radio: { transmit () {} }, now: () => 1000 })
     ordinary.s.w = { id: 'w', unit: 'kg', count: 1, cur: 0, entries: [{ id: '0017', i: 0, name: 'x', sets: [{ w: 0, r: 8 }] }] }
@@ -104,16 +105,43 @@ it('does not treat old corrections as new ticks or invent proof; keeps proof acr
   expect(legacy).not.toHaveProperty('zeroEntered')
   expect(legacy).not.toHaveProperty('w')
   expect(legacy).not.toHaveProperty('unit')
-  expect(watch.s.p[k][4]).toBe(true)
-  expect(watch.s.p[k][5]).toBeUndefined()
+  // the legacy correction at [4] is not a blank; the appended [7] marks it as a correction
+  expect(watch.s.p[k][4]).toBeNull()
+  expect(watch.s.p[k][7]).toBe(true)
   expect(watch.fix(0, 0, 0, 9, { zero: true }).zeroEntered).toBe(true)
-  expect(watch.s.p[k].slice(4)).toEqual([true, true, 'kg'])
+  expect(watch.s.p[k].slice(4)).toEqual([null, true, 'kg', true])
   expect(watch.fix(0, 0, 0, 10).zeroEntered).toBe(true)
   expect(watch.fix(0, 0, 5, 10)).not.toHaveProperty('zeroEntered')
-  expect(watch.s.p[k].slice(4)).toEqual([true, null, 'kg'])
+  expect(watch.s.p[k].slice(4)).toEqual([null, null, 'kg', true])
   watch.tick(0, 0, 0, 8, { zero: true })
   expect(watch.fix(0, 0, 0, 9).zeroEntered).toBe(true)
-  expect(watch.s.p[k].slice(4)).toEqual([false, true, 'kg'])
+  expect(watch.s.p[k].slice(4)).toEqual([null, true, 'kg'])
+})
+
+it('reads released Personal22 blank and upstream correction pending tuples apart', () => {
+  const watch = new GarminWatch({ radio: { transmit () {} }, now: () => 1000 })
+  watch.s.w = { id: 'w', unit: 'kg', count: 1, cur: 0, entries: [{ id: '0017', i: 0, name: 'x', sets: [{ w: 60, r: 0, done: true }] }] }
+  const k = 'e0:0017#0'
+  // Personal22: blank at [4], r=0. It is still a new tick, not a correction.
+  watch.s.p[k] = [60, 0, 999, null, true]
+  expect(watch.fix(0, 0, 60, 8)).not.toHaveProperty('blankR')
+  expect(watch.s.p[k][7]).toBeUndefined()
+  // upstream: correction at [4] with its reps. The appended [7] keeps it out of the count.
+  watch.s.p[k] = [70, 6, 999, null, true]
+  expect(watch.fix(0, 0, 70, 7)).not.toHaveProperty('blankR')
+  expect(watch.s.p[k][7]).toBe(true)
+})
+
+it('reads released Personal22 and upstream packed outboxes at their old places, then the appended fields', () => {
+  const base = ['d', 'setDone', 7, 'w', 'x', 0, 1, 50, 5]
+  expect(unpack(base)).toMatchObject({ exId: 'x', w: 50, r: 5 })
+  const personal = [...base, null, null, null, null, null, null, null, null, null, null, true]
+  expect(unpack(personal)).toMatchObject({ blankR: true })
+  expect(unpack(personal)).not.toHaveProperty('zeroEntered')
+  const sparse = [...base, -19, true]
+  expect(unpack(sparse)).toMatchObject({ blankR: true })
+  const newer = [...base, -19, true, -20, true, -21, 'kg', -22, false]
+  expect(unpack(newer)).toMatchObject({ blankR: true, zeroEntered: true, unit: 'kg', adpTargetRirEnabled: false })
 })
 
 it('preserves the captured load when a newer snapshot changes the display unit', () => {

@@ -88,7 +88,7 @@ module CoreTest {
         var ev = Core.tick(s, 0, 1, null, 100.0, 5.0, null, null);
         Test.assert(Core.same(ev["unit"], "lb"));
         var packed = Core.pack(ev);
-        Test.assert(Core.same(Core.evField(packed, 20), "lb"));
+        Test.assert(Core.same(Core.evField(packed, 21), "lb"));
         Test.assert(Core.same(Core.unpack(packed)["unit"], "lb"));
         // a hold has no weight, so no unit
         var hold = Core.emptyState();
@@ -227,8 +227,10 @@ module CoreTest {
         Test.assert(Core.isTrue(ev["zeroEntered"]));
         Test.assertEqual(ev["w"], 0.0);
         var packed = Core.pack(ev);
-        Test.assert(Core.isTrue(Core.evField(packed, 19)));
+        Test.assert(Core.isTrue(Core.evField(packed, 20)));
         Test.assert(Core.isTrue(Core.unpack(packed)["zeroEntered"]));
+        var pending = s["p"]["e0:0025#1"];
+        Test.assert(pending[4] == null && Core.isTrue(pending[5]) && Core.same(pending[6], "kg"));
 
         var plain = Core.emptyState();
         Core.applySnapshot(plain, coreSnap());
@@ -298,21 +300,7 @@ module CoreTest {
         Test.assertEqual(ev["r"], 0.0);
         Test.assert(Core.isTrue(ev["blankR"]));
         Test.assert(!Core.hidesReps(row));
-        return true;
-    }
-
-    //! A snapshot from before the tick does not undo it; one that shows it done clears it.
-    (:test)
-    function hiddenRepTickSurvivesThePackedQueue(logger as Test.Logger) as Boolean {
-        var s = Core.emptyState();
-        Core.applySnapshot(s, coreSnap());
-        var row = coreRow(s, 0, 1);
-        row["hideR"] = true;
-        Test.assert(Core.hidesReps(row));
-        var ev = Core.unpack(Core.pack(Core.tick(s, 0, 1, null, 60.0, null, null, null)));
-        Test.assertEqual(ev["r"], 0.0);
-        Test.assert(Core.isTrue(ev["blankR"]));
-        Test.assert(!Core.hidesReps(row));
+        Test.assert(Core.isTrue(s["p"]["e0:0025#1"][4]));
         return true;
     }
 
@@ -398,6 +386,9 @@ module CoreTest {
         var num = Core.start(s, { "routineIds" => ["r"], "name" => "R", "entries" => [], "adpTargetRirEnabled" => 1 });
         Test.assert(num["adpTargetRirEnabled"] instanceof Lang.Boolean);
         Test.assertEqual(num["adpTargetRirEnabled"], true);
+        var no = Core.start(s, { "routineIds" => ["r"], "name" => "R", "entries" => [], "adpTargetRirEnabled" => 0 });
+        Test.assert(no.hasKey("adpTargetRirEnabled"));
+        Test.assertEqual(no["adpTargetRirEnabled"], false);
         return true;
     }
 
@@ -1412,6 +1403,67 @@ module CoreTest {
         Test.assertEqual(Core.unpack(old)["hr"]["avg"], 100);
         return true;
     }
+    //! Released Personal22 kept blankR at 19; upstream stopped at `off` (18). Neither moved when
+    //! ADP appended zeroEntered/unit, and the sparse form names the same places.
+    (:test)
+    function oldPackedOutboxesKeepTheirPlaces(logger as Test.Logger) as Boolean {
+        var byPlace = ["d", "setDone", 7l, "w", "x", 0, 1, 50.0, 5.0, null, null, null, null,
+            null, null, null, null, null, null, true];
+        var personal = Core.unpack(byPlace);
+        Test.assert(Core.isTrue(personal["blankR"]));
+        Test.assert(!personal.hasKey("zeroEntered"));
+        var upstream = Core.unpack(byPlace.slice(0, 19));
+        Test.assert(!upstream.hasKey("blankR"));
+        Test.assert(Core.same(upstream["exId"], "x"));
+        return true;
+    }
+    (:test, :big)
+    function oldSparseOutboxesKeepTheirPlaces(logger as Test.Logger) as Boolean {
+        var old = ["d", "setDone", 7l, "w", "x", 0, 1, 50.0, 5.0, -19, true];
+        var blank = Core.unpack(old);
+        Test.assert(Core.isTrue(blank["blankR"]));
+        Test.assert(!blank.hasKey("zeroEntered"));
+        var newer = ["d", "setDone", 7l, "w", "x", 0, 1, 50.0, 5.0, -19, true, -20, true, -21, "kg", -22, true];
+        var ev = Core.unpack(newer);
+        Test.assert(Core.isTrue(ev["blankR"]));
+        Test.assert(Core.isTrue(ev["zeroEntered"]));
+        Test.assert(Core.same(ev["unit"], "kg"));
+        Test.assert(Core.isTrue(Core.evField(newer, 19)));
+        Test.assert(Core.isTrue(Core.evField(newer, 20)));
+        Test.assert(Core.same(Core.evField(newer, 21), "kg"));
+        Test.assert(Core.isTrue(Core.evField(newer, 22)));
+        return true;
+    }
+    //! Old pending tuples: Personal22's blank at [4] is one set and refills blankR; upstream's
+    //! correction at [4] with reps is not a blank and was already counted by the phone.
+    (:test, :small)
+    function oldPendingTuplesKeepTheirMeaning(logger as Test.Logger) as Boolean {
+        var s = Core.emptyState();
+        Core.applySnapshot(s, coreSnap());
+        s["p"]["e0:0025#1"] = [60.0, 0.0, Core.nowMs(), null, true];
+        Test.assertEqual(Core.progress(s)[0], 2);
+        // a snapshot from before the tick neither clears it nor drops its count
+        Core.applySnapshot(s, coreSnap());
+        Test.assertEqual(s["p"].size(), 1);
+        Test.assertEqual(Core.progress(s)[0], 2);
+        s["of"] = true;
+        Core.refill(s, true);
+        var blank = Core.unpack(s["ob"][0]);
+        Test.assert(Core.isTrue(blank["blankR"]));
+        Test.assert(!blank.hasKey("zeroEntered"));
+
+        var c = Core.emptyState();
+        Core.applySnapshot(c, coreSnap());
+        c["p"]["e0:0025#1"] = [70.0, 6.0, Core.nowMs(), null, true];
+        Test.assertEqual(Core.progress(c)[0], 1);
+        c["of"] = true;
+        Core.refill(c, true);
+        var fixed = Core.unpack(c["ob"][0]);
+        Test.assert(!fixed.hasKey("blankR"));
+        Test.assert(!fixed.hasKey("zeroEntered"));
+        return true;
+    }
+
     //! A watch with 128 KB or less holds a new set back only when its memory runs short (the
     //! Instinct 2 family always past 6); a fix is never held back.
     (:test, :small)
