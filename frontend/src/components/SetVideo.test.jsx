@@ -43,8 +43,12 @@ const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => {
 async function choose(host, which = 'capture') {
   const input = which === 'capture' ? host.querySelector('input[type="file"][capture]') : host.querySelector('input[type="file"]:not([capture])')
   Object.defineProperty(input, 'files', { value: [new File(['x'], 'VID_0001.MOV', { type: 'video/quicktime' })], configurable: true })
-  act(() => { input.dispatchEvent(new Event('change', { bubbles: true })) })
-  await settle()
+  // The first pick loads the ingest and shrinker asynchronously. Wait for the actual outcome.
+  await act(async () => {
+    useUI.setState({ toastMsg: '' })
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() => expect(useUI.getState().toastMsg).not.toBe(''), { timeout: 5000 })
+  })
 }
 const active = () => ({ id: 'live', d: '2026-10-28', start: 1, name: 'Legs', entries: [{ id: '0043', target: { sets: 2, reps: 5 }, sets: [{ w: 100, r: 5, done: true }, { w: 100, r: 5, done: false }] }] })
 
