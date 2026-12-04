@@ -444,7 +444,7 @@ function adpBaseline(sessions, cfg) {
   for (let i = sessions.length - 1; i >= 0; i--) {
     const session = sessions[i]
     const historical = { ...(session.entry?.target || session.target), id: cfg.id }
-    if (adpBodyKind(historical) !== adpBodyKind(cfg)) continue
+    if (!adpLoadMatches(historical, cfg)) continue
     const perSide = isPerSide(historical)
     const anchor = adpHistoryAnchor(session.entry, null, perSide, cfg, session.adpBw)
     if (!anchor) continue

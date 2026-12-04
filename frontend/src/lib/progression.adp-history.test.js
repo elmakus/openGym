@@ -316,6 +316,21 @@ describe('ADP history native boundaries', () => {
     expect(nextAdpPrescription(state([marked]), adp(), null).weight).toBe(50)
   })
 
+  it.each([
+    ['routine', true], ['any', true], ['routine', false], ['any', false],
+  ])('does not borrow a different side-load meaning in %s scope (old per-side: %s)', (lastFrom, oldSide) => {
+    const cfg = adp({ id: CABLE, side: !oldSide, weight: 0 })
+    const old = { id: CABLE, side: oldSide, weight: 0, reps: oldSide ? 24 : 12, repsMin: oldSide ? 16 : 8 }
+    const fact = oldSide ? row(50, 20, { sides: { L: row(40, 10), R: row(50, 10) } }) : row(50, 10)
+    const history = workout('2026-01-01', [entry([fact], {
+      id: CABLE, rid: 'A', target: target(old), planned: plan(old),
+    })], { routineIds: ['A'] })
+    const S = state([history], { lastFrom })
+    const r = { id: 'A', ex: [cfg] }
+    expect(nextAdpPrescription(S, cfg, r)).toBeNull()
+    expect(buildSessionEntries(S, r)[0].sets.map(set => set.w)).toEqual([0, 0, 0])
+  })
+
   it('applies a side baseline through the session-start prescription instead of dropping it', () => {
     const side = (w, r) => ({ w, r, done: true, rir: 2 })
     const pair = (l, r) => ({ w: Math.max(l.w, r.w), r: l.r + r.r, done: true, sides: { L: l, R: r } })
