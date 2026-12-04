@@ -746,10 +746,12 @@ export const useStore = create((set, get) => {
     return true
   }
   // Incoming server or tab copies can replace the rack without going through update().
+  const adpInventoryChanged = (S, previous) => S.unit !== previous.unit ||
+    ['exUnit', 'barWeights', 'loadKind', 'dbLoad', ...INV_KEYS].some(k => S[k] !== previous[k]) ||
+    S.equipProfiles !== previous.equipProfiles || S.activeEquipId !== previous.activeEquipId || S.invGym !== previous.invGym
   const refreshAdpInventory = (S, previous) => {
     if (S.active && !S.active.editingWorkoutId && S.active.entries?.some(e => e.planned?.policy === 'adp')
-      && (S.unit !== previous.unit || INV_KEYS.some(k => S[k] !== previous[k]) || S.equipProfiles !== previous.equipProfiles
-        || S.activeEquipId !== previous.activeEquipId || S.invGym !== previous.invGym)) {
+      && adpInventoryChanged(S, previous)) {
       S.active = clone(S.active)
       syncGymInventory(S)
       applyAdpLiveWeights(S)
@@ -1664,7 +1666,7 @@ export const useStore = create((set, get) => {
       // step with its profile, whichever side this change (or a sync before it) touched.
       syncGymInventory(S, prev)
       if (S.active !== prev.active) applyAdpLiveWeights(S)
-      else if (S.active && (INV_KEYS.some(k => S[k] !== prev[k]) || S.equipProfiles !== prev.equipProfiles || S.activeEquipId !== prev.activeEquipId || S.invGym !== prev.invGym)) {
+      else if (S.active && adpInventoryChanged(S, prev)) {
         S.active = clone(S.active)
         applyAdpLiveWeights(S)
       }

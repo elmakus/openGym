@@ -221,6 +221,15 @@ describe('ADP effort and equipment identity', () => {
     expect(nextAdpPrescription(S, adp(), null).weight).toBe(50)
   })
 
+  it('chooses the legal upward step when the old load is below the current bar floor', () => {
+    const cfg = adp({ id: '0025', weight: 15, inc: 2.5 })
+    const old = entry([row(15, 14)], { id: cfg.id, target: target(cfg), planned: plan(cfg) })
+    const S = state([workout('2026-01-01', [old])], { barWeights: { [cfg.id]: 20 } })
+    expect(nextAdpPrescription(S, cfg, null)).toMatchObject({ weight: 20 })
+    expect(buildPlannedEntry(S, cfg, null).sets.filter(r => !r.warmup).map(r => r.w)).toEqual([20, 20, 20])
+    expect(old.sets[0].w).toBe(15)
+  })
+
   it('T66: re-rounds the same factual anchor on the current legal grid, never a stored recommendation', () => {
     const rows = [entry([row(25, 12)], {
       id: CABLE, planned: plan({ weight: 25 }), target: target({ weight: 25 }),

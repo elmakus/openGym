@@ -273,13 +273,18 @@ export function adpDecision({ weight, effectiveReps, repsMin, reps, step, owned 
   let candidates = owned ?? plateLoads?.(raw, weight)
   if (candidates == null) {
     if (!Number.isFinite(step) || step <= 0) return null
-    const n = Math.abs(raw - weight) / step
+    // A changed bar may now be heavier than the actual recorded load. In that
+    // direction the legal grid starts at the new bar, not at the old weight.
+    const base = dir > 0 ? Math.max(weight, floor) : weight
+    const minStep = base > weight ? 0 : 1
+    const n = Math.max(0, dir * (raw - base) / step)
     const limit = dir < 0
       ? (bodyLoad && floor === 0 ? Math.ceil(weight / step)
         : Math.min(Math.ceil(weight / step) - 1, Math.floor((weight - floor + eps) / step)))
       : assisted && knownBody ? Math.floor((bodyweight - weight - eps) / step) : Infinity
-    candidates = limit < 1 ? [] : [Math.floor(n), Math.ceil(n)]
-      .map(k => addStep(weight, dir * Math.max(1, Math.min(k, limit)) * step, step))
+    candidates = limit < minStep ? [] : [Math.floor(n), Math.ceil(n)]
+      .map(k => Math.max(minStep, Math.min(k, limit)))
+      .map(k => k === 0 ? base : addStep(base, dir * k * step, step))
   }
   const corrected = candidates
     .filter(w => Number.isFinite(w) && (w > 0 || (bodyLoad && w === 0)) && w >= floor
