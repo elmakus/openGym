@@ -7,17 +7,10 @@ A non-commercial fork of [DuarteSantos8/openGym](https://github.com/DuarteSantos
 | Feature | Description |
 | --- | --- |
 | Hide suggested reps | Optional, independent controls for the workout screen, watches and widgets. Hide suggested working-set reps without changing the prescription or the actual logged result. Released in the 1.4.5-based Personal build; real-device coverage varies by surface. |
-| Personal Android builds | A separately signed Android package and dedicated [release feed](https://github.com/elmakus/openGym/releases), starting with [personal-9](https://github.com/elmakus/openGym/releases/tag/personal-9); v1.4.6-based [personal-22](https://github.com/elmakus/openGym/releases/tag/personal-22) is released. |
+| Personal Android builds | A separately signed Android package and dedicated [release feed](https://github.com/elmakus/openGym/releases), starting with [personal-9](https://github.com/elmakus/openGym/releases/tag/personal-9); v1.4.6-based [personal-25](https://github.com/elmakus/openGym/releases/tag/personal-25) is released. |
 | Target RIR | Optional prescribed RIR ranges per exercise slot, separate from actual effort logging. Released in [personal-22](https://github.com/elmakus/openGym/releases/tag/personal-22). |
 | Compatible workouts | Share progression history only between compatible exercise prescriptions and contexts. Released in [personal-22](https://github.com/elmakus/openGym/releases/tag/personal-22). |
-
-## In development
-
-These features are not yet released in this fork.
-
-| Feature | Description |
-| --- | --- |
-| Autoregulated Double Progression (ADP) | First-working-set-based load adjustment and next-session progression. |
+| Autoregulated Double Progression (ADP) | First-working-set-based load adjustment and next-session progression. Released in [personal-25](https://github.com/elmakus/openGym/releases/tag/personal-25) for Android; matching server images published. Physical Garmin verification and coordinated server rollout are pending. |
 
 ## Planned
 
