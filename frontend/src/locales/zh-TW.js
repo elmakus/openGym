@@ -1,4 +1,7 @@
 export default {
+  "No heavier weight is available.": "沒有可用的更重重量。",
+  "No lighter weight is available.": "沒有可用的更輕重量。",
+  "No suitable weight is available.": "沒有合適的可用重量。",
   "Compatible workouts": "相容的訓練",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "相同的次數目標、進階方式及計畫位置（第一個動作或之後），若啟用目標 RIR，也須相同。",
   "Target RIR": "目標 RIR",

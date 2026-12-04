@@ -2,6 +2,9 @@
 export const metadata = { description: 'Diario personale di allenamento e peso corporeo' }
 
 export default {
+  "No heavier weight is available.": "Non è disponibile un peso maggiore.",
+  "No lighter weight is available.": "Non è disponibile un peso minore.",
+  "No suitable weight is available.": "Non è disponibile un peso adatto.",
   "Compatible workouts": "Allenamenti compatibili",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Stesso obiettivo di ripetizioni, progressione e posizione prevista (prima o successiva), e RIR obiettivo se attivo.",
   "Target RIR": "Obiettivo RIR",

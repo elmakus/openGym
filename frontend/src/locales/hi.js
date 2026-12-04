@@ -1,5 +1,8 @@
 // Hindi UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "No heavier weight is available.": "इससे भारी वज़न उपलब्ध नहीं है।",
+  "No lighter weight is available.": "इससे हल्का वज़न उपलब्ध नहीं है।",
+  "No suitable weight is available.": "उपयुक्त वज़न उपलब्ध नहीं है।",
   "Compatible workouts": "संगत वर्कआउट",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "समान रेप लक्ष्य, प्रगति और नियोजित स्थान (पहला या बाद में), तथा चालू होने पर लक्ष्य RIR।",
   "Target RIR": "लक्ष्य RIR",

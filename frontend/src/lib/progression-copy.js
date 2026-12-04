@@ -10,8 +10,9 @@ export function progressionGuidance(plan) {
   if (plan?.kind === 'programme' && plan.why) return { policyLabel: 'Programme', why: plan.why, prog: plan.prog || null }
   // A deload week of your own (lib/deload-cycle.js) says so, whatever the policy.
   if (plan?.kind === 'deloadweek' && plan.why) return { policyLabel: 'Deload week', why: plan.why, prog: plan.prog || null }
-  if (!plan?.why || plan.kind === 'off' || plan.policy === 'off') return null
-  const policyLabel = POLICY_NAME[plan.policy]
+  const why = plan && Object.hasOwn(plan, 'liveWhy') ? plan.liveWhy : plan?.why
+  if (!why || plan.kind === 'off' || plan.policy === 'off') return null
+  const policyLabel = plan.policy === 'adp' ? 'Progression' : POLICY_NAME[plan.policy]
   if (!policyLabel) return null
-  return { policyLabel, why: plan.why }
+  return { policyLabel, why }
 }

@@ -13,7 +13,7 @@
 // a hold (#1403): the set it is for (Core.holdFor / holdAt), its end, and its end when the phone
 // logged that set first (Actions.followTick).
 
-export const EV_KEYS = ['id', 'type', 'at', 'wid', 'exId', 'entryIdx', 'setIdx', 'w', 'r', 'sec', 'side', 'hr', 'rir', 'rpe', 'routineIds', 'sid', 'restEnd', 'endsAt', 'off', 'blankR']
+export const EV_KEYS = ['id', 'type', 'at', 'wid', 'exId', 'entryIdx', 'setIdx', 'w', 'r', 'sec', 'side', 'hr', 'rir', 'rpe', 'routineIds', 'sid', 'restEnd', 'endsAt', 'off', 'zeroEntered', 'unit', 'blankR', 'adpTargetRirEnabled']
 export const BATCH = 4            // Link.flush: events per message
 export const MAX = 60             // Link.MAX
 export const HARD = 90            // Link.HARD
@@ -174,6 +174,11 @@ export class GarminWatch {
   entries () { const w = dictOf(this.s.w); return w ? arrOf(w.entries) : [] }
   entryAt (pos) { const es = this.entries(); return pos >= 0 && pos < es.length ? dictOf(es[pos]) : null }
   entryIdx (pos) { const e = this.entryAt(pos); return e ? toI(e.i, pos) : pos }
+  unitOf (e) {
+    const w = dictOf(this.s.w)
+    const u = (e && typeof e.unit === 'string') ? e.unit : w && typeof w.unit === 'string' ? w.unit : this.s.u
+    return u === 'kg' || u === 'lb' ? u : null
+  }
   hasMore () {
     const w = dictOf(this.s.w)
     if (!w) return false
@@ -303,7 +308,7 @@ export class GarminWatch {
     let es = arrOf(nx.entries)
     // the phone behind a drain: the watch keeps its own exercises
     const held = sameOne && onId != null && this.waiting() > 0 && posIn(es, onId) == null
-    if (held) { es = this.entries(); nx.entries = es }
+    if (held) { es = this.entries(); nx.entries = es; nx.unit = cur.unit }
     const old = sameOne && !held ? this.doneKeys() : null
 
     const p = s.p
@@ -323,7 +328,10 @@ export class GarminWatch {
           if (!held && isTrue(row.done) && (rowAt == null || rowAt >= t[2])) delete p[k]
           else {
             row.done = true
-            if (t[0] != null) row.w = t[0]
+            if (t[0] != null) {
+              const shown = e.unit || nx.unit
+              row.w = t[6] === 'kg' && shown === 'lb' ? t[0] / 0.45359237 : t[6] === 'lb' && shown === 'kg' ? t[0] * 0.45359237 : t[0]
+            }
             if (t[1] != null) row.r = t[1]
             if (t[3] != null) row.sec = t[3]
             row.at = t[2]
@@ -393,7 +401,7 @@ export class GarminWatch {
 
   /** Core.tickAt + Actions.tick: the set done here, its event stored and sent. */
   /** `rest`: the rest it starts in seconds (Actions.tick, Core.tickRest), 0 for none; null for a fix (no restEnd). */
-  tick (pos, si, w, r, { hr = null, at = this.nowMs(), eff = null, rest = null, sec = null } = {}) {
+  tick (pos, si, w, r, { hr = null, at = this.nowMs(), eff = null, rest = null, sec = null, zero = false, unit = null } = {}) {
     const s = this.s
     const wk = dictOf(s.w)
     const e = this.entryAt(pos)
@@ -404,19 +412,36 @@ export class GarminWatch {
     if (blank) r = 0
     const o = this.off()
     const pat = at - o
+    const shown = unit === 'kg' || unit === 'lb' ? unit : this.unitOf(e)
+    const pk = pkey(e, pos, si)
+    const prior = s.p[pk]
+    // A displayed verified zero on this exact open row proves it too (ADP zeroIntent).
+    const proved = (zero === true || (!isTrue(row.done) && isTrue(row.zeroIntent))) && w === 0
+    // A load carried from an older unitless tick keeps its number, but a change of reps must not
+    // now name a unit for it; a different weight is a new entry and does.
+    const keep = w != null && w >= 0 && !proved && prior != null && isNum(prior[0]) && prior[0] === w &&
+      (prior.length <= 6 || typeof prior[6] !== 'string')
     row.done = true
     if (w != null) row.w = w
     if (r != null) row.r = r
     if (sec != null) row.sec = sec
     row.at = pat
-    s.p[pkey(e, pos, si)] = [w, r, pat, sec]
+    const pending = proved ? [w, r, pat, sec, false, true] : [w, r, pat, sec]
+    if (w != null && shown != null && !keep) {
+      while (pending.length < 6) pending.push(null)
+      pending.push(shown)
+    }
+    s.p[pk] = pending
     const ev = { id: this.newId(), type: 'setDone', wid: strOf(wk.id), exId: strOf(e.id), entryIdx: this.entryIdx(pos), setIdx: si, at }
     if (typeof row.sid === 'string') ev.sid = row.sid
     if (o !== 0) ev.off = o
-    if (w != null) ev.w = w
+    if (w != null && !keep) ev.w = w
     if (r != null) ev.r = r
     if (blank) ev.blankR = true
     if (sec != null) ev.sec = sec
+    if (w != null && shown != null && !keep) ev.unit = shown
+    if (proved) ev.zeroEntered = true
+    if (blank) ev.blankR = true
     if (hr != null) ev.hr = { avg: hr[0], max: hr[1] }
     if (eff != null) ev[eff[0]] = eff[1]
     if (rest != null) {
@@ -488,13 +513,20 @@ export class GarminWatch {
   }
 
   /** Core.fix: a done set with new numbers, a moment later than its own tick, without hr. */
-  fix (pos, si, w, r) {
+  fix (pos, si, w, r, { zero = false } = {}) {
     const row = this.entryAt(pos)?.sets?.[si]
     if (!row || !isTrue(row.done)) return null
     let at = this.nowMs()
     const o = this.off()
     if (isNum(row.at) && row.at + o + 1 > at) at = row.at + o + 1
-    return this.tick(pos, si, w, r, { at })
+    const k = pkey(this.entryAt(pos), pos, si)
+    const had = this.s.p[k]
+    const newTick = had != null && (had.length === 4 || !isTrue(had[4]))
+    const unit = this.unitOf(this.entryAt(pos))
+    const ev = this.tick(pos, si, w, r, { at, unit, zero: zero || (had?.[5] === true && had[0] === 0) })
+    if (ev && !newTick) this.s.p[k][4] = true
+    this.save()
+    return ev
   }
 
   /** Core.start + Actions.startNow. */
@@ -509,6 +541,11 @@ export class GarminWatch {
     if (rd && rd.today === session) rd.today = { name: strOf(session.name), routineIds: arrOf(session.routineIds), entries: [] }
     s.p = {}; s.sk = []; s.pos = 0; s.rest = null; s.rh = null; s.ra = 0
     const ev = { id: this.newId(), type: 'start', routineIds: arrOf(session.routineIds), wid, at }
+    // ADP's Target RIR mode only from the exact ready session started: a strict Boolean out,
+    // false kept, anything else left out (the iPhone hands a JSON yes over as 1, like isTrue).
+    const adp = session.adpTargetRirEnabled
+    if (isTrue(adp)) ev.adpTargetRirEnabled = true
+    else if (adp === false || adp === 0) ev.adpTargetRirEnabled = false
     this.ended = null
     this.send(ev)
     this.save()

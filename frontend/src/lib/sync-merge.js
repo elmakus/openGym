@@ -326,6 +326,8 @@ export function mergeCoach(win, other) {
 const ENTRY_META = new Set(['id', '_ts', '_f', '_u'])
 const fieldTime = (x, k) => Number(x?._f?.[k]) || 0
 const sameJSON = (x, y) => JSON.stringify(x) === JSON.stringify(y)
+const hasAdpContext = x => Object.hasOwn(x, 'adpDeferred') || fieldTime(x, 'adpDeferred') > 0
+const hasAdp = x => hasAdpContext(x) || list(x.entries).some(e => e?.planned?.policy === 'adp')
 
 // ---- Undo ---------------------------------------------------------------------------------------
 //
@@ -429,6 +431,9 @@ export function stampEntry(old, x, now) {
     if (ENTRY_META.has(k)) continue
     if ((k in old) !== (k in x) || !sameJSON(old[k], x[k])) f[k] = now
   }
+  // Deferred occurrence identities describe this exact entries array.
+  if ((f.entries === now || f.adpDeferred === now) && (hasAdp(old) || hasAdp(x)))
+    f.entries = f.adpDeferred = now
   if (Object.keys(f).length) x._f = f; else delete x._f
   const u = settleMarks(x._u, f, now)
   if (u) x._u = u; else delete x._u
@@ -439,19 +444,27 @@ export function stampEntry(old, x, now) {
  * Two versions of one entry: the version edited last (`_ts`; `a` on a tie), with every field the
  * other side changed later (`_f`) taken from that side, removal included. Returns a new object.
  */
-export function mergeEntry(a, b) {
+export function mergeEntry(a, b, workout = false) {
   const [n, o] = (Number(b?._ts) || 0) > (Number(a?._ts) || 0) ? [b, a] : [a, b]
   const out = clone(n)
   const f = { ...(isMap(o._f) ? o._f : {}) }
   for (const [k, v] of Object.entries(isMap(n._f) ? n._f : {})) if (!((Number(f[k]) || 0) > (Number(v) || 0))) f[k] = v
   const u = {}
   let bumped = 0
+  const paired = workout && (hasAdpContext(n) || hasAdpContext(o))
   for (const k of new Set([...Object.keys(n), ...Object.keys(o), ...Object.keys(f)])) {
-    if (ENTRY_META.has(k)) continue
+    if (ENTRY_META.has(k) || (paired && k === 'adpDeferred')) continue
     const tn = fieldTime(n, k), to = fieldTime(o, k)
     const [side, at] = undoPick(tn, undoOf(n._u, k, tn), to, undoOf(o._u, k, to))
     if (side === 'y') { if (k in o) out[k] = clone(o[k]); else delete out[k] }
     if (at > Math.max(tn, to)) { f[k] = at; bumped = Math.max(bumped, at) }
+    // Older writers can stamp entries alone. The entries winner owns even an absent companion.
+    if (paired && k === 'entries') {
+      const winner = side === 'y' ? o : n
+      if (winner.adpDeferred !== undefined) out.adpDeferred = clone(winner.adpDeferred)
+      else delete out.adpDeferred
+      if (at) f.adpDeferred = at; else delete f.adpDeferred
+    }
     const kept = side === 'y' ? undoOf(o._u, k, at) : side === 'x' ? undoOf(n._u, k, at) : undoOf(n._u, k, at) || undoOf(o._u, k, at)
     if (kept) u[k] = clone(kept)
   }
@@ -488,8 +501,7 @@ const unitStamp = S => Number(S?.unitSet?.at) || 0
 export function inUnitOf(follow, lead) {
   const to = unitOf(lead)
   if (!follow || unitOf(follow) === to) return follow
-  if (lead?.unitSet?.convert === false) return { ...follow, unit: to }
-  return convertStateUnit({ ...follow, unit: unitOf(follow) }, to)
+  return convertStateUnit({ ...follow, unit: unitOf(follow) }, to, lead?.unitSet?.convert !== false)
 }
 
 /** When the entries of a copy were made — what sinceReset holds against a reset without ids. */
@@ -877,7 +889,7 @@ export function mergeStates(a0, b0, { prefer } = {}) {
       if (!alt) return w
       // Field by field (mergeEntry): the sets from the side that edited them last, the note from
       // the side that edited it last.
-      const kept = mergeEntry(w, alt)
+      const kept = mergeEntry(w, alt, true)
       const [last, first, byLast, byFirst] = (alt._ts || 0) > (w._ts || 0) ? [alt, w, o, n] : [w, alt, n, o]
       if ((last._ts || 0) !== (first._ts || 0) && JSON.stringify(last.entries) !== JSON.stringify(first.entries)) {
         const by = JSON.stringify(kept.entries) === JSON.stringify(first.entries) ? byFirst : byLast

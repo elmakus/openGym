@@ -47,8 +47,18 @@ describe('a backup taking the slot in one tap (#649)', () => {
     }] }] }
     expect(backupSlotConfig(slot, '0047', S, 'r', undefined, true).weight).toBe(30)
     expect(backupSlotConfig(slot, '0047', S, 'r', undefined, false).weight).toBe(80)
+    S.routines = [{ id: 'r', ex: [slot] }]
+    expect(backupSlotConfig(slot, '0047', S, 'r', undefined, undefined).weight).toBe(80)
     planned.reps = 12
     expect(backupSlotConfig(slot, '0047', S, 'r', undefined, true).weight).toBe(80)
+  })
+  it('keeps the native backup load in an excluded routine', () => {
+    const S = { lastFrom: 'compatible', routines: [{ id: 'r', excludeFromProgression: true }], workouts: [{ d: '2026-10-01', entries: [{
+      id: '0047', rid: 'r', planned: { sets: 4, reps: 12, policy: 'double', first: false, weight: 30 },
+      target: { mode: 'reps', sets: 4, reps: 12 }, sets: [{ w: 30, r: 12, done: true }]
+    }] }] }
+    expect(backupSlotConfig(slot, '0047', { ...S, lastFrom: 'routine' }, 'r', undefined, true).weight).toBe(30)
+    expect(backupSlotConfig(slot, '0047', S, 'r', undefined, true).weight).toBe(30)
   })
   it('opens a backup at its own last weight in this routine, not the bench\'s 80', () => {
     const S = { workouts: [{ id: 'w', d: '2026-10-01', start: 1, entries: [{ id: '0047', rid: 'r', target: { mode: 'reps', sets: 3, reps: 8, weight: 30 }, sets: [{ w: 30, r: 8, done: true }] }] }] }
@@ -84,6 +94,17 @@ describe('a backup with its own plan (#978)', () => {
     const back = backupSlotConfig(out, '0025', { workouts: [] }, 'r')
     expect(back).toMatchObject({ id: '0025', sets: 4, reps: 6, weight: 80, prog: 'double' })
     expect(back.subCfg['0047']).toMatchObject({ sets: 3, reps: 12, weight: 24 })
+  })
+  it('keeps the slot effort target for a backup without its own plan and respects explicit backup targets', () => {
+    const planned = { ...slot, rirMin: 1, rirMax: 3, subCfg: { '0047': { ...slot.subCfg['0047'], rirMin: 0, rirMax: 2 } } }
+    for (const targetRirEnabled of [false, true]) {
+      const S = { workouts: [], targetRirEnabled }
+      expect(backupSlotConfig(planned, '0289', S, 'r')).toMatchObject({ rirMin: 1, rirMax: 3 })
+      const out = backupSlotConfig(planned, '0047', S, 'r')
+      expect(out).toMatchObject({ rirMin: 0, rirMax: 2 })
+      expect(backupSlotConfig(out, '0025', S, 'r')).toMatchObject({ rirMin: 1, rirMax: 3 })
+      expect(planned.rirMin).toBe(1)
+    }
   })
   it('one without a plan still takes the slot\'s', () => {
     expect(backupSlotConfig(slot, '0289', { workouts: [] }, 'r')).toMatchObject({ id: '0289', sets: 4, reps: 6, prog: 'double' })

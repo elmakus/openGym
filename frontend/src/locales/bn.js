@@ -1,5 +1,8 @@
 // Bengali UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "No heavier weight is available.": "এর চেয়ে ভারী ওজন নেই।",
+  "No lighter weight is available.": "এর চেয়ে হালকা ওজন নেই।",
+  "No suitable weight is available.": "উপযুক্ত ওজন নেই।",
   "Compatible workouts": "সামঞ্জস্যপূর্ণ ওয়ার্কআউট",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "একই রেপ লক্ষ্য, প্রগ্রেশন ও পরিকল্পিত অবস্থান (প্রথম বা পরে), এবং চালু থাকলে লক্ষ্য RIR।",
   "Target RIR": "লক্ষ্য RIR",

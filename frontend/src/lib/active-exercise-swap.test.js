@@ -58,6 +58,22 @@ describe('safe active exercise swap', () => {
     expect(active.cur).toBe(1)
   })
 
+  it('treats a completed limb as logged work before replacing an ADP row', () => {
+    const partial = entry('bench', { sets: [{
+      sid: 'pair', w: 50, r: 24, done: false,
+      sides: { L: { w: 50, r: 12, done: true, at: 20 }, R: { w: 50, r: 12, done: false } },
+    }] })
+    const active = { cur: 0, entries: [partial, entry('row')] }
+
+    expect(swapActiveExercise(active, 0, replacement())).toEqual({ needsConfirmation: true, grouped: false, index: 0 })
+    expect(active.entries[0]).toBe(partial)
+    expect(partial.sets[0].sides.L).toEqual({ w: 50, r: 12, done: true, at: 20 })
+    expect(swapActiveExercise(active, 0, replacement(), { loggedConfirmed: true }))
+      .toEqual({ inserted: true, index: 1 })
+    expect(active.entries[0]).toBe(partial)
+    expect(active.entries[1].id).toBe('incline')
+  })
+
   it('requires an explicit grouped disposition before changing a logged group member', () => {
     const active = { cur: 0, entries: [entry('bench', { sg: 'pair', done: true }), entry('row', { sg: 'pair' }), entry('curl')] }
     const before = [...active.entries]

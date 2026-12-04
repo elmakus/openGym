@@ -141,7 +141,7 @@ object SetFix {
      * so the phone keeps the set's own heart rate. Null for a set not done, cardio, or a row gone.
      */
     fun correct(s: SessionState, ei: Int, si: Int, side: String?, to: Numbers, effort: EffortRating? = null,
-                now: Double, id: String, off: Long = 0): Pair<SessionState, Event?> {
+                now: Double, id: String, off: Long = 0, zeroEntered: Boolean = false): Pair<SessionState, Event?> {
         val w = s.workout ?: return s to null
         val e = w.entries.getOrNull(ei) ?: return s to null
         val row = e.sets.getOrNull(si) ?: return s to null
@@ -155,8 +155,15 @@ object SetFix {
             reps = null
             if ((row.w ?: 0.0) <= 0) weight = null       // a hold without weight stays without
         } else sec = null
-        return SessionCore.tick(s, ei, si, oneSide, weight, reps, sec, at, id, effort = effort)
+        return SessionCore.tick(s, ei, si, oneSide, weight, reps, sec, at, id, effort = effort, zeroEntered = zeroEntered)
     }
+}
+
+/** Whether a weight edit is the lifter's own zero: a step from a positive load, or a typed zero. */
+fun weightZeroEntered(previous: Double, next: Double, explicit: Boolean, kept: Boolean) = when {
+    next > 0 -> false
+    next == 0.0 && (explicit || previous > 0) -> true
+    else -> kept
 }
 
 /**
@@ -166,25 +173,34 @@ object SetFix {
  * the crown or the keypad has touched them, they are the lifter's and stay.
  */
 data class Draft(val key: String = "", val w: Double = 0.0, val r: Double = 0.0, val sec: Double = 30.0,
-                 val from: SetFix.Numbers? = null, val blankR: Boolean = false, val repsEdited: Boolean = false,
+                 val from: SetFix.Numbers? = null,
+                 /** The lifter moved this load to zero, or typed it: the tick carries the proof. */
+                 val zeroEntered: Boolean = false,
+                 val blankR: Boolean = false, val repsEdited: Boolean = false,
+                 /** Reps were touched even before hiding was on, so a later hidden snapshot must not blank them. */
                  val repsTouched: Boolean = false, val stableKey: String? = null) {
     val touchedReps get() = repsEdited || (from != null && r != (from.r ?: 0.0))
-    val touched: Boolean get() = from != null && (w != (from.w ?: 0.0) || touchedReps || sec != (from.sec ?: 0.0))
+    val touched: Boolean get() = zeroEntered || (from != null && (w != (from.w ?: 0.0) || touchedReps || sec != (from.sec ?: 0.0)))
+    fun withWeight(v: Double, explicit: Boolean = false): Draft =
+        copy(w = v, zeroEntered = weightZeroEntered(w, v, explicit, zeroEntered))
 }
 
 object Drafts {
-    /** Which set a draft belongs to: the workout, the exercise (not only its row: the phone may move it), the set, the side. */
-    fun key(wid: String?, exId: String?, ei: Int, si: Int?, side: String?) = "$wid#$exId#$ei#$si#$side"
+    /** Which set a draft belongs to: the workout, the exercise (not only its row: the phone may move it), the set, the side, and the unit its number is shown in. */
+    fun key(wid: String?, exId: String?, ei: Int, si: Int?, side: String?, sid: String? = null, unit: String? = null) =
+        "$wid#$exId#$ei#$si#$side#$sid" + (unit?.let { "#$it" } ?: "")
 
     /**
-     * The draft after the state changed: another set (or `force`) loads the plan's numbers; the
-     * same set keeps what is on the screen, unless the plan's numbers changed on the phone and
-     * nobody touched them here.
+     * The draft after the state changed: another set, side or unit (or `force`) loads the plan's
+     * numbers; the same set keeps what is on the screen, unless the plan's numbers changed on the
+     * phone and nobody touched them here.
      */
-    fun next(cur: Draft, key: String, w: Double, r: Double, sec: Double, force: Boolean = false, blankR: Boolean = false, stableKey: String? = null): Draft {
+    fun next(cur: Draft, key: String, w: Double, r: Double, sec: Double, force: Boolean = false,
+             blankR: Boolean = false, stableKey: String? = null): Draft {
+        // The row's sid names the set across a reorder; fall back to its position while there is none.
         val resolved = if (stableKey != null && (blankR || cur.key == stableKey)) stableKey else key
         val plan = SetFix.Numbers(w, r, sec)
-        val fresh = Draft(resolved, w, r, sec, plan, blankR, stableKey = stableKey)
+        val fresh = Draft(resolved, w, r, sec, plan, blankR = blankR, stableKey = stableKey)
         val same = cur.key == resolved || (blankR && stableKey != null &&
             (cur.stableKey == stableKey || (cur.stableKey == null && cur.key == key)))
         if (force || !same) return fresh

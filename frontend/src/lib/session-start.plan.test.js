@@ -383,12 +383,30 @@ describe('compatible workouts', () => {
     expect(loads(b)).toEqual([52.5, 52.5, 52.5, 52.5])
     expect(st).toEqual(before)
   })
+  it('shares membership across set counts but retains the native linear plan reset', () => {
+    const st = compatible([routine('A', { prog: 'linear', sets: 1, reps: 5, repsMin: undefined }), routine('B', { prog: 'linear', sets: 3, reps: 5, repsMin: undefined })])
+    train(st, ['A'], { w: 90, r: 5 })
+    const [native] = start({ ...st, lastFrom: 'routine' }, ['B'])
+    expect(loads(native)).toEqual([90,90,90])
+    const [any] = start({ ...st, lastFrom: 'any' }, ['B'])
+    expect(loads(any)).toEqual([92.5,92.5,92.5])
+    const [shared] = start(st, ['B'])
+    expect(shared.plan.kind).toBe('hold')
+    expect(loads(shared)).toEqual(loads(native))
+  })
   it('does not borrow a different rep target, policy, RIR pair or planned position', () => {
     for (const [patch, leading] of [[{ repsMin: 10 }, false], [{ prog: 'linear' }, false], [{ rirMax: 3 }, false], [{}, true]]) {
       const st = compatible([routine('A'), routine('B', patch, leading)])
       train(st, ['A'], { w: 50, r: 12 })
       expect(loads(start(st, ['B']).at(-1))).toEqual([45, 45, 45])
     }
+  })
+  it('keeps an absent RIR distinct from an explicitly configured pair', () => {
+    const st = compatible([routine('A'), routine('B', { rirMin: undefined, rirMax: undefined })])
+    train(st, ['A'], { w: 50, r: 12 })
+    expect(loads(start(st, ['B'])[0])).toEqual([45,45,45])
+    st.targetRirEnabled = false
+    expect(loads(start(st, ['B'])[0])).toEqual([52.5,52.5,52.5])
   })
   it('ignores stored targets when Target RIR is off, without deleting them', () => {
     const st = compatible([routine('A'), routine('B', { rirMax: 3 })], { targetRirEnabled: false })

@@ -5,6 +5,8 @@
 // an old pull-up stays comparable with today's.
 import { exerciseOf, isAssisted } from './exercises.js'
 import { bodyweightAt } from './bodyweight.js'
+import { readingsOf, readingAt, dayOf } from './weigh-ins.js'
+import { frozenAdpValue } from '../../../api/weight-units.js'
 
 export const countsBodyweight = S => S?.volumeBodyweight === true
 
@@ -68,4 +70,33 @@ export function bodyweightFor(w, S) {
     return pts.length ? Number(pts.reduce((a, b) => (String(b.d) >= String(a.d) ? b : a)).w) : 0
   }
   return bodyweightAt(log, at, Infinity) || 0
+}
+
+// ADP freezes the body weight an exposure is judged against. Unlike bodyweightFor, this never
+// interpolates or reaches forward: a session uses the weight checked in for it, else the newest
+// reading taken at or before its start within the native 30-day freshness window. 0 is "none".
+// A pre-freeze record can still carry the workout's own recorded weight. An
+// explicit frozen unknown wins too; historical reads must never consult today's log.
+export function recordedAdpBw(w, unit = 'kg') {
+  const value = Number(w && Object.hasOwn(w, 'adpBw') ? frozenAdpValue(w.adpBw, unit) : w?.bw)
+  return Number.isFinite(value) && value > 0 ? value : 0
+}
+
+const ADP_BW_MAX_AGE_DAYS = 30
+export function bodyweightForAdp(w, S) {
+  const own = Number(w?.bw)
+  if (Number.isFinite(own) && own > 0) return own
+  const at = Number.isFinite(w?.start) ? w.start : new Date(w?.d + 'T00:00:00').getTime()
+  if (!Number.isFinite(at)) return 0
+  const limit = ADP_BW_MAX_AGE_DAYS * 86400000
+  let best = null
+  for (const b of Array.isArray(S?.bodyweight) ? S.bodyweight : []) {
+    for (const r of readingsOf(b)) {
+      // readingsOf gives a legacy row a clock time only when its stamp is on its own day.
+      const t = !Array.isArray(b.ins) && r.at ? r.t : readingAt(b.d, r.at)
+      if (!Number.isFinite(r.w) || !(r.w > 0) || (!r.at && b.d === dayOf(at)) || !Number.isFinite(t) || t > at || at - t > limit) continue
+      if (!best || t > best.t) best = { w: Number(r.w), t }
+    }
+  }
+  return best ? best.w : 0
 }

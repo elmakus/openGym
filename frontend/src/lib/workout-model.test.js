@@ -19,6 +19,15 @@ describe('phaseForSet / isWarmupRow', () => {
 })
 
 describe('per-side load provenance', () => {
+  it('keeps the untick timestamp on one limb when the other limb changes', () => {
+    const row = makeSideSet({ w: 20, r: 16 })
+    row.sides.L.eat = 90
+    const next = toggleSide(row, 'R')
+    expect(next.sides.L).toMatchObject({ done: false, eat: 90 })
+    expect(next.sides.R.done).toBe(true)
+    expect(setSideField(next, 'R', 'r', 9).sides.L.eat).toBe(90)
+  })
+
   it('survives aggregate resync when the other side changes', () => {
     const row = makeSideSet({ w: 20, r: 16 })
     row.sides.R.weightOrigin = WEIGHT_ORIGIN_MANUAL
@@ -243,6 +252,13 @@ describe('makeSideSet', () => {
     const s = makeSideSet({ w: 20, r: 10, rir: 2 })
     expect(s.rir).toBeUndefined()
     expect(s.rpe).toBeUndefined()
+  })
+
+  it('does not turn an aggregate zero into proof for either limb', () => {
+    const s = makeSideSet({ w: 0, r: 16, adpZero: true })
+    expect(s.sides.L.adpZero).toBeUndefined()
+    expect(s.sides.R.adpZero).toBeUndefined()
+    expect(s.adpZero).toBeUndefined()
   })
 })
 

@@ -108,6 +108,7 @@ describe('the fixture', () => {
     expect(new Set(evs.map(e => e.id)).size).toBe(11)
     expect(evs.map(e => e.type)).toEqual(['weighIn', 'start', 'setDone', 'setDone', 'setDone', 'setHr', 'setDone', 'setDone', 'setDone', 'setDone', 'finish'])
     expect(evs[1]).toMatchObject({ routineIds: ['r-push'], wid: 'watch-off-1', bw: 80.5 })
+    expect(evs.filter(e => e.type === 'setDone' && e.w != null).map(e => e.unit)).toEqual(Array(6).fill('kg'))
   })
 })
 
@@ -124,10 +125,12 @@ describe('a workout logged on the watch with no phone at all', () => {
     expect(P.saves).toBeGreaterThan(0)
   })
 
-  it('in pieces, out of order and twice over: sets before their start wait, the finish overtakes sets, the end is the same', async () => {
+  it.each([false, true])('in pieces, out of order and twice over: sets wait for start, finish overtakes sets (legacy unitless: %s)', async legacy => {
     const P = phone(), Q = nativeQueue()
     _setWatchPluginForTest(Q.plugin, P.get)
-    const ev = Object.fromEntries(offline().map(e => [e.seq, e]))
+    const events = offline()
+    if (legacy) for (const e of events) if (e.type === 'setDone') delete e.unit
+    const ev = Object.fromEntries(events.map(e => [e.seq, e]))
     // two sets get through before the start: they wait, unacknowledged
     Q.put(ev[4], ev[3])
     await settle()

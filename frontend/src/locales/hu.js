@@ -1,5 +1,8 @@
 // Hungarian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "No heavier weight is available.": "Nincs elérhető nehezebb súly.",
+  "No lighter weight is available.": "Nincs elérhető könnyebb súly.",
+  "No suitable weight is available.": "Nincs elérhető megfelelő súly.",
   "Compatible workouts": "Kompatibilis edzések",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Azonos ismétlési cél, progresszió és tervezett hely (első vagy későbbi), valamint cél-RIR, ha be van kapcsolva.",
   "Target RIR": "Cél: RIR",

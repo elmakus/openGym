@@ -7,6 +7,7 @@ import Workout, { deleteActiveSet, undoDeleteSet, copyActiveSet, removeActiveExe
 import { DEF, useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { closeOpenRow } from '../lib/use-swipe-row.js'
+import { applyEvents, bindWatchAppActions, ensureWatchSet, _resetWatchSync } from '../lib/watch-sync.js'
 
 // Swipe on sets (v1.3.11): swipe toward the start removes a set with an Undo, toward the end
 // copies it. These cover the store paths the swipe, the set menu and the Undo share, the guards
@@ -111,6 +112,45 @@ describe('removing a set, and Undo', () => {
     setActive([entry('1001', [row(40, false, { phase: 'warmup', warmup: true }), row(80), row(80)])])
     deleteActiveSet(0, 0)
     expect(toast()).toBe('Warm-up gone.')
+  })
+
+  it.each([false, true])('uses the surviving SID for ADP Undo after a duplicate moves (owner removed: %s)', ownerRemoved => {
+    const planned = { policy: 'adp', reps: 12, repsMin: 8, adpGoal: null }
+    setActive([
+      entry('0025', [row(50, true, { sid: 'anchor', at: 100 }), row(50, false, { sid: 'owner' })], { planned }),
+      entry('0025', [row(60, true, { sid: 'other', at: 200 })], { planned }),
+    ])
+    expect(deleteActiveSet(0, 0)).toBe(true)
+    useStore.getState().update(s => {
+      s.active.entries.reverse()
+      if (ownerRemoved) s.active.entries.pop()
+    }, false)
+    act(() => useUI.getState().runToastAction())
+    expect(sets().map(r => r.sid)).toEqual(['other'])
+    if (ownerRemoved) expect(toast()).toBe('Too late, that one’s gone')
+    else expect(sets(1).map(r => r.sid)).toEqual(['anchor', 'owner'])
+  })
+
+  it('does not re-create a removed ADP anchor from the watch dispatcher, but Undo restores it', () => {
+    _resetWatchSync()
+    const planned = { policy: 'adp', reps: 12, repsMin: 8, adpGoal: null }
+    setActive([entry('0025', [row(50, true, { sid: 'anchor', at: 100 }), row(50, false, { sid: 'open' })], { planned })])
+    render()
+    const unbind = bindWatchAppActions({
+      ensureSet: (where, fields) => useStore.getState().update(s => ensureWatchSet(s, where, null, fields), false),
+    })
+    try {
+      act(() => { expect(deleteActiveSet(0, 0)).toBe(true) })
+      const ev = { id: 'delayed-tick', type: 'setDone', wid: 'swipe-test', exId: '0025',
+        sid: 'anchor', entryIdx: 0, setIdx: 0, w: 50, r: 12, at: 100, unit: 'kg' }
+      act(() => { expect(applyEvents([ev], useStore.getState)).toEqual([ev.id]) })
+      expect(sets().map(r => r.sid)).toEqual(['open'])
+      act(() => applyEvents([{ ...ev, id: 'offline-set', sid: 'new-offline-set', at: 200, setIdx: 1 }], useStore.getState))
+      expect(sets()[1]).toMatchObject({ sid: 'new-offline-set', done: true, at: 200 })
+      act(() => useUI.getState().runToastAction())
+      expect(sets()[0]).toMatchObject({ sid: 'anchor', r: 8, w: 50, at: 100, done: true })
+      expect(useStore.getState().S.active).not.toHaveProperty('adpDeferred')
+    } finally { unbind() }
   })
 
   it('keeps the last set of a live session, and lets the editor of a saved workout take it', () => {

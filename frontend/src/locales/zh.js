@@ -1,5 +1,8 @@
 // Simplified Chinese UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "No heavier weight is available.": "没有可用的更重重量。",
+  "No lighter weight is available.": "没有可用的更轻重量。",
+  "No suitable weight is available.": "没有合适的可用重量。",
   "Compatible workouts": "兼容的训练",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "相同的次数目标、进阶方式及计划位置（第一个动作或之后），若启用目标 RIR，也须相同。",
   "Target RIR": "目标 RIR",

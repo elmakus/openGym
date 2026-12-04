@@ -1,5 +1,8 @@
 // Lithuanian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "No heavier weight is available.": "Nėra didesnio svorio.",
+  "No lighter weight is available.": "Nėra mažesnio svorio.",
+  "No suitable weight is available.": "Nėra tinkamo svorio.",
   "Compatible workouts": "Suderinamos treniruotės",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Tas pats pakartojimų tikslas, progresija ir planuota vieta (pirmas pratimas ar vėlesnis), taip pat tikslinis RIR, jei įjungtas.",
   "Target RIR": "Tikslas RIR",

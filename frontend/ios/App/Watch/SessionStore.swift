@@ -89,6 +89,10 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
     /// What happened to the animations, newest last (the hidden debug screen).
     @Published private(set) var clipLog: [String] = []
     @Published var weight: Double = 0 { didSet { if weight != oldValue { ackRestOver() } } }
+    /// The lifter moved this draft's load to zero, or typed it: the tick carries the proof.
+    private var weightZeroEntered = false
+    /// The set that proof belongs to: a snapshot of the same row keeps it, a new row or side drops it.
+    private var weightZeroKey: String?
     @Published var reps: Double = 0 { didSet { if reps != oldValue { ackRestOver() } } }
     @Published private(set) var repsBlank = false
     private var repsEdited = false
@@ -346,7 +350,7 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
         }
         let unit = e.weightUnit(w.unit)
         if s.hidesReps(s.sideUp) {
-            let key = "\(w.id):\(s.sid ?? "\(entryIndex):\(e.id):\(si)"):\(s.sideUp ?? "")"
+            let key = "\(workout?.id ?? ""):\(s.sid ?? "\(entryIndex):\(e.id):\(si)"):\(s.sideUp ?? "")"
             reps = repsEdited && repsTargetKey == key ? self.reps : nil
         }
         let times: String? = (reps ?? 0) > 0 ? "× \(formatNumber(reps ?? 0))" : nil
@@ -401,6 +405,8 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
     @Published private(set) var fixSide: String?
     /// What was logged, to tell whether anything changed.
     private var fixFrom: SetFix.Numbers?
+    /// The lifter moved this logged load to zero, or typed it: the correction carries the proof.
+    private var fixZeroEntered = false
 
     /// The set on the set page: the one being fixed, else the one up next.
     var shownRef: SetRef? {
@@ -463,12 +469,21 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
         fixR = n.r ?? 0
         fixSec = n.sec ?? 0
         fixEffort = nil
+        fixZeroEntered = false
+    }
+
+    /// A weight typed or turned on a logged set: only a real edit to zero proves a failed load.
+    func editFixWeight(_ v: Double, explicit: Bool = false) {
+        let was = fixW
+        let kept = fixZeroEntered
+        fixW = v
+        fixZeroEntered = SessionCore.weightZeroEntered(previous: was, next: v, explicit: explicit, kept: kept)
     }
 
     /// Whether the numbers on a set being fixed differ from what was logged.
     var fixChanged: Bool {
         guard let f = fixFrom, viewing != nil else { return false }
-        return fixW != (f.w ?? 0) || fixR != (f.r ?? 0) || fixSec != (f.sec ?? 0) || fixEffort != nil
+        return fixZeroEntered || fixW != (f.w ?? 0) || fixR != (f.r ?? 0) || fixSec != (f.sec ?? 0) || fixEffort != nil
     }
 
     /// Save on a set being fixed: the phone gets it as the set done again (SetFix.correct).
@@ -477,7 +492,8 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
         let rated = effortKind.flatMap { k in fixEffort.map { Effort.Rating(kind: k, value: $0) } }
         let (next, event) = SetFix.correct(state, entry: ref.entry, set: ref.set, side: fixSide,
                                            to: SetFix.Numbers(w: fixW, r: fixR, sec: fixSec), effort: rated,
-                                           now: Date().timeIntervalSince1970 * 1000, id: UUID().uuidString, off: off)
+                                           now: Date().timeIntervalSince1970 * 1000, id: UUID().uuidString, off: off,
+                                           zeroEntered: fixZeroEntered)
         guard let ev = event else { return }
         send(event: ev)
         state = next
@@ -486,7 +502,7 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
         fixFrom = nil
         noteActivity()
         Haptics.done()
-        loadTargets()
+        loadTargets(resetZero: true)
     }
 
     /* ---------- the effort, rated during the rest ---------- */
@@ -609,6 +625,12 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
             let before = self.state
             let next = SessionCore.applySnapshot(before, snap)
             self.state = next
+            // A fix open while the phone changes the unit: load its numbers again, never relabel them.
+            if let ref = self.viewing {
+                let was = before.workout.flatMap { w in w.entries.indices.contains(ref.entry) ? w.entries[ref.entry].weightUnit(w.unit) : nil }
+                let now = next.workout.flatMap { w in w.entries.indices.contains(ref.entry) ? w.entries[ref.entry].weightUnit(w.unit) : nil }
+                if was != now { self.loadFix() }
+            }
             self.reportRoutines()
             // Discarded there (#776): nothing of it is saved, and there is nothing to sum up. Also
             // when the phone already runs the next workout (no snapshot without one in between):
@@ -707,16 +729,38 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
         }
     }
 
-    /// The weight and reps the crown starts from: the set's own target.
-    func loadTargets() {
+    /// The set the draft's weight belongs to: the workout, the exercise, the set and the side.
+    private var weightKey: String? {
+        guard let w = workout, let e = entry, let si = setIndex else { return nil }
+        return "\(w.id ?? "")#\(e.id)#\(entryIndex)#\(si)#\(e.sets[si].sid ?? "")#\(e.sets[si].sideUp ?? "")"
+    }
+
+    /// A weight typed or turned on the set up next: only a real edit to zero proves a failed load.
+    func editWeight(_ v: Double, explicit: Bool = false) {
+        let was = weight
+        let kept = weightZeroEntered
+        weight = v
+        weightZeroEntered = SessionCore.weightZeroEntered(previous: was, next: v, explicit: explicit, kept: kept)
+        weightZeroKey = weightZeroEntered ? weightKey : nil
+    }
+
+    /// The weight and reps the crown starts from: the set's own target. A same-row snapshot keeps a
+    /// zero the lifter edited; a new row, side or forced reload starts from the plan again.
+    func loadTargets(resetZero: Bool = false) {
         // A set being fixed that is no longer done (unticked on the phone): nothing left to fix.
         if let v = viewing, fixRow(v) == nil { viewing = nil }
-        guard let e = entry else { repsTargetKey = nil; return }
+        guard let e = entry else {
+            weightZeroEntered = false
+            weightZeroKey = nil
+            repsTargetKey = nil
+            return
+        }
+        let key = weightKey
         let si = setIndex
         let s = si.map { e.sets[$0] } ?? e.sets.last
         let side = s?.sideUp
-        let key = "\(workout?.id ?? ""):\(s?.sid ?? "\(entryIndex):\(e.id):\(si ?? -1)"):\(side ?? "")"
-        if key != repsTargetKey { repsEdited = false; repsTouched = false; repsTargetKey = key }
+        let repsKey = "\(workout?.id ?? ""):\(s?.sid ?? "\(entryIndex):\(e.id):\(si ?? -1)"):\(side ?? "")"
+        if repsKey != repsTargetKey { repsEdited = false; repsTouched = false; repsTargetKey = repsKey }
         let hidden = s?.hidesReps(side) == true
         if hidden && repsTouched { repsEdited = true }
         let targetReps: Double
@@ -731,6 +775,17 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
         if !repsEdited { reps = targetReps; repsTouched = false }
         repsBlank = hidden && !repsEdited
         seconds = s?.sec ?? 30
+        if resetZero || key == nil || key != weightZeroKey || weight > 0 {
+            weightZeroEntered = false
+            weightZeroKey = nil
+        }
+    }
+
+    func editReps(_ value: Double) {
+        repsTouched = true
+        repsEdited = repsBlank || repsEdited
+        repsBlank = false
+        reps = value
     }
 
     func editReps(_ value: Double) {
@@ -769,7 +824,8 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
         let off = self.off
         let nowMs = now.timeIntervalSince1970 * 1000
         let (next, event0) = SessionCore.tick(state, entry: ei, set: si, side: side, w: tw, r: tr, sec: tsec,
-                                              at: nowMs, id: UUID().uuidString, hr: hr, off: off)
+                                              at: nowMs, id: UUID().uuidString, hr: hr, off: off,
+                                              zeroEntered: weightZeroEntered && weightZeroKey == weightKey)
         let (to, rest) = SessionCore.next(after: next, entry: ei, set: si)
         let restFor = e.restSec ?? w.restSec
         let rests = rest && restFor > 0 && to < (next.workout?.entries.count ?? 0)
@@ -803,7 +859,7 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
         lastRated = nil
         lastStep = 1
         if to != ei { state.entryIndex = to }
-        loadTargets()
+        loadTargets(resetZero: true)
         overviewIfDone()
         // A hold with no rest after it (the other side, or the rest timer off): the next one counts in.
         if heldFor != nil && !rested { autoHoldIfDue() }
@@ -845,7 +901,7 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
             let (to, _) = SessionCore.next(after: state, entry: ei, set: si)
             state.entryIndex = to
         }
-        loadTargets()
+        loadTargets(resetZero: true)
         overviewIfDone()
         Haptics.skip()
     }

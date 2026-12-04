@@ -26,6 +26,36 @@ beforeEach(() => { localStorage.clear(); _resetWatchSync() })
 afterEach(() => _resetWatchSync())
 
 describe('the snapshot', () => {
+  it('carries exact ADP zero intent for a stable open row, not a default or unrelated zero', () => {
+    const rows = [
+      { sid: 'a', w: 0, r: 8, adpZero: true, done: false },
+      { sid: 'b', w: 0, r: 8, done: false },
+      { sid: 'c', w: 0, r: 8, adpZero: true, done: true },
+      { w: 0, r: 8, adpZero: true, done: false },
+      { sid: 'd', w: 0.00001, r: 8, adpZero: true, done: false },
+    ]
+    const entry = { id: '0841', planned: { policy: 'adp' }, sets: rows }
+    const st = state({ exUnits: { '0841': { unit: 'lb' } }, active: { id: 'w', entries: [entry] } })
+    const e = buildSnapshot(st).active.entries[0]
+    expect(e.adp).toBe(true)
+    expect(e.sets[0]).toMatchObject({ sid: 'a', w: 0, zeroIntent: true })
+    for (const row of e.sets.slice(1)) expect(row).not.toHaveProperty('zeroIntent')
+    const ordinary = buildSnapshot({ ...st, active: { ...st.active, entries: [{ ...entry, planned: { policy: 'double' } }] } }).active.entries[0]
+    expect(ordinary).not.toHaveProperty('adp')
+    expect(ordinary.sets[0]).not.toHaveProperty('zeroIntent')
+  })
+
+  it('keeps captured zero intent separate for the two sides of the same ADP row', () => {
+    const side = { w: 0, r: 4, done: false }
+    const entry = { id: '0841', target: { side: true }, planned: { policy: 'adp' }, sets: [
+      { sid: 'p', w: 0, r: 8, done: false, sides: { L: { ...side, adpZero: true }, R: side } },
+    ] }
+    const row = buildSnapshot(state({ active: { id: 'w', entries: [entry] } })).active.entries[0].sets[0]
+    expect(row).not.toHaveProperty('zeroIntent')
+    expect(row.sides.L).toMatchObject({ w: 0, zeroIntent: true })
+    expect(row.sides.R).not.toHaveProperty('zeroIntent')
+  })
+
   it.each([
     [false, false, false], [true, false, false], [false, true, false], [false, false, true],
     [true, true, false], [true, false, true], [false, true, true], [true, true, true],
@@ -213,7 +243,7 @@ describe('starting and finishing on the watch', () => {
   it('the phone keeps today\'s session and the other routines ready, built as Start builds them', () => {
     const S = { unit: 'kg', workouts: [], routines, week: { 2: 'r-push' }, dayPlan: {} }
     const ready = buildReady(S, '2026-10-13')   // a Tuesday
-    expect(ready.today).toMatchObject({ routineIds: ['r-push'], name: 'Push' })
+    expect(ready.today).toMatchObject({ routineIds: ['r-push'], name: 'Push', adpTargetRirEnabled: false })
     expect(ready.today.entries[0].sets).toHaveLength(3)
     expect(ready.others.map(o => o.routineIds)).toEqual([['r-pull']])
     const snap = buildSnapshot(S, { ready })
@@ -281,6 +311,14 @@ describe('starting and finishing on the watch', () => {
     S.active = null
     expect(applyEvents([ev], () => ({ S }))).toEqual(['s2'])
     expect(start).toHaveBeenCalledWith(['r'], expect.objectContaining({ id: 'watch-2', start: 1 }))
+  })
+
+  it.each([null, 'false', 0, 1, { enabled: true }])('ignores malformed ready mode %j without discarding the start', adpTargetRirEnabled => {
+    const start = vi.fn()
+    bindWatchAppActions({ start })
+    const ev = { id: 's1', type: 'start', wid: 'watch-1', at: 1, routineIds: ['r-push'], adpTargetRirEnabled }
+    expect(applyEvents([ev], () => ({ S: { active: null } }))).toEqual(['s1'])
+    expect(start).toHaveBeenCalledWith(['r-push'], { id: 'watch-1', start: 1 })
   })
 })
 

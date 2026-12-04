@@ -1,5 +1,8 @@
 // French UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "No heavier weight is available.": "Aucune charge plus lourde n’est disponible.",
+  "No lighter weight is available.": "Aucune charge plus légère n’est disponible.",
+  "No suitable weight is available.": "Aucune charge adaptée n’est disponible.",
   "Compatible workouts": "Entraînements compatibles",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Même objectif de répétitions, progression et position prévue (première ou suivante), et RIR cible si activé.",
   "Target RIR": "Objectif RIR",

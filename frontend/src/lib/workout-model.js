@@ -242,12 +242,37 @@ export function completedVolumeOf(set) {
   return (Number(set.w) || 0) * (Number(set.r) || 0) + extraVolumeOf(set)
 }
 
+// A missing/default zero is not a measured load. Preserve proof only on the same zero,
+// or record an explicit zero edit. An explicit false (cleared input) revokes the proof.
+export function stampAdpZero(row, previousWeight, adp, zeroEntered) {
+  if (adp && row.w === 0 && (zeroEntered === true ||
+    (zeroEntered !== false && previousWeight === 0 && row.adpZero === true))) row.adpZero = true
+  else delete row.adpZero
+  return row
+}
+
+// A delayed completion without both captured numbers keeps the native history row, but
+// cannot establish a factual ADP anchor. A complete later log can establish it.
+export function stampAdpUnverified(row, w, r) {
+  if (Number.isFinite(w) && Number.isFinite(r)) delete row.adpUnverified
+  else if (!row.done) row.adpUnverified = true
+  return row
+}
+
 const sideOf = value => {
   const v = objectOf(value)
   const out = { w: Number(v.w) || 0, r: Number(v.r) || 0, done: v.done === true }
   if (v.rir != null) out.rir = v.rir
   if (v.rpe != null) out.rpe = v.rpe
+  if (Number.isFinite(v.at)) out.at = v.at
+  if (Number.isFinite(v.eat)) out.eat = v.eat
   if (v.weightOrigin === WEIGHT_ORIGIN_MANUAL) out.weightOrigin = WEIGHT_ORIGIN_MANUAL
+  if (v.adpWeight) out.adpWeight = v.adpWeight
+  if (v.adpReps) out.adpReps = v.adpReps
+  if (v.adpUnverified === true) out.adpUnverified = true
+  if (typeof v.adpEffort === 'boolean') out.adpEffort = v.adpEffort
+  if (v.w === 0 && v.adpZero === true) out.adpZero = true
+  if (!v.done && (v.w === 0 || v.w == null) && v.adpZeroIntent === true) out.adpZeroIntent = true
   // A side can carry its own intensifier (issue #60): drop-sets and rest-pause bursts are logged
   // per limb, exactly like the main set, so the same {type, drops, clusters} shape rides on the
   // side. Reuses the row-level helpers below (addDrop/dropsOf/…), which read this very shape.
@@ -281,6 +306,8 @@ export function syncSideAggregate(row) {
   const L = sideOf(base.sides.L)
   const R = sideOf(base.sides.R)
   const out = { ...base, sides: { L, R }, r: L.r + R.r, w: Math.max(L.w, R.w), done: L.done && R.done }
+  if (L.adpZero === true && R.adpZero === true) out.adpZero = true
+  else delete out.adpZero
   // The row's effort tail shows the harder side: fewer reps in reserve (lower RIR) or a higher RPE.
   // Only one scale is ever in play, matching how a straight row carries rir XOR rpe.
   delete out.rir; delete out.rpe
@@ -303,8 +330,19 @@ export function setSideField(row, side, field, value) {
   if (!isSideSet(base) || (side !== 'L' && side !== 'R')) return { ...base }
   const cur = { ...sideOf(base.sides[side]) }
   if (value == null && (field === 'rir' || field === 'rpe')) delete cur[field]
-  else cur[field] = value
+  else {
+    // A newly logged rating replaces the previous scale on this side only.
+    if (value != null && (field === 'rir' || field === 'rpe')) delete cur[field === 'rir' ? 'rpe' : 'rir']
+    cur[field] = value
+  }
   return syncSideAggregate({ ...base, sides: { ...base.sides, [side]: cur } })
+}
+
+// An explicit rep edit is no longer an inherited ADP hint.
+export function markAdpRepEdited(row, side) {
+  if (!isSideSet(row)) return { ...row, adpReps: { manual: true } }
+  const mark = key => side && side !== key ? row.sides[key] : { ...row.sides[key], adpReps: { manual: true } }
+  return syncSideAggregate({ ...row, sides: { L: mark('L'), R: mark('R') } })
 }
 
 // Flip one side's done tick, resyncing the row's own done (true only when both sides are).
@@ -425,4 +463,122 @@ export function modeForEntry(entry, fallback = null) {
   const targetMode = inferredMode(target)
   if (targetMode) return targetMode
   return fallback == null ? modeForSet(source, target) : normalizeMode(fallback)
+}
+
+// Stable workout-row identity (#1162), shared by the native logging surfaces.
+
+// Each set row of the running workout has an id of its own (`sid`), given here and sent with the
+// snapshot. Native events name a set by it (a watch makes one up for a set it adds), so a set
+// keeps its identity when rows are added, removed or moved, and the same exercise twice in one
+// workout is two exercises. The position (entryIdx, setIdx) still goes along, for a watch or a
+// phone that has no ids yet. Saved with the workout like a set's `at`.
+const SID_RE = /^[A-Za-z0-9_-]{1,40}$/
+export const sidOk = v => typeof v === 'string' && SID_RE.test(v)
+let sidN = 0
+// Short: a Garmin's whole snapshot is 4 KB. Unique within a workout is all it needs to be.
+const newSid = () => 's' + Math.floor(Math.random() * 2176782336).toString(36).padStart(6, '0') + (++sidN).toString(36)
+/** Whether some row of `A` has no id, or one another row has too. */
+export function needsSetIds (A) {
+  if (!A || !Array.isArray(A.entries) || A.editingWorkoutId || A.backfill) return false
+  const seen = new Set()
+  for (const e of A.entries) for (const s of e?.sets || []) {
+    if (!s || typeof s !== 'object') continue
+    if (!sidOk(s.sid) || seen.has(s.sid)) return true
+    seen.add(s.sid)
+  }
+  return false
+}
+/**
+ * Gives every row of the running workout `A` (a draft) an id, and a copied row a new one: of two
+ * rows with the same id the first keeps it (a copy goes in after what it copies). Returns whether
+ * anything changed.
+ */
+export function ensureSetIds (A) {
+  if (!needsSetIds(A)) return false
+  const seen = new Set()
+  for (const e of A.entries) for (const s of e?.sets || []) {
+    if (!s || typeof s !== 'object') continue
+    if (!sidOk(s.sid) || seen.has(s.sid)) s.sid = newSid()
+    seen.add(s.sid)
+  }
+  return true
+}
+/** [entry index, set index] of the row with id `sid` in workout `w`, else null. */
+export function rowBySid (w, sid) {
+  if (!sidOk(sid) || !Array.isArray(w?.entries)) return null
+  for (let i = 0; i < w.entries.length; i++) {
+    const sets = w.entries[i]?.sets || []
+    for (let j = 0; j < sets.length; j++) if (sets[j]?.sid === sid) return [i, j]
+  }
+  return null
+}
+
+/**
+ * The one row `sid` names in `w`, also among deferred occurrences: null when there is none,
+ * false when it is repeated or belongs to another exercise. A conflicting identity is not a
+ * missing row, so the logging surfaces must not fall back to its old position.
+ */
+export function uniqueRowBySid (w, sid, exId) {
+  if (!sidOk(sid)) return false
+  let hit = null, count = 0
+  for (const [i, entry] of (Array.isArray(w?.entries) ? w.entries : []).entries()) {
+    for (const [j, row] of (Array.isArray(entry?.sets) ? entry.sets : []).entries()) if (row?.sid === sid) {
+      if (++count > 1 || (exId != null && entry.id !== exId)) return false
+      hit = [i, j]
+    }
+  }
+  for (const entry of Array.isArray(w?.adpDeferred) ? w.adpDeferred : []) {
+    for (const row of Array.isArray(entry?.sets) ? entry.sets : []) if (row?.sid === sid) {
+      if (++count > 1 || (exId != null && entry.id !== exId)) return false
+    }
+  }
+  return hit
+}
+
+
+// A known occurrence may still receive a tick from a disconnected watch after it is removed.
+// Retain only its frozen plan and row identities/shape, never a completed fact or zero proof.
+export function deferredAdpEntry(entry, unit) {
+  if (entry?.planned?.policy !== 'adp' || !Object.hasOwn(entry.planned, 'adpGoal')
+    || !Array.isArray(entry.sets) || !entry.sets.some(row => sidOk(row?.sid))) return null
+  const blank = () => ({ w: null, r: null, done: false })
+  const open = row => ({
+    ...blank(),
+    ...(!row?.done && Number.isFinite(row?.eat) ? { eat: row.eat } : {}),
+    ...(!row?.done && (row?.w === 0 && row.adpZero === true
+      || (row?.w === 0 || row?.w == null) && row?.adpZeroIntent === true) ? { adpZeroIntent: true } : {}),
+  })
+  return {
+    id: entry.id, target: entry.target || null,
+    planned: entry.sessionTarget ? { ...entry.planned, sessionTarget: true } : entry.planned,
+    ...(unit === 'kg' || unit === 'lb' ? { adpUnit: unit } : {}),
+    ...(entry.rid ? { rid: entry.rid } : {}),
+    ...(entry.noProg === true ? { noProg: true } : {}),
+    ...(entry.brand ? { brand: entry.brand } : {}),
+    ...(entry.muscleSnapshot ? { muscleSnapshot: entry.muscleSnapshot } : {}),
+    topW: null,
+    sets: entry.sets.map(row => ({
+      ...open(row),
+      ...(sidOk(row?.sid) ? { sid: row.sid } : {}),
+      ...(isWarmupRow(row) ? { phase: 'warmup' } : {}),
+      ...(setType(row) !== 'straight' ? { type: setType(row) } : {}),
+      ...(Array.isArray(row?.bands) && row.bands.length ? { bands: [...row.bands] } : {}),
+      ...(isSideSet(row) ? { sides: { L: open(row.sides.L), R: open(row.sides.R) } } : {}),
+    })),
+  }
+}
+
+export function deferActiveAdpEntry(active, entry, unit) {
+  if (!active || active.editingWorkoutId || active.backfill) return
+  const deferred = deferredAdpEntry(entry, unit)
+  if (deferred) active.adpDeferred = [...(Array.isArray(active.adpDeferred) ? active.adpDeferred : []),
+    entry.sets.some(hasCompletedWork) ? { ...deferred, removed: true } : deferred]
+}
+
+// Removing an unlogged row must still allow a genuine completion from an offline watch.
+export function deferRemovedAdpRows(active, entry, rows, unit) {
+  if (entry.planned?.policy !== 'adp' || active.editingWorkoutId || active.backfill) return
+  const sets = rows.filter(row => hasCompletedWork(row) || row.eat || row.sides?.L?.eat || row.sides?.R?.eat)
+  const context = deferredAdpEntry({ ...entry, sets }, unit)
+  if (context) (active.adpDeferred ??= []).push({ ...context, removed: true, rowRemoval: true })
 }

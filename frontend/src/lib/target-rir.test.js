@@ -54,6 +54,9 @@ describe('target RIR is an optional plan, not actual effort', () => {
   it('keeps a cardio movement prescribed in reps on shared-plan round trip', () => {
     const bundle = buildPlanBundle(state([{ id: '4918', mode: 'reps', sets: 2, reps: 10, ...goal }]), 'Reps')
     expect(parsePlan(bundle, 'lb').routines[0].ex[0]).toMatchObject({ mode: 'reps', reps: 10, ...goal })
+    const withoutGoal = buildPlanBundle(state([{ id: '4918', mode: 'reps', sets: 2, reps: 10 }]), 'Reps')
+    expect(parsePlan(withoutGoal, 'lb').routines[0].ex[0]).toMatchObject({ mode: 'reps', reps: 10 })
+    expect(parsePlan(withoutGoal, 'lb').routines[0].ex[0]).not.toHaveProperty('rirMin')
   })
   it('round-trips through shared plans in another weight unit and strips invalid targets', () => {
     const bundle = buildPlanBundle(state([{ ...slot, ...goal }]), 'Push')

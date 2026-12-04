@@ -47,7 +47,7 @@ it('keeps the blank rep controls in the Lock Screen and Android button limits an
   expect(bytes(live)).toBeLessThanOrEqual(LA.LIVE_BUDGET)
   const plus = LA.liveActionEvent('rUp', profile, { workoutScreen: false })
   expect(plus).toMatchObject({ type: 'adjust', value: 8, sid: 'lift', revealR: ['set'] })
-  expect(LA.applyAdjust(profile, 0, 0, 'r', plus.value, undefined, plus)).toBe(true)
+  expect(LA.applyAdjust(profile, 0, 0, 'r', plus.value, plus)).toBe(true)
   expect(LA.buildLiveActivity(profile).state.cur).toMatchObject({ tv: { reps: '8' } })
   expect(LA.buildLiveActivity(profile).state.cur).not.toHaveProperty('blankR')
   expect(LA.buildLiveActivity(profile).state.cur.adj.r.step).toBe(1)
@@ -83,7 +83,7 @@ it('reveals both sides unchanged, then steps their total, with the existing per-
   expect(plus).toMatchObject({ value: 12, rSides: 'LR', revealR: ['L', 'R'] })
   const withAdjust = { ...profile, liveWidget: { buttons: { adjust: true } } }
   expect(LA.buildLiveActivity(withAdjust).state.cur.tv.reps).toBe('')
-  expect(LA.applyAdjust(profile, 0, 0, 'r', plus.value, plus.adjustSide, plus)).toBe(true)
+  expect(LA.applyAdjust(profile, 0, 0, 'r', plus.value, plus)).toBe(true)
   expect(A.entries[0].sets[0]).toMatchObject({ sides: { L: { r: 4 }, R: { r: 8 } }, repEntered: { L: true, R: true } })
   const shown = LA.buildLiveActivity(withAdjust).state.cur
   expect(shown.tv.reps).toBe('12')
@@ -92,7 +92,7 @@ it('reveals both sides unchanged, then steps their total, with the existing per-
   const next = LA.liveActionEvent('rUp', profile, { workoutScreen: false })
   expect(next).toMatchObject({ value: 14, rSides: 'LR' })
   expect(next).not.toHaveProperty('revealR')
-  expect(LA.applyAdjust(profile, 0, 0, 'r', next.value, next.adjustSide, next)).toBe(true)
+  expect(LA.applyAdjust(profile, 0, 0, 'r', next.value, next)).toBe(true)
   expect(A.entries[0].sets[0].sides).toMatchObject({ L: { r: 7 }, R: { r: 7 } })
 })
 
@@ -104,7 +104,7 @@ it('reaches the hidden right side and a delayed reveal never replaces a newer ac
   const row = A.entries[0].sets[0]
   row.sides.R.r = 13
   row.repEntered.R = true
-  expect(LA.applyAdjust(profile, 0, 0, 'r', reveal.value, reveal.adjustSide, reveal)).toBe(false)
+  expect(LA.applyAdjust(profile, 0, 0, 'r', reveal.value, reveal)).toBe(false)
   expect(A.entries[0].sets[0].sides.R.r).toBe(13)
 })
 
@@ -350,4 +350,17 @@ describe('the buttons, from any surface', () => {
     await new Promise(r => setTimeout(r, 1))
     expect(calls).toEqual([['finish']])
   })
+})
+
+it('requires a real live weight edit to prove an ADP zero and keeps its manual provenance', () => {
+  const row = { w: 0, r: 8, done: false }
+  const e = { id: '0017', planned: { policy: 'adp' }, sets: [row] }
+  const s = { active: { entries: [e] } }
+  LA.applyAdjust(s, 0, 0, 'w', 0)
+  expect(e.sets[0]).not.toHaveProperty('adpZero')
+  LA.applyAdjust(s, 0, 0, 'w', 5)
+  LA.applyAdjust(s, 0, 0, 'w', 0)
+  expect(e.sets[0]).toMatchObject({ w: 0, adpZero: true, weightOrigin: 'manual' })
+  LA.applyAdjust(s, 0, 0, 'w', 5)
+  expect(e.sets[0]).not.toHaveProperty('adpZero')
 })

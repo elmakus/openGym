@@ -70,7 +70,11 @@ test('page and watch meet in the mailbox, and only there', async t => {
   assert.equal((await call('GET', '/api/watch/box', { headers: { Authorization: 'Bearer ogw_nope' } })).status, 401);
 
   assert.deepEqual((await call('GET', '/api/watch/box', { headers: watch })).body, { json: null, at: 0 });
-  const snap = JSON.stringify({ v: 1, unit: 'kg', active: { id: 'w-1', name: 'Push', entries: [] }, ready: null });
+  const snap = JSON.stringify({
+    v: 1, unit: 'kg',
+    active: { id: 'w-1', name: 'Push', entries: [{ id: '0025', adp: true, sets: [{ sid: 's-zero', w: 0, zeroIntent: true }] }] },
+    ready: { today: { routineIds: ['r'], adpTargetRirEnabled: false }, others: [] },
+  });
   assert.equal((await call('PUT', '/api/watch/snapshot', { headers: page, body: { json: snap } })).status, 200);
   assert.equal((await call('PUT', '/api/watch/snapshot', { headers: page, body: { json: 'nope' } })).status, 400);
   assert.equal((await call('GET', '/api/watch/box', { headers: watch })).body.json, snap);
@@ -78,10 +82,16 @@ test('page and watch meet in the mailbox, and only there', async t => {
   const events = [
     { id: 'z-1', type: 'setDone', wid: 'w-1', exId: '0025', entryIdx: 0, setIdx: 0, w: 60, r: 8, at: 1, hr: { avg: 120, max: 130 } },
     { id: 'z-2', type: 'finish', wid: 'w-1', at: 2 },
+    { id: 'z-start', type: 'start', wid: 'watch-1', routineIds: ['r'], at: 3, adpTargetRirEnabled: false },
+    { id: 'z-zero', type: 'setDone', wid: 'watch-1', exId: '0025', entryIdx: 0, setIdx: 0, sid: 's-zero', side: 'L', w: 0, r: 8, at: 4, zeroEntered: true },
+    { id: 'z-legacy', type: 'start', wid: 'watch-2', routineIds: ['r'], at: 5 },
   ];
   const sent = await call('POST', '/api/watch/box', { headers: watch, body: { events } });
-  assert.deepEqual(sent.body.accepted, ['z-1', 'z-2']);
+  assert.deepEqual(sent.body.accepted, ['z-1', 'z-2', 'z-start', 'z-zero', 'z-legacy']);
   assert.equal(sent.body.json, snap, 'the snapshot rides along');
+  // A watch retry while the page is away leaves one original copy in the mailbox.
+  const retry = await call('POST', '/api/watch/box', { headers: watch, body: { events: events.slice(2, 4) } });
+  assert.deepEqual(retry.body.accepted, ['z-start', 'z-zero']);
   const got = await call('GET', '/api/watch/events', { headers: page });
   assert.deepEqual(got.body.events, events);
   assert.equal(got.body.paired, 1);
@@ -89,7 +99,7 @@ test('page and watch meet in the mailbox, and only there', async t => {
   const other = { Cookie: `gymsid=${mintSession('u_w_2')}`, 'Sec-Fetch-Site': 'same-origin' };
   assert.deepEqual((await call('GET', '/api/watch/events', { headers: other })).body.events, []);
 
-  await call('POST', '/api/watch/ack', { headers: page, body: { ids: ['z-1'] } });
+  await call('POST', '/api/watch/ack', { headers: page, body: { ids: ['z-1', 'z-start', 'z-zero', 'z-legacy'] } });
   assert.deepEqual((await call('GET', '/api/watch/events', { headers: page })).body.events.map(e => e.id), ['z-2']);
 
   const links = (await call('GET', '/api/watch/links', { headers: page })).body.links;

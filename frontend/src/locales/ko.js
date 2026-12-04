@@ -1,5 +1,8 @@
 // Korean UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "No heavier weight is available.": "더 무거운 중량을 사용할 수 없습니다.",
+  "No lighter weight is available.": "더 가벼운 중량을 사용할 수 없습니다.",
+  "No suitable weight is available.": "적절한 중량을 사용할 수 없습니다.",
   "Compatible workouts": "호환되는 운동 세션",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "반복 목표, 점진 방식, 계획된 순서(첫 운동 또는 이후)가 같고, 활성화된 경우 목표 RIR도 같은 세션.",
   "Target RIR": "목표 RIR",

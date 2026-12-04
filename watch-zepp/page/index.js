@@ -126,7 +126,7 @@ Page(
     state: {
       screen: 'start',
       focus: 'r',        // the tile the crown turns: 'w' or 'r' (or 's' for a hold)
-      draft: null,       // { ei, si, side, w, r, sec }
+      draft: null,       // { ei, si, side, w, r, sec, unit }
       rest: null,        // { endsAt, total, ei, si }
       hold: null,        // { startedAt }
       summary: null,
@@ -398,13 +398,14 @@ Page(
       if (blankR && d0 && !d0.sid && d0.wid === w.id && d0.ei === ei && d0.si === si && d0.side === side) d0.sid = row.sid
       const sameHiddenSet = d0 && (blankR || d0.blankR || d0.repsEdited) && row.sid && d0.wid === w.id && d0.sid === row.sid && d0.side === side
       if (sameHiddenSet) { d0.ei = ei; d0.si = si }
-      if (!d0 || d0.ei !== ei || d0.si !== si || d0.side !== side || ((blankR || d0.blankR || d0.repsEdited) && (d0.wid !== w.id || d0.sid !== row.sid))) {
-        this.state.draft = { wid: w.id, ei, si, side, sid: row.sid, w: src.w ?? row.w ?? 0, r, blankR, sec: row.sec || 0 }
+      if (!d0 || d0.ei !== ei || d0.si !== si || d0.side !== side || ((blankR || d0.blankR || d0.repsEdited) && (d0.wid !== w.id || d0.sid !== row.sid)) || d0.unit !== S.weightUnit(e, w.unit)) {
+        this.state.draft = { wid: w.id, ei, si, side, sid: row.sid, w: src.w ?? row.w ?? 0, r, blankR, sec: row.sec || 0, unit: S.weightUnit(e, w.unit) }
         this.state.focus = S.isTimed(e) ? 's' : 'r'
         this.hrSamples = []
       } else if (blankR && d0.repsTouched) { d0.repsEdited = true; d0.blankR = false }
       else if (!d0.repsEdited && (d0.blankR || blankR)) { d0.r = r; d0.blankR = blankR }
-      const unit = S.weightUnit(e, w.unit)
+      const d = this.state.draft
+      const unit = d.unit || S.weightUnit(e, w.unit)
       const work = e.sets.filter(x => !x.warmup)
       const wi = work.indexOf(row)
 
@@ -423,8 +424,11 @@ Page(
 
       const turn = steps => {
         const dd = this.state.draft
-        if (this.state.focus === 'w') dd.w = S.stepWeight(dd.w, S.stepOf(e, w.unit), steps)
-        else if (this.state.focus === 's') dd.sec = Math.max(0, Math.min(3600, (dd.sec || 0) + steps * 5))
+        if (this.state.focus === 'w') {
+          const next = S.stepWeight(dd.w, S.stepOf(e, w.unit), steps)
+          if (next !== dd.w) dd.zeroEntered = next === 0
+          dd.w = next
+        } else if (this.state.focus === 's') dd.sec = Math.max(0, Math.min(3600, (dd.sec || 0) + steps * 5))
         else { if (!dd.blankR) dd.r = S.stepReps(dd.r, steps); dd.repsEdited = dd.blankR || dd.repsEdited; dd.repsTouched = true; dd.blankR = false }
         this.refreshTiles()
         buzz(VIBRATOR_SCENE_SHORT_STRONG)
@@ -483,6 +487,7 @@ Page(
         ei: d.ei, si: d.si, side: d.side,
         w: timed ? null : d.w, r: timed || d.blankR ? null : d.r, sec: timed ? (secOverride != null ? secOverride : d.sec) : null,
         at: now, id: S.makeId('ev', now), hr: S.hrOf(this.hrSamples),
+        zeroEntered: !timed && d.zeroEntered === true && d.w === 0, unit: d.unit,
       })
       if (!ev) return
       buzz(VIBRATOR_SCENE_SHORT_STRONG)

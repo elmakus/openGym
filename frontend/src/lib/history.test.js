@@ -711,6 +711,22 @@ describe('buildSets', () => {
     expect([carried.sides.L.r, carried.sides.R.r]).toEqual([7, 6])
   })
 
+  it('never carries a completed zero into the rows a new session opens', () => {
+    const done = { d: '2026-01-01', entries: [{ id: LIFT, sets: [{ w: 0, r: 12, done: true, adpZero: true }] }] }
+    expect(buildSets({ workouts: [done] }, { id: LIFT, sets: 1, reps: 8, weight: 50 }))
+      .toEqual([{ w: 0, r: 12, done: false }])
+    const side = (w, done, extra = {}) => ({ w, r: 8, done, ...extra })
+    const S = { workouts: [{ d: '2026-01-01', entries: [{ id: LIFT, target: { side: true }, sets: [{
+      w: 0, r: 16, done: true, sides: {
+        L: side(0, true, { adpZero: true }), R: side(0, true, { adpZero: true }),
+      },
+    }] }] }] }
+    const [row] = buildSets(S, { id: LIFT, sets: 1, reps: 16, weight: 20, side: true })
+    expect(row.sides.L.adpZero).toBeUndefined()
+    expect(row.sides.R.adpZero).toBeUndefined()
+    expect(row.adpZero).toBeUndefined()
+  })
+
   it('ignores planReps for freestyle, which reproduces what you did', () => {
     const S = { exWeights: {}, workouts: [{ d: '2026-01-01', entries: [{ id: LIFT, sets: [{ w: 60, r: 15, done: true }] }] }] }
     expect(buildSets(S, { id: LIFT, sets: 1, reps: 10, weight: 50 }, { planReps: true, preferLast: true }))

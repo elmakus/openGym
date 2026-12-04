@@ -279,16 +279,18 @@ test('a new target RIR needs the setting, both bounds in range, and a reps exerc
   assert.equal(rirCreate({ rirClear: 'yes' }, { targetRir: true }).ok, false);
 });
 
-test('a whole-plan revision keeps an omitted pair, accepts it unchanged, and only clear removes it', () => {
+test('a whole-plan revision preserves pending targets when enabled, not when disabled', () => {
   const previous = rirPlan();
   const rev = (ex, ctx) => validatePlan(planWithEx(ex), { previous, ...ctx });
 
-  // The model leaves the pair out or repeats it unchanged: both keep what the person had, even off.
-  for (const ex of [{ reps: 10 }, { reps: 10, rirMin: 1, rirMax: 3 }]) {
-    const r = rev(ex, { targetRir: false });
-    assert.equal(r.ok, true, (r.errors || []).join(' | '));
-    assert.equal(r.bundle.routines[0].ex[0].rirMin, 1);
-    assert.equal(r.bundle.routines[0].ex[0].rirMax, 3);
+  // Both omission and an unchanged repeat are safe for a pending proposal.
+  for (const enabled of [true, false]) {
+    for (const ex of [{ reps: 10 }, { reps: 10, rirMin: 1, rirMax: 3 }]) {
+      const r = rev(ex, { targetRir: enabled });
+      assert.equal(r.ok, true, (r.errors || []).join(' | '));
+      assert.equal(r.bundle.routines[0].ex[0].rirMin, enabled ? 1 : undefined);
+      assert.equal(r.bundle.routines[0].ex[0].rirMax, enabled ? 3 : undefined);
+    }
   }
   // A new or changed pair behind the switch is refused rather than silently written.
   for (const ex of [{ rirMin: 0, rirMax: 2 }]) {
@@ -300,7 +302,7 @@ test('a whole-plan revision keeps an omitted pair, accepts it unchanged, and onl
   delete noPreviousPair.routines[0].ex[0].rirMin;
   delete noPreviousPair.routines[0].ex[0].rirMax;
   assert.equal(validatePlan(planWithEx({ rirMin: 0, rirMax: 2 }), { previous: noPreviousPair, targetRir: false }).ok, false);
-  // Clearing is an explicit act and needs the setting on; omission never removes.
+  // Clearing is an explicit act and needs the setting on; omission preserves while enabled.
   assert.equal(rev({ rirClear: true }, { targetRir: false }).ok, false);
   for (const clear of [{ rirClear: true }, { rirMin: null, rirMax: null }]) {
     const r = rev(clear, { targetRir: true });
@@ -314,7 +316,7 @@ test('a whole-plan revision keeps an omitted pair, accepts it unchanged, and onl
   const kept = validatePlan(planWithEx({ reps: 10 }), { previous: partial, targetRir: false });
   assert.equal(kept.ok, true);
   assert.equal(kept.bundle.routines[0].ex[0].rirMin, undefined);
-  const timed = rev({ mode: 'time', sec: 45 }, { targetRir: false });
+  const timed = rev({ mode: 'time', sec: 45 }, { targetRir: true });
   assert.equal(timed.ok, false);
   assert.ok(timed.errors.some(e => e.includes('not done in reps')), timed.errors.join(' | '));
 });

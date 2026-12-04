@@ -55,6 +55,20 @@ describe('applying the Coach’s changes to the workout in progress', () => {
     expect(S.active.entries[1].sets[3]).toEqual({ w: 14, r: 10, done: false })
   })
 
+  it('sets: a new row from a logged zero does not inherit its proof or effort evidence', () => {
+    const S = session()
+    const e = S.active.entries[1]
+    e.planned = { policy: 'adp', reps: 10, repsMin: 8, adpGoal: null }
+    e.sets = [
+      row(14, 10, true),
+      row(0, 12),
+      row(0, 12, true, { adpZero: true, adpEffort: true, adpAnchor: true }),
+    ]
+    const p = proposal([{ type: 'sets', entry: 1, exId: CURL, sets: 2 }])
+    expect(applyAdapt(S, p, ids(p)).applied).toEqual(['a0'])
+    expect(S.active.entries[1].sets[3]).toEqual({ w: 0, r: 12, done: false })
+  })
+
   it('reps and rest are today’s numbers only; the routine keeps its own', () => {
     const S = session()
     const p = proposal([{ type: 'reps', entry: 1, exId: CURL, reps: 8 }, { type: 'rest', entry: 2, exId: SQUAT, rest: 180 }])
@@ -76,6 +90,40 @@ describe('applying the Coach’s changes to the workout in progress', () => {
     expect(next.sets.filter(r => !isWarmupRow(r))).toHaveLength(2)
     expect(next.rid).toBe('push')
     expect(next.planned.first).toBe(false)
+  })
+
+  it.each([true, false])('does not inherit another exercise’s Target RIR on a Coach swap (enabled %s)', enabled => {
+    const S = session()
+    S.targetRirEnabled = enabled
+    const old = S.active.entries[0]
+    Object.assign(old.target, { rirMin: 1, rirMax: 3 })
+    old.planned = { ...old.target }
+    Object.assign(S.routines[0].ex[0], { rirMin: 1, rirMax: 3 })
+    const p = proposal([{ type: 'swap', entry: 0, exId: BENCH, to: DBPRESS }])
+    expect(applyAdapt(S, p, ids(p)).applied).toEqual(['a0'])
+    expect(old.target).toMatchObject({ rirMin: 1, rirMax: 3 })
+    expect(old.planned).toMatchObject({ rirMin: 1, rirMax: 3 })
+    const replacement = S.active.entries[1]
+    expect(replacement.target).not.toHaveProperty('rirMin')
+    expect(replacement.planned).not.toHaveProperty('rirMax')
+    expect(S.routines[0].ex[0]).toMatchObject({ rirMin: 1, rirMax: 3 })
+    const fresh = S.active.entries.find(e => e.id === SQUAT)
+    Object.assign(fresh.target, { rirMin: 0, rirMax: 0 })
+    fresh.planned = { ...fresh.target }
+    const swap = proposal([{ type: 'swap', entry: S.active.entries.indexOf(fresh), exId: SQUAT, to: ROW }])
+    expect(applyAdapt(S, swap, ids(swap)).applied).toEqual(['a0'])
+    expect(S.active.entries.find(e => e.id === ROW).planned).not.toHaveProperty('rirMin')
+  })
+
+  it('keeps the planned position when swapping a reordered unstarted slot', () => {
+    const S = session()
+    const [a, b] = S.active.entries
+    a.planned = { ...a.target, policy: 'linear', first: true }
+    b.planned = { ...b.target, policy: 'linear', first: false }
+    S.active.entries = [b, a, S.active.entries[2]]
+    const p = proposal([{ type: 'swap', entry: 0, exId: CURL, to: ROW }])
+    expect(applyAdapt(S, p, ids(p)).applied).toEqual(['a0'])
+    expect(S.active.entries.slice(0,2).map(e => e.planned.first)).toEqual([false, true])
   })
 
   it('a swap of an exercise not started replaces it in place', () => {

@@ -1,5 +1,8 @@
 // Japanese UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "No heavier weight is available.": "これより重い重量はありません。",
+  "No lighter weight is available.": "これより軽い重量はありません。",
+  "No suitable weight is available.": "適切な重量がありません。",
   "Compatible workouts": "互換性のあるワークアウト",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "回数の目標、漸進方法、予定された順番（最初かそれ以降）が同じで、目標RIRが有効ならそれも同じ場合。",
   "Target RIR": "目標 RIR",

@@ -39,6 +39,40 @@ describe('last time and next time on the finish summary (#324)', () => {
     expect(next.target.reps).toBe(9)
     expect(finishCompare(S, now).find(r => r.id === '0025').next).toMatchObject({ w: next.target.weight, r: next.target.reps })
   })
+  it('predicts the current routine order without rewriting the saved position', () => {
+    const cfg = { id: '0025', sets: 1, reps: 5, weight: 45, prog: 'linear' }
+    const a = { id: 'A', ex: [{ id: '0031', sets: 1, reps: 10, weight: 20 }, cfg] }
+    const S = { unit: 'kg', routines: [a], workouts: [], exWeights: {}, lastFrom: 'compatible' }
+    const save = (id, first, weight) => ({ id, d: '2026-10-0' + (id === 'old' ? '1' : '3'), routineIds: ['A'], entries: [{
+      id: cfg.id, rid: 'A', target: { ...cfg, weight }, planned: { sets: 1, reps: 5, weight: 45, first, policy: 'linear' }, sets: [set(weight, 5)]
+    }] })
+    const now = save('now', false, 72.5)
+    S.workouts = [save('old', true, 90), now]
+    a.ex.reverse()
+    const next = buildCombinedEntries(S, ['A']).entries[0]
+    expect(next.sets[0].w).toBe(92.5)
+    expect(finishCompare(S, now)[0].next).toMatchObject({ w: 92.5, r: 5 })
+    expect(now.entries[0].planned.first).toBe(false)
+  })
+
+  it('does not invent a compatible position for a legacy combined workout', () => {
+    const a = { id: 'A', ex: [{ id: '0031', sets: 1, reps: 5, weight: 60, prog: 'linear' }] }
+    const b = { id: 'B', ex: [{ id: '0025', sets: 1, reps: 5, weight: 45, prog: 'linear' }] }
+    const old = { id: 'old', d: '2026-10-01', start: 1, entries: [{
+      id: '0025', rid: 'B', target: { ...b.ex[0], weight: 100 },
+      planned: { sets: 1, reps: 5, policy: 'linear', first: true }, sets: [set(100, 5)]
+    }] }
+    const now = { id: 'now', d: '2026-10-03', start: 2, entries: [
+      { id: '0031', rid: 'A', target: a.ex[0], sets: [set(60, 5)] },
+      { id: '0025', rid: 'B', target: b.ex[0], sets: [set(45, 5)] }
+    ] }
+    const S = { unit: 'kg', routines: [a, b], workouts: [old, now], exWeights: {}, lastFrom: 'compatible' }
+    expect(buildCombinedEntries(S, ['A', 'B']).entries[1].sets[0].w).toBe(45)
+    const row = finishCompare(S, now).find(r => r.id === '0025')
+    expect(row.today).toEqual([{ w: 45, r: 5 }])
+    expect(row.next).toBeNull()
+    expect(finishCompare({ ...S, lastFrom: 'routine' }, now).find(r => r.id === '0025').next).not.toBeNull()
+  })
   it('a first time has no last, and a workout out of progression has no next', () => {
     const now = workout('w1', '2026-10-03', [set(60, 5)], { noProg: true })
     const [row] = finishCompare({ unit: 'kg', routines: [routine], workouts: [now] }, now)

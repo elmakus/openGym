@@ -7,25 +7,28 @@
 //
 // A tap on − or + changes the widget's own copy at once (Android: WidgetLogger.java in a
 // broadcast receiver; iPhone: an App Intent in the widget extension). Log set queues an event,
-// { id, type: 'setDone', wid, exId, entryIdx, setIdx, w, r, sec, at }, and moves the widget on to
-// the next set. The app applies the queue when it runs (applyWidgetEvents): through the workout
-// screen's own tick when that screen is open (rest timer, PR check), else straight into the
-// stored workout. Each event once, by its id, and only then acknowledged.
+// { id, type: 'setDone', wid, exId, entryIdx, setIdx, sid, unit, mode, bw, w, r, sec, at, rir?,
+// rpe? }, and moves the widget on to the next set. The row's sid names it after a move, `unit`
+// is the profile unit its numbers were stored in, and mode/bw freeze its shape. The app applies
+// the queue when it runs (applyWidgetEvents): through the workout screen's own tick when that
+// screen is open (rest timer, PR check), else straight into the stored workout. Each event once,
+// by its id, and only then acknowledged.
 //
 // Text only: no exercise animations or pictures (Gym visual licence). Phone app only.
 import { MOBILE, nativePlatform } from './mobile.js'
 import { EXIDX } from './exercises.js'
 import { t } from './i18n.js'
 import { fmtNum, exerciseNameText } from './format.js'
-import { modeOf, isBw, repStep, bestWeightForEntry } from './history.js'
-import { shownWeight, exUnitOf } from './ex-unit.js'
-import { isWarmupRow, isSideSet, syncSideAggregate } from './workout-model.js'
+import { modeOf, isBw, repStep, bestWeightForEntry, effortOf } from './history.js'
+import { shownWeight, exUnitOf, profileUnit } from './ex-unit.js'
+import { convertStoredLoad } from './units.js'
+import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited, sidOk, uniqueRowBySid, stampAdpUnverified } from './workout-model.js'
 import { blankRepKeys } from './workout-controls.js'
 import { upcomingSets } from './live-activity.js'
 import { weightLadder, LADDER, withNumbers, repSidesFor } from './live-adjust.js'
-import { rowBySid } from './watch-sync.js'
 import { glanceOf, detailsFor, kindOf } from './live-glance.js'
 import { setValues, clip } from './live-tiles.js'
+import { effortFrom, newerAdpEdit } from './watch-sync.js'
 export { weightLadder, LADDER }
 
 // The set now and this many after it: enough for a few Log set taps with the app asleep.
@@ -36,6 +39,26 @@ const APPLIED_KEY = 'gym_widget_applied'
 const APPLIED_MAX = 300
 
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+// A rating only when it is one the profile's scale can hold: numeric RIR wins over RPE, and a
+// rating beats any logging-time boolean (the same scale check as lib/watch-sync.js effortFrom).
+const ratingOf = ev => {
+  for (const k of ['rir', 'rpe']) {
+    const v = num(ev?.[k])
+    if (v == null) continue
+    const out = effortFrom({ [k]: v })
+    if (out[k] != null) return out
+  }
+  return null
+}
+// The widget's numbers are captured in the stored profile unit; a profile switched since then
+// needs them converted to the unit storage uses now.
+const eventNums = (S, id, ev) => {
+  const w = ev.unit != null && !['kg', 'lb'].includes(ev.unit) ? null : num(ev.w)
+  const from = ev.unit === 'kg' || ev.unit === 'lb' ? ev.unit : null
+  const to = profileUnit(S)
+  return { w: w == null || !from || from === to ? w : convertStoredLoad(S, id, w, from, to), r: num(ev.r), sec: num(ev.sec) }
+}
+const explicitZero = ev => ev.w === 0 && ev.zeroEntered === true ? true : (ev.unit === 'kg' || ev.unit === 'lb') ? false : undefined
 
 /** One set as the widget shows and steps it, or null for one it cannot log (cardio). */
 export function loggerSet (S, A, { entryIdx, setIdx }) {
@@ -45,6 +68,10 @@ export function loggerSet (S, A, { entryIdx, setIdx }) {
   const cfg = { ...(e.target || {}), id: e.id }
   const mode = modeOf(cfg)
   if (mode === 'cardio') return null
+  // A per-side set is two independent limbs, but the widget has one weight and one rep total.
+  // Logging that combined scalar as ADP evidence would make the limbs equal, so leave it to the
+  // app; ordinary per-side widget logging is unchanged.
+  if (e.planned?.policy === 'adp' && (isSideSet(s) || !sidOk(s.sid) || (mode === 'reps' && (num(s.w) == null || num(s.r) == null)))) return null
   const unit = exUnitOf(S, e.id)
   const warm = !!isWarmupRow(s)
   const work = (e.sets || []).filter(x => !isWarmupRow(x))
@@ -57,6 +84,12 @@ export function loggerSet (S, A, { entryIdx, setIdx }) {
     name: EXIDX[e.id] ? exerciseNameText(EXIDX[e.id]) : String(cfg.name || e.name || e.id),
     line: warm ? t('Warm-up') + ' ' + n : t('Set {0} of {1}', n, work.length),
     mode,
+    ...(sidOk(s.sid) ? { sid: s.sid } : {}),
+    ...(e.planned?.policy === 'adp' ? { effort: effortOf(S) !== 'none' } : {}),
+    ...(e.planned?.policy === 'adp' && s.w === 0 && s.adpZero === true ? { zeroIntent: true } : {}),
+    ...(isBw(cfg) ? { bw: true } : {}),
+    ...(num(s.rir) != null ? { rir: s.rir } : {}),
+    ...(num(s.rpe) != null ? { rpe: s.rpe } : {}),
   }
   // A timed hold's optional weight is left alone: it logs the seconds.
   if (mode === 'time') {
@@ -118,6 +151,11 @@ export function buildLogger (S) {
   }
   return {
     wid: String(A.id || ''),
+    unit: profileUnit(S),
+    // Any ADP snapshot whose carried rows or numbers change invalidates a local ladder index.
+    ...(sets.some(x => A.entries[x.entryIdx].planned?.policy === 'adp') ? {
+      revision: JSON.stringify(sets.map(x => [x.sid, x.k, x.exId, x.mode, x.bw, x.w, x.r, x.sec, x.zeroIntent, x.rir, x.rpe, x.effort])),
+    } : {}),
     sets,
     // Sets are left after the ones carried: once those are logged the widget says to open the app.
     more: up.length > sets.length,
@@ -141,6 +179,19 @@ function entryIndexOf (A, ev) {
   if (A.entries[ev.entryIdx] && String(A.entries[ev.entryIdx].id) === String(ev.exId)) return ev.entryIdx
   return A.entries.findIndex(e => String(e.id) === String(ev.exId))
 }
+// The row a widget event means: by its own sid wherever it moved, or else by its old place. A
+// row the sid names that is gone, repeated or belongs to another exercise is no other row.
+function rowOf (A, ev) {
+  if (ev?.sid != null) return sidOk(ev.sid) ? uniqueRowBySid(A, ev.sid, ev.exId) : null
+  const idx = entryIndexOf(A, ev)
+  return idx >= 0 && A.entries[idx].sets?.[ev.setIdx] ? [idx, ev.setIdx] : null
+}
+
+const numbersFor = (A, ev) => ({
+  w: num(ev.w), r: num(ev.r), sec: num(ev.sec),
+  ...(!A.backfill && Array.isArray(ev.blankR) ? { blankR: ev.blankR } : {}),
+  ...(!A.backfill && ['L', 'R', 'LR'].includes(ev.rSides) ? { rSides: ev.rSides } : {}),
+})
 
 const targetOf = (A, ev) => ev.sid ? rowBySid(A, ev.sid) : [entryIndexOf(A, ev), ev.setIdx]
 
@@ -158,15 +209,20 @@ const numbersFor = (A, ev) => ({
 export function applyWidgetSet (s, ev) {
   const A = s?.active
   if (!A || !Array.isArray(A.entries) || A.editingWorkoutId || (ev.wid && String(A.id) !== String(ev.wid))) return false
-  const [idx, si] = targetOf(A, ev) || []
-  const e = idx >= 0 ? A.entries[idx] : null
-  const row = e?.sets?.[si]
-  if (!row || row.done) return false
-  let next = withNumbers(row, numbersFor(A, ev))
+  const hit = rowOf(A, ev)
+  const idx = hit ? hit[0] : -1
+  const setIdx = hit ? hit[1] : -1
+  const e = hit ? A.entries[idx] : null
+  const row = hit ? e.sets[setIdx] : null
+  if (!row || row.done || (e.planned?.policy === 'adp' && newerAdpEdit(row, null, num(ev.at)))) return false
+  // A combined scalar cannot establish either limb's facts, even when one was already logged.
+  if (e.planned?.policy === 'adp' && isSideSet(row)) return false
+  // The converted numbers with the blank-rep keys the widget tick carries, if any.
+  let next = widgetNumbers(e, row, { ...numbersFor(A, ev), ...eventNums(s, e.id, ev) }, explicitZero(ev), ratingOf(ev), ev.effort)
   if (isSideSet(next)) next = syncSideAggregate({ ...next, sides: { L: { ...next.sides.L, done: true }, R: { ...next.sides.R, done: true } } })
   next = { ...next, done: true, at: num(ev.at) || Date.now() }
   delete next.planSec
-  const sets = e.sets.map((x, i) => (i === si ? next : x))
+  const sets = e.sets.map((x, i) => (i === setIdx ? next : x))
   const entry = { ...e, sets }
   if (sets.every(x => x.done)) entry.topW = bestWeightForEntry(entry) || null
   s.active = { ...A, entries: A.entries.map((x, i) => (i === idx ? entry : x)) }
@@ -177,6 +233,20 @@ export function applyWidgetSet (s, ev) {
  * Applies the events not applied yet, in order, and returns the ids done with: applied now,
  * applied before, or about a workout that is not running any more.
  */
+function widgetNumbers(entry, row, nums, entered, rating = null, effort) {
+  const adp = entry.planned?.policy === 'adp'
+  let next = withNumbers(row, nums, { adp, entered })
+  if (!adp) return next
+  // ADP side rows are rejected by both widget entry points.
+  if (nums.w == null) delete next.adpZero
+  if (nums.r != null && !isWarmupRow(row)) next = markAdpRepEdited(next)
+  stampAdpUnverified(next, nums.w, nums.r)
+  delete next.adpEffort
+  if (typeof effort === 'boolean') next.adpEffort = effort
+  if (rating || typeof effort === 'boolean') { delete next.rir; delete next.rpe }
+  return Object.assign(next, rating || {})
+}
+
 export function applyWidgetEvents (events, getState) {
   if (!Array.isArray(events)) return []
   const applied = readApplied()
@@ -187,17 +257,29 @@ export function applyWidgetEvents (events, getState) {
     const st = getState()
     const A = st?.S?.active
     if (ev.type === 'setDone' && A && Array.isArray(A.entries) && !A.editingWorkoutId && (!ev.wid || ev.wid === String(A.id))) {
-      const [idx, si] = targetOf(A, ev) || []
-      const set = idx >= 0 ? A.entries[idx].sets?.[si] : null
-      if (set && !set.done) {
+      const hit = rowOf(A, ev)
+      const idx = hit ? hit[0] : -1
+      const setIdx = hit ? hit[1] : -1
+      const set = hit ? A.entries[idx].sets?.[setIdx] : null
+      const inventedSide = set && A.entries[idx].planned?.policy === 'adp' && isSideSet(set)
+      const stale = set && A.entries[idx].planned?.policy === 'adp' && newerAdpEdit(set, null, num(ev.at))
+      if (set && !set.done && !inventedSide && !stale) {
         if (handlers) {
-          // The numbers first, then the screen's own tick (rest timer, the end-of-workout sheet).
-          st.update(s => {
-            const a = s.active
-            const nums = numbersFor(a, ev)
-            s.active = { ...a, entries: a.entries.map((x, k) => (k === idx ? { ...x, sets: x.sets.map((y, i) => (i === si ? withNumbers(y, nums) : y)) } : x)) }
-          })
-          handlers.setDone(idx, si, { at: num(ev.at) })
+          const nums = { ...numbersFor(A, ev), ...eventNums(st.S, A.entries[idx].id, ev) }
+          const entered = explicitZero(ev)
+          const rating = ratingOf(ev)
+          if (A.entries[idx].planned?.policy === 'adp') {
+            const logged = widgetNumbers(A.entries[idx], set, nums, entered, rating, ev.effort)
+            const beforeTick = s => { s.active.entries[idx].sets[setIdx] = logged }
+            handlers.setDone(idx, setIdx, { at: num(ev.at), beforeTick, ...(typeof ev.effort === 'boolean' ? { effort: ev.effort } : {}) })
+          } else {
+            // The numbers first, then the screen's own tick (rest timer, the end-of-workout sheet).
+            st.update(s => {
+              const a = s.active
+              s.active = { ...a, entries: a.entries.map((x, k) => (k === idx ? { ...x, sets: x.sets.map((y, i) => (i === setIdx ? widgetNumbers(x, y, nums, entered, rating) : y)) } : x)) }
+            })
+            handlers.setDone(idx, setIdx, { at: num(ev.at) })
+          }
         } else {
           st.update(s => { applyWidgetSet(s, ev) })
         }

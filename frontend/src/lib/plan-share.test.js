@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildPlanBundle, mergePlan, parsePlan } from './plan-share.js'
+import { EXDB } from './exercises.js'
+import { buildSessionEntries } from './session-start.js'
 
 // There was no test file for plan sharing at all, which is how a whole prescription field
 // went missing without anyone noticing.
@@ -109,6 +111,50 @@ describe('what survives a shared plan', () => {
     expect(bundle.routines[0].excludeFromProgression).toBe(true)
     mergePlan(target, bundle)
     expect(target.routines[0].excludeFromProgression).toBe(true)
+  })
+
+  // ADP is still hidden behind internal opt-in. A plan file must not be a way around the
+  // picker, for either a slot's own policy or a routine default.
+  const importState = () => ({ unit: 'kg', routines: [], customEx: [], week: {}, workouts: [], exWeights: {}, dayPlan: {} })
+  const startImported = data => {
+    const s = importState()
+    mergePlan(s, parsePlan(data))
+    return buildSessionEntries(s, s.routines[0])[0]
+  }
+
+  it('does not import an explicit ADP slot policy while ADP is hidden', () => {
+    const entry = startImported({ opengym_plan: 1, unit: 'kg', week: {}, routines: [{ id: 'r', name: 'Hidden', ex: [
+      { id: '0025', sets: 3, reps: 8, repsMin: 6, weight: 50, prog: 'adp' },
+    ] }] })
+    expect(entry.planned.policy).toBe('linear')
+    expect(entry.plan.policy).not.toBe('adp')
+    expect(entry.planned.adpGoal).toBeUndefined()
+  })
+
+  it('does not import an explicit ADP routine policy while ADP is hidden', () => {
+    const entry = startImported({ opengym_plan: 1, unit: 'kg', week: {}, routines: [{ id: 'r', name: 'Hidden', prog: 'adp', ex: [
+      { id: '0025', sets: 3, reps: 8, repsMin: 6, weight: 50 },
+    ] }] })
+    expect(entry.planned.policy).toBe('linear')
+    expect(entry.plan.policy).not.toBe('adp')
+  })
+
+  it('still carries existing slot and routine policies through parse, merge and start', () => {
+    const s = importState()
+    mergePlan(s, parsePlan({ opengym_plan: 1, unit: 'kg', week: {}, routines: [{ id: 'r', name: 'Shared', prog: 'greyskull', ex: [
+      { id: '0025', sets: 3, reps: 5, weight: 60, prog: 'double' },
+    ] }] }))
+    expect(s.routines[0].prog).toBe('greyskull')
+    expect(s.routines[0].ex[0].prog).toBe('double')
+    expect(buildSessionEntries(s, s.routines[0])[0].planned.policy).toBe('double')
+  })
+
+  it('preserves other unknown policy values and their native off fallback', () => {
+    const entry = startImported({ opengym_plan: 1, unit: 'kg', week: {}, routines: [{ id: 'r', name: 'Future', ex: [
+      { id: '0025', sets: 3, reps: 8, weight: 50, prog: 'future-policy' },
+    ] }] })
+    expect(entry.target.prog).toBe('future-policy')
+    expect(entry.planned.policy).toBe('off')
   })
 
   // Issue #10: the rest an exercise prescribes is part of the prescription. A shared 5x5 whose
@@ -421,4 +467,20 @@ describe('distance work in a shared plan (night QA 146)', () => {
     expect(carry[1]).toMatchObject({ id: '0025', sets: 3, mode: 'distance', m: 30, weight: 40 })
     expect(carry[1].reps).toBeUndefined()
   })
+})
+
+it('validates Target RIR using the incoming custom exercise before registration', () => {
+  const data = { opengym_plan: 1, customEx: [{ id: 'new-cardio', n: 'Custom run', bp: 'cardio' }], routines: [{ id: 'r', ex: [
+    { id: 'new-cardio', sets: 1, rirMin: 0, rirMax: 2 },
+    { id: 'new-cardio', mode: 'reps', sets: 3, reps: 10, rirMin: 0, rirMax: 2 },
+  ] }] }
+  const [cardio, reps] = parsePlan(data).routines[0].ex
+  expect(cardio).not.toHaveProperty('rirMin')
+  expect(cardio).not.toHaveProperty('rirMax')
+  expect(reps).toMatchObject({ rirMin: 0, rirMax: 2, mode: 'reps' })
+})
+
+it('round-trips a catalogue cardio exercise explicitly prescribed as reps without Target RIR', () => {
+  const bike = EXDB.find(e => e.bp === 'cardio')
+  expect(roundTrip({ id: bike.id, mode: 'reps', prog: 'linear' })).toMatchObject({ id: bike.id, mode: 'reps', reps: 5, prog: 'linear' })
 })

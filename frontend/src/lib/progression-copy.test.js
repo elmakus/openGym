@@ -19,6 +19,12 @@ describe('policy-labelled progression guidance', () => {
       .toEqual({ policyLabel: 'Greyskull LP', why: deload })
   })
 
+  it('shows internal ADP reasons without registering a public policy', () => {
+    const why = ['No heavier weight is available.']
+    expect(progressionGuidance({ policy: 'adp', kind: 'hold', why })).toEqual({ policyLabel: 'Progression', why })
+    expect(progressionGuidance({ policy: 'unknown', kind: 'hold', why })).toBeNull()
+  })
+
   it('labels a baseline outcome and omits policies with no visible outcome', () => {
     const baseline = ['Nothing logged yet, so this session sets the baseline.']
     expect(progressionGuidance({ policy: 'linear', kind: 'first', why: baseline }))

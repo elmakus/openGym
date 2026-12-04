@@ -1,5 +1,8 @@
 // Thai UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "No heavier weight is available.": "ไม่มีน้ำหนักที่หนักกว่านี้ให้ใช้",
+  "No lighter weight is available.": "ไม่มีน้ำหนักที่เบากว่านี้ให้ใช้",
+  "No suitable weight is available.": "ไม่มีน้ำหนักที่เหมาะสมให้ใช้",
   "Compatible workouts": "การฝึกที่เข้ากันได้",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "เป้าหมายจำนวนครั้ง การเพิ่มความก้าวหน้า และตำแหน่งตามแผนเหมือนกัน (ท่าแรกหรือท่าถัดไป) รวมถึง RIR เป้าหมายเมื่อเปิดใช้งาน",
   "Target RIR": "เป้า RIR",

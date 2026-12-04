@@ -65,6 +65,46 @@ test('review payload carries the plan, the window, effort and aggregates', () =>
   }
 });
 
+test('Target RIR stays within the plan-changing Coach tasks', () => {
+  for (const enabled of [false, true]) {
+    const S = sampleState({ targetRirEnabled: enabled });
+    Object.assign(S.routines[0].ex[0], { rirMin: 1, rirMax: 3 });
+    S.coach.log = [{ kind: 'review', decisions: [
+      { status: 'rejected', type: 'target-rir', why: 'Leave 2 to 4 reps in reserve' },
+      { status: 'rejected', type: 'sets', why: 'Keep volume' }
+    ] }];
+    for (const kind of ['adapt', 'debrief', 'review', 'create', 'ask']) {
+      const p = payload.build(S, { handle: handleFor('u1'), kind });
+      const slot = p.plan.routines[0].ex[0];
+      assert.equal(slot.rirMin, ['adapt', 'debrief'].includes(kind) ? undefined : 1, kind);
+      assert.equal(slot.rirMax, ['adapt', 'debrief'].includes(kind) ? undefined : 3, kind);
+      assert.deepEqual(p.previouslyDeclined.map(d => d.type), ['adapt', 'debrief'].includes(kind) ? ['sets'] : ['target-rir', 'sets'], kind);
+    }
+    assert.equal(S.routines[0].ex[0].rirMin, 1);
+  }
+});
+
+test('non-plan Coach tasks keep the native target-free mode payload', () => {
+  const S = sampleState({ targetRirEnabled: true });
+  S.routines[0].ex = [
+    { id: '0001', mode: 'distance', sets: 3, m: 40, weight: 20 },
+    { id: '0025', sets: 1, min: 10 }
+  ];
+  for (const kind of ['adapt', 'debrief']) {
+    const slots = payload.build(S, { handle: handleFor('u1'), kind }).plan.routines[0].ex;
+    assert.equal(slots[0].mode, 'reps');
+    assert.equal(slots[0].m, undefined);
+    assert.equal(slots[1].mode, 'reps');
+    assert.equal(slots[1].min, undefined);
+  }
+  for (const kind of ['review', 'create', 'ask']) {
+    const slots = payload.build(S, { handle: handleFor('u1'), kind }).plan.routines[0].ex;
+    assert.equal(slots[0].mode, 'distance');
+    assert.equal(slots[1].mode, 'cardio');
+    assert.equal(slots[0].rirMin, undefined);
+  }
+});
+
 test('a stalling exercise shows up in the aggregates the way the engine counts it', () => {
   const S = sampleState();
   // Three sessions that all fell short of the 10-rep target.

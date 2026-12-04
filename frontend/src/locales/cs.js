@@ -1,5 +1,8 @@
 // Czech UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "No heavier weight is available.": "Těžší závaží není k dispozici.",
+  "No lighter weight is available.": "Lehčí závaží není k dispozici.",
+  "No suitable weight is available.": "Vhodné závaží není k dispozici.",
   "Compatible workouts": "Kompatibilní tréninky",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Stejný cíl opakování, progrese a plánovaná pozice (první nebo pozdější), a cílové RIR, pokud je zapnuté.",
   "Target RIR": "Cíl RIR",

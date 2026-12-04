@@ -85,6 +85,32 @@ for (const device of [{ width: 480, height: 480 }, { width: 466, height: 466 }, 
   })
 }
 
+test('a unit switch reloads the draft in the new shown unit', async () => {
+  fresh()
+  const p = await load('page/index.js')
+  const snap = {
+    v: 1, unit: 'kg', restSec: 90, ready: null,
+    active: { id: 'w1', name: 'Legs', unit: 'kg', cur: 0, restSec: 0, entries: [{ id: 'sq', name: 'Squat', sets: [{ w: 100, r: 5, done: false }] }] },
+    settings: { lang: 'en', restHaptics: true, show: { hr: true, last: true, next: true } }, streak: { weeks: 1, thisWeekDone: false },
+  }
+  const sent = []
+  Z().request = async ({ params }) => { sent.push(...params.events); return { accepted: params.events.map(e => e.id), json: JSON.stringify(snap) } }
+  p.onInit(); p.build(); await settle()
+  p.go('set')
+  assert.equal(p.state.draft.unit, 'kg')
+  snap.unit = 'lb'
+  snap.active.unit = 'lb'
+  snap.active.entries[0].sets[0].w = 220
+  await p.syncNow()
+  p.go('set')
+  assert.equal(p.state.draft.unit, 'lb')
+  assert.equal(p.state.draft.w, 220)
+  buttonOf('Done').props.click_func()
+  await settle()
+  assert.equal(sent.find(e => e.type === 'setDone').unit, 'lb')
+  p.onDestroy()
+})
+
 for (const degree of [-15, 15]) test('a hidden rep tile reveals its prescription on the first crown turn ' + degree, async () => {
   fresh()
   const p = await load('page/index.js')

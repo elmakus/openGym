@@ -13,7 +13,7 @@ import { modeOf, repStep, EFFORT, effortOf } from './history.js'
 import { weightIncrement, stepWeight } from './progression.js'
 import { ownedWeightsFor, stepOwned } from './dumbbells.js'
 import { shownWeight, exUnitOf } from './ex-unit.js'
-import { isSideSet, isRestPauseSet, isWarmupRow, setSideField, syncSideAggregate } from './workout-model.js'
+import { isSideSet, isRestPauseSet, isWarmupRow, setSideField, syncSideAggregate, stampAdpZero } from './workout-model.js'
 import { blankRepKeys, withBlankReps, withEnteredReps } from './workout-controls.js'
 
 export const LADDER = 12
@@ -43,6 +43,11 @@ export const openSide = s => (isSideSet(s) ? (!s.sides.L.done ? 'L' : 'R') : nul
 export const repSidesFor = (row, blankR) => blankR.length ? blankR : ['L', 'R'].filter(k => !row.sides[k].done && !isRestPauseSet(row.sides[k]))
 
 /** The effort scale `− +` walks on this profile, or null with effort off. */
+export function ratedEffortFor(S, fact) {
+  const actual = num(fact.rir) ?? (num(fact.rpe) == null ? null : 10 - fact.rpe)
+  return actual == null ? null : effortOf(S) === 'rpe' ? 10 - actual : actual
+}
+
 export function effortLadder (S, cur) {
   const kind = effortOf(S)
   if (!EFFORT[kind]) return null
@@ -91,8 +96,10 @@ export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS, p
         ...(local ? { step, locale: dateLocale(), ...(selected.length ? { sides: selected.join('') } : {}) } : {}) }
     }
     if (fields.includes('e')) {
-      const lad = effortLadder(S, s.rir ?? s.rpe ?? null)
-      if (lad) out.e = { v: lad.v, t: lad.t, i: lad.i }
+      const fact = e.planned?.policy === 'adp' ? row : s
+      const value = e.planned?.policy === 'adp' ? ratedEffortFor(S, fact) : fact.rir ?? fact.rpe ?? null
+      const lad = effortLadder(S, value)
+      if (lad) out.e = { v: lad.v, t: lad.t, i: lad.i, ...(e.planned?.policy === 'adp' ? { f: lad.f } : {}) }
     }
   } catch { /* a list that cannot be worked out is left out: its buttons do not show */ }
   return out
@@ -109,7 +116,9 @@ export function stepped (adj, f, dir) {
 }
 
 // The numbers the widget logged, onto a set row (each side of a per-side one: half the reps each).
-export function withNumbers (row, { w, r, sec, rSides, blankR }) {
+export function withNumbers (row, { w, r, sec, rSides, blankR }, zero = null) {
+  const marked = (next, previous) => zero && w != null
+    ? stampAdpZero(next, previous.w, zero.adp, zero.entered) : next
   if (isSideSet(row) && (blankR || rSides)) {
     let next = withBlankReps(row, blankR)
     for (const side of ['L', 'R']) {
@@ -129,5 +138,5 @@ export function withNumbers (row, { w, r, sec, rSides, blankR }) {
   }
   if (rSides) r = null
   if (blankR?.includes('set')) { row = withBlankReps(row, blankR); r = null }
-  return { ...row, ...(w != null ? { w } : {}), ...(r != null ? { r } : {}), ...(sec != null ? { sec } : {}) }
+  return marked({ ...row, ...(w != null ? { w } : {}), ...(r != null ? { r } : {}), ...(sec != null ? { sec } : {}) }, row)
 }

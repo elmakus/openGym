@@ -28,7 +28,9 @@ import kotlin.math.min
  */
 
 @Serializable
-data class PendingTick(val w: Double? = null, val r: Double? = null, val at: Double, val sec: Double? = null, val id: String? = null)
+data class PendingTick(val w: Double? = null, val r: Double? = null, val at: Double, val sec: Double? = null, val id: String? = null,
+                       /** The unit `w` was shown in ("kg"/"lb"); null in a tick saved before units travelled with it. */
+                       val unit: String? = null)
 
 @Serializable
 data class SessionState(
@@ -132,6 +134,14 @@ object SessionCore {
     fun effortKey(entries: List<Entry>, ei: Int, si: Int) =
         entries[ei].id.let { id -> "$id@${entries.take(ei).count { it.id == id }}#$si" }
 
+    /** A weight moved with its unit ("kg"/"lb"), for a tick shown in the other one now; no unit, no guess. */
+    private fun weightIn(value: Double, from: String?, to: String): Double = when {
+        from == null || from == to -> value
+        from == "kg" && to == "lb" -> value / 0.45359237
+        from == "lb" && to == "kg" -> value * 0.45359237
+        else -> value
+    }
+
     /** A snapshot from the phone, over what the watch has. */
     fun applySnapshot(s0: SessionState, snap: Snapshot, off: Long = 0): SessionState {
         var s = s0.copy(ready = snap.ready, routinesHash = snap.routinesHash, synced = true)
@@ -177,18 +187,20 @@ object SessionCore {
         fun shownAtOrAfter(row0: SetRow, p: PendingTick) = (row0.at ?: Double.POSITIVE_INFINITY) + off >= p.at
         val entries = next0.entries.mapIndexed { ei, e ->
             val nth = nthOf(next0.entries, ei)
+            val shownUnit = e.weightUnit(next0.unit)
             e.copy(sets = e.sets.mapIndexed { si, row0 ->
                 var row = row0
                 keysOf(row0, e.id, nth, si, null).firstOrNull { pending.containsKey(it) }?.let { k ->
                     val p = pending.getValue(k)
                     if (row0.done && shownAtOrAfter(row0, p)) pending.remove(k)
-                    else row = row.copy(done = true, w = p.w ?: row.w, r = p.r ?: row.r, sec = p.sec ?: row.sec, at = p.at)
+                    else row = row.copy(done = true, w = p.w?.let { weightIn(it, p.unit, shownUnit) } ?: row.w,
+                        r = p.r ?: row.r, sec = p.sec ?: row.sec, at = p.at)
                 }
                 for (side in listOf("L", "R")) {
                     val ks = keysOf(row0, e.id, nth, si, side).firstOrNull { pending.containsKey(it) } ?: continue
                     val p = pending.getValue(ks)
                     if (row.sides?.get(side)?.done == true && shownAtOrAfter(row0, p)) pending.remove(ks)
-                    else if (row.sides != null) row = markSide(row, side, p.w, p.r, p.at)
+                    else if (row.sides != null) row = markSide(row, side, p.w?.let { weightIn(it, p.unit, shownUnit) }, p.r, p.at)
                     else pending.remove(ks)
                 }
                 row
@@ -236,6 +248,8 @@ object SessionCore {
         at: Double, id: String, hr: Pair<Int, Int>? = null, effort: EffortRating? = null,
         /** The end of the rest this tick starts here (watch clock, ms), 0 for none, null for a correction (protocol 2). */
         restEnd: Long? = null,
+        /** The lifter moved this load to zero (watch-sync.js zeroOf), never for a default zero. */
+        zeroEntered: Boolean = false,
     ): Pair<SessionState, Event?> {
         val workout = s0.workout ?: return s0 to null
         val e = workout.entries.getOrNull(ei) ?: return s0 to null
@@ -243,14 +257,29 @@ object SessionCore {
         val oneSide = side?.takeIf { row.sides != null }
         val blank = r == null && !e.isTimed && !e.isCardio && row.hidesReps(oneSide)
         val reps = if (blank) 0.0 else r
+        // The phone's captured zero is proof only on this stable, still-open row or its own open side.
+        val capturedZero = e.adp == true && w == 0.0 && !e.isTimed && !e.isCardio && row.sid?.isNotEmpty() == true &&
+            (if (oneSide != null) row.sides?.get(oneSide)?.let { !it.done && it.zeroIntent == true } == true
+            else side == null && row.sides == null && !row.done && row.zeroIntent == true)
+
         val newRow = if (oneSide != null) markSide(row, oneSide, w, reps, at)
         else row.copy(done = true, w = w ?: row.w, r = reps ?: row.r, sec = sec ?: row.sec, at = at)
         val entries = workout.entries.toMutableList()
         entries[ei] = e.copy(sets = e.sets.toMutableList().also { it[si] = newRow })
         val rated = effort?.takeIf { Effort.notches(it.kind) != null }
+        val shownUnit = e.weightUnit(workout.unit).takeIf { it == "kg" || it == "lb" }
+        // A load carried from an older unitless tick keeps its number, but a change of reps must not
+        // now name a unit for it; a different weight is a new entry and does.
+        val nth = nthOf(workout.entries, ei)
+        val newKey = pendingKey(row, e.id, nth, si, oneSide)
+        val priorKey = keysOf(row, e.id, nth, si, oneSide).firstOrNull { s0.pending.containsKey(it) }
+        val prior = priorKey?.let { s0.pending[it] }
+        val keep = w != null && w >= 0 && !zeroEntered && prior?.w == w && prior.unit == null
+        val kept = if (priorKey != null && priorKey != newKey) s0.pending - priorKey else s0.pending
         val s = s0.copy(
             workout = workout.copy(entries = entries),
-            pending = s0.pending + (pendingKey(row, e.id, nthOf(workout.entries, ei), si, oneSide) to PendingTick(w, reps, at, sec, id)),
+            pending = kept + (newKey to
+                PendingTick(w, reps, at, sec, id, unit = if (keep) null else w?.let { shownUnit })),
             efforts = if (rated != null) (s0.efforts ?: emptyMap()) + (effortKey(entries, ei, si) to rated.value) else s0.efforts,
         )
         val event = buildJsonObject {
@@ -258,7 +287,12 @@ object SessionCore {
             put("entryIdx", ei); put("setIdx", si); put("at", at.toLong())
             row.sid?.takeIf { it.isNotEmpty() }?.let { put("sid", it) }
             if (restEnd != null) put("restEnd", restEnd)
-            if (w != null) put("w", w)
+            if (w != null && !keep) {
+                put("w", w)
+                shownUnit?.let { put("unit", it) }
+            }
+            if (w == 0.0 && zeroEntered) put("zeroEntered", true)
+            if (capturedZero) put("zeroEntered", true)
             if (reps != null) put("r", reps)
             if (blank) put("blankR", true)
             if (sec != null) put("sec", sec)
@@ -377,6 +411,8 @@ object SessionCore {
             put("id", id); put("type", "start")
             put("routineIds", JsonArray(session.routineIds.map { JsonPrimitive(it) }))
             put("wid", wid); put("at", at.toLong())
+            // Captured at ready time: copy the exact boolean, not the mode's current value.
+            session.adpTargetRirEnabled?.let { put("adpTargetRirEnabled", it) }
             // the body weight just weighed in, for the session (SessionCore.swift start)
             if (bw != null && bw > 0) put("bw", Math.round(bw * 10) / 10.0)
         }

@@ -40,10 +40,14 @@
 //      restored) bringing an entry back, and that cannot be told apart from a deliberate re-add:
 //      a deleted entry that comes back is one tap to remove again, a wanted one dropped is lost.
 
+import { adpEvidenceInUnit, deferredInUnit } from './weight-units.js';
+
 const isMap = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const list = v => (Array.isArray(v) ? v : []);
 const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
 const clone = v => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+const hasAdp = x => Object.hasOwn(x, 'adpDeferred') || (Number(x._f?.adpDeferred) || 0) > 0
+  || list(x.entries).some(e => e?.planned?.policy === 'adp');
 
 const workoutKey = w => (w?.id != null ? w.id : `${w?.d}|${w?.start}`);
 const workoutTime = w => Number(w?._ts) || Number(w?.end) || Number(w?.start) || 0;
@@ -135,6 +139,9 @@ export function stampEntry(old, x, now) {
     if (ENTRY_META.has(k)) continue;
     if ((k in old) !== (k in x) || !same(old[k], x[k])) f[k] = now;
   }
+  // Deferred occurrence identities describe this exact entries array (sync-merge.js).
+  if ((f.entries === now || f.adpDeferred === now) && (hasAdp(old) || hasAdp(x)))
+    f.entries = f.adpDeferred = now;
   if (Object.keys(f).length) x._f = f; else delete x._f;
   const u = settleMarks(x._u, f, now);
   if (u) x._u = u; else delete x._u;
@@ -249,7 +256,7 @@ function notePrior(cur, next) {
   if (Object.keys(pr).length) next._prior = pr; else delete next._prior;
 }
 // Step 2: what a writer that does not stamp changed against the copy it read, stamped at `now`.
-function stampUnstamped(cur, next, sent, now, own = null) {
+function stampUnstamped(cur, next, sent, now, own, repairs) {
   // Whether `v` is a value the field held before (see notePrior); a field with no history: yes.
   const pr = isMap(cur?._prior) ? cur._prior : {};
   const wasBefore = (key, v) => !Array.isArray(pr[key]) || pr[key].includes(valueHash(v));
@@ -320,18 +327,27 @@ function stampUnstamped(cur, next, sent, now, own = null) {
       if (sameEntry(old, x)) continue;
       if (isMap(sent) || isMap(x._f)) {
         const base = isMap(x._f) ? x._f : {}, of = isMap(old._f) ? old._f : {};
+        const entriesChanged = f === 'workouts' && !same(old.entries, x.entries);
         for (const k of new Set([...Object.keys(old), ...Object.keys(x)])) {
+          if (entriesChanged && k === 'adpDeferred') continue; // follows the entries decision
           if (ENTRY_META.has(k) || !((Number(of[k]) || 0) > (Number(base[k]) || 0))) continue;
           if (ownStamp(own?.f?.[`${f}|${x.id}`], k, of[k])) continue;
           if ((k in old) === (k in x) && same(old[k], x[k])) continue;
           if (!wasBefore(`${f}|${x.id}|${k}`, x[k])) continue;
           if (k in old) x[k] = clone(old[k]); else delete x[k];
+          if (entriesChanged && k === 'entries') {
+            if (Object.hasOwn(old, 'adpDeferred')) x.adpDeferred = clone(old.adpDeferred);
+            else delete x.adpDeferred;
+          }
         }
         const fx = { ...base };
         for (const [k, v] of Object.entries(of)) if (!((Number(fx[k]) || 0) >= (Number(v) || 0))) fx[k] = v;
         if (Object.keys(fx).length) x._f = fx; else delete x._f;
         if (sameEntry(old, x)) { x._ts = Math.max(Number(x._ts) || 0, Number(old._ts) || 0); continue; }
       }
+      // Reconcile only the entries array that survived the native stale-write check.
+      const repair = repairs.get(x);
+      if (repair && !same(old.entries, x.entries)) repair(x);
       stampEntry(old, x, now);
     }
   }
@@ -502,8 +518,11 @@ const NESTED = { routines: ['ex'], workouts: ['entries'], 'workouts.entries': ['
 const NOT_KEPT = new Set(['_rev', '_wid', '_wids', '_unstamped', '_prior', 'active', 'resetAt', 'resetIds', 'deleted', 'edited']);
 
 // `x` with every key of `old` it lacks and the writer cannot have dropped on purpose. Mutates `x`.
-function keepKeys(old, x, place) {
+function keepKeys(old, x, place, repairs, state) {
   if (!isMap(old) || !isMap(x)) return;
+  // A SID filled in by generic unknown-field preservation cannot prove occurrence identity.
+  const repair = place === 'workouts' && (!Object.hasOwn(x, 'adpDeferred') || sameDeferred(old, x, state))
+    ? legacyDeferred(old, x.entries, state) : null;
   const drops = V139_DROPS[place] || new Set();
   for (const k of Object.keys(old)) {
     if (k in x || drops.has(k) || ENTRY_META.has(k) || (place === 'state' && NOT_KEPT.has(k))) continue;
@@ -513,6 +532,135 @@ function keepKeys(old, x, place) {
     const a = old[f], b = x[f];
     if (!Array.isArray(a) || !Array.isArray(b)) continue;
     for (const [o, n] of pairItems(a, b)) keepKeys(o, n, `${place}.${f}`);
+  }
+  if (repair && !same(old.entries, x.entries)) {
+    if (repairs) repairs.set(x, repair);
+    else repair(x);
+  }
+}
+
+function rowOwners(entries) {
+  const owners = new Map();
+  for (const [i, entry] of entries.entries()) for (const { sid } of list(entry?.sets).filter(isMap)) {
+    if (typeof sid === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(sid)) owners.set(sid, owners.has(sid) ? -1 : i);
+  }
+  return owners;
+}
+
+// Like the editor, anchor a gap to the next surviving occurrence, or after the preceding one.
+function rebaseDeferred(deferred, original, visible, before, after) {
+  const slots = deferred.filter(e => e?.removed !== true && Number.isInteger(e?.position)).sort((a, b) => a.position - b.position);
+  const indices = original.map((entry, i) => {
+    const matches = new Set(list(entry?.sets).flatMap(row => {
+      const j = after.get(row?.sid);
+      return before.get(row?.sid) === i && j >= 0 && visible[j]?.id === entry?.id ? [j] : [];
+    }));
+    return matches.size === 1 ? matches.values().next().value : -1;
+  });
+  const claims = new Map();
+  for (const j of indices) claims.set(j, (claims.get(j) || 0) + 1);
+  const matched = j => j >= 0 && claims.get(j) === 1;
+  const unmatchedIds = new Set(visible.flatMap((e, i) => matched(i) ? [] : [e?.id]));
+  const neighbors = indices.map((j, i) => matched(j) ? { index: j } : unmatchedIds.has(original[i]?.id) ? {} : null);
+  const positions = new Map();
+  const rebased = slots.flatMap((entry, offset) => {
+    const gap = Math.max(0, entry.position - offset);
+    const right = neighbors.slice(gap).find(Boolean);
+    const left = right ? null : neighbors.slice(0, gap).findLast(Boolean);
+    const at = right?.index ?? (left?.index != null ? left.index + 1 : visible.length ? null : 0);
+    if (at != null) return [{ entry, at }];
+    // Keep its SIDs blocked so an ambiguous placement cannot become a new logged occurrence.
+    const { position, ...context } = entry;
+    positions.set(entry, { ...context, removed: true });
+    return [];
+  });
+  rebased.sort((a, b) => a.at - b.at);
+  for (const [offset, { entry, at }] of rebased.entries()) positions.set(entry, { ...entry, position: at + offset });
+  return deferred.map(e => positions.get(e) ?? e);
+}
+
+// Move only facts actually sent under a unique, previously deferred SID. The
+// rebased gaps still describe the incoming array before any donor is emptied.
+function legacyDeferred(old, visible, state) {
+  const bilateral = set => isMap(set.sides?.L) && isMap(set.sides?.R);
+  const deferred = list(old.adpDeferred);
+  if (!deferred.length || !Array.isArray(visible) || same(old.entries, visible)) return null;
+  const original = list(old.entries);
+  const before = rowOwners(original), after = rowOwners(visible), hidden = rowOwners(deferred);
+  const rebased = rebaseDeferred(deferred, original, visible, before, after);
+  const moved = new Set(), recovered = new Map();
+  for (const [i, context] of deferred.entries()) {
+    if (context?.removed !== true && context?.planned?.policy !== 'adp') continue;
+    const incoming = new Map();
+    for (const row of list(context.sets)) {
+      const sid = row?.sid;
+      const donor = visible[after.get(sid)];
+      if (hidden.get(sid) !== i || before.has(sid) || !donor || donor.id !== context.id) continue;
+      const fact = donor.sets.find(set => set?.sid === sid);
+      // Legacy side ticks can arrive as a scalar row. The SID cannot prove which limb it logged.
+      if (bilateral(row) !== bilateral(fact)) continue;
+      incoming.set(sid, fact);
+    }
+    if (!incoming.size) continue;
+    const gap = rebased[i];
+    if (context.removed !== true) {
+      // Refuse an unplaced gap or a context with another unresolved claim.
+      if (gap.removed || !Number.isInteger(gap.position) ||
+          context.sets.some(row => after.has(row?.sid) && !incoming.has(row.sid)) ||
+          ![...incoming.values()].some(row => row.done === true || row.sides?.L?.done === true || row.sides?.R?.done === true)) continue;
+      const { position, adpUnit, ...entry } = deferredInUnit(gap, state, state.unit === 'lb' ? 'lb' : 'kg', state.unitSet?.convert !== false);
+      recovered.set(gap, { ...entry,
+        sets: entry.sets.map(row => incoming.has(row?.sid) ? clone(incoming.get(row.sid)) : row) });
+    }
+    for (const fact of incoming.values()) moved.add(fact);
+  }
+  if (!moved.size && same(deferred, rebased)) return null;
+  return w => {
+    const contexts = [];
+    if (moved.size) {
+      const slots = rebased.filter(e => e?.removed !== true && Number.isInteger(e?.position)).sort((a, b) => a.position - b.position);
+      const order = visible.map(entry => ({ entry }));
+      for (const gap of slots) order.splice(gap.position, 0, { gap });
+      const entries = [];
+      for (const { entry, gap } of order) {
+        if (gap) {
+          if (recovered.has(gap)) entries.push(recovered.get(gap));
+          else contexts.push({ ...gap, position: entries.length + contexts.length });
+        } else if (list(entry?.sets).some(row => moved.has(row))) {
+          const sets = entry.sets.filter(row => !moved.has(row));
+          if (sets.length) entries.push({ ...entry, sets });
+        } else entries.push(entry);
+      }
+      w.entries = entries;
+      contexts.push(...rebased.filter(e => !slots.includes(e)));
+    } else contexts.push(...rebased);
+    if (contexts.length) w.adpDeferred = contexts;
+    else delete w.adpDeferred;
+  };
+}
+
+function sameDeferred(old, next, state) {
+  if (same(old.adpDeferred, next.adpDeferred)) return true;
+  const unit = state.unit === 'lb' ? 'lb' : 'kg';
+  const convert = state.unitSet?.convert !== false;
+  return same(adpEvidenceInUnit(old, state, unit, convert).adpDeferred, adpEvidenceInUnit(next, state, unit, convert).adpDeferred);
+}
+
+// An older app can stamp entries but still echo the stored, unknown companion unchanged.
+function rebaseStampedDeferred(cur, next, report) {
+  const before = new Map(list(cur.workouts).filter(w => w?.id != null && Array.isArray(w.adpDeferred)).map(w => [w.id, w]));
+  if (!before.size) return;
+  for (const w of list(next.workouts)) {
+    const old = before.get(w?.id);
+    const at = Number(w?._f?.entries) || 0;
+    if (!old || at <= (Number(old._f?.entries) || 0) || at === Number(w._f.adpDeferred)
+      || !sameDeferred(old, w, next)) continue;
+    const repair = legacyDeferred(old, w.entries, next);
+    if (repair) {
+      repair(w);
+      if (report) report.changed = true;
+    }
+    w._f.adpDeferred = w._f.entries;
   }
 }
 // Which item of `a` each item of `b` is: by `id` when every id is there and once per list; with
@@ -543,13 +691,13 @@ function pairItems(a, b) {
   return b.map((x, i) => [a[i], x]);
 }
 /** Step 0 (above): put back into `next` what a writer that does not stamp left out of `cur`. */
-export function keepUnknown(cur, next) {
+export function keepUnknown(cur, next, repairs) {
   if (!isMap(cur) || !isMap(next)) return next;
   keepKeys(cur, next, 'state');
   for (const f of ENTRY_LISTS) {
     if (!Array.isArray(cur[f]) || !Array.isArray(next[f])) continue;
     const before = new Map(cur[f].filter(x => isMap(x) && x.id != null).map(x => [x.id, x]));
-    for (const x of next[f]) if (isMap(x) && x.id != null && before.has(x.id)) keepKeys(before.get(x.id), x, f);
+    for (const x of next[f]) if (isMap(x) && x.id != null && before.has(x.id)) keepKeys(before.get(x.id), x, f, repairs, next);
   }
   return next;
 }
@@ -607,11 +755,13 @@ export function stampPut(cur, next, { overRead = false, stamped = false, now = D
     if (e) { delete e._wid; delete e._wids; }
     if (e && Object.keys(e).length) next.edited = e; else delete next.edited;
     const before = !stamped && report ? content(next) : null;
-    if (!stamped) keepUnknown(cur, next);
+    const repairs = !stamped && overRead ? new Map() : null;
+    if (!stamped) keepUnknown(cur, next, repairs);
+    else if (overRead) rebaseStampedDeferred(cur, next, report);
     if (!stamped && overRead) {
       const fp = fingerprint(sent);
       const own = isMap(cur._unstamped) && cur._unstamped.fp === fp ? cur._unstamped : null;
-      stampUnstamped(cur, next, sent, t, own);
+      stampUnstamped(cur, next, sent, t, own, repairs);
       const rec = ownRecord(next, t, own, fp);
       if (rec) next._unstamped = rec;
     } else if (prevOwn && !reset) {
@@ -621,6 +771,14 @@ export function stampPut(cur, next, { overRead = false, stamped = false, now = D
     if (!stamped && isMap(next.coach) && isMap(cur.coach)) next.coach = mergeCoach(next.coach, cur.coach);
     if (isMap(next.challenges) && isMap(cur.challenges)) next.challenges = mergeChallenges(next.challenges, cur.challenges);
     if (before != null && content(next) !== before) report.changed = true;
+  }
+  // Normalize the kept fields, including tagged context an unstamped writer left out.
+  for (const [i, w] of list(next.workouts).entries()) {
+    const normalized = adpEvidenceInUnit(w, next, next.unit === 'lb' ? 'lb' : 'kg', next.unitSet?.convert !== false);
+    if (normalized !== w) {
+      next.workouts[i] = normalized;
+      if (report) report.changed = true;
+    }
   }
   keepHeld(next, t);
   if (cur && !reset) notePrior(cur, next);

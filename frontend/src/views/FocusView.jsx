@@ -8,7 +8,7 @@ import { exOr } from '../lib/exercises.js'
 import { clampIncline, INCLINE_MAX, INCLINE_STEP, clampLevel, LEVEL_MAX, cardioCol } from '../lib/incline.js'
 import { exerciseNameClass, exerciseNameFor, t } from '../lib/i18n.js'
 import { fmtDate, fmtNum, fmtPlate, exerciseNameText } from '../lib/format.js'
-import { targetRirLabel } from '../lib/target-rir.ts'
+import { targetRirLabel, adpRirCueLabel } from '../lib/target-rir.ts'
 import { EFFORT, effortOf, warmupEffortOn, modeOf } from '../lib/history.js'
 import { pinnedNoteFor, setsRepsOf } from '../lib/history.js'
 import { sessionHistory } from '../lib/backfill.js'
@@ -17,7 +17,7 @@ import { progressionGuidance } from '../lib/progression-copy.js'
 import {
   addCluster, addDrop, addSideCluster, addSideDrop, clustersOf, dropsOf, isClusterSet,
   isFailureSet, isSideSet, isWarmupRow, nextBurstReps, toggleFailure, nextDropWeight, setClusterAt,
-  setDropAt, setSideClusterAt, setSideDropAt, setSideField,
+  setDropAt, setSideClusterAt, setSideDropAt, setSideField, markAdpRepEdited, stampAdpZero, syncSideAggregate, WEIGHT_ORIGIN_MANUAL,
 } from '../lib/workout-model.js'
 import { weightIncrement, stepWeight, lastEntryForPlan } from '../lib/progression.js'
 import { speedUnitOf, toSpeed, fromSpeed } from '../lib/speed.js'
@@ -154,7 +154,15 @@ export default function FocusView({
   const locked = !set.done && setIdx > firstOpenSet
   const readOnly = set.done || locked
   const mode = modeOf({ ...(entry.target || {}), id: entry.id })
-  const rirGoal = S.targetRirEnabled === true && mode === 'reps' ? targetRirLabel(entry.planned || entry.target, effortOf(S)) : ''
+  // ADP follows the set on screen: silent on warm-ups, upper aim on the first work row, lower after.
+  const rirGoal = (() => {
+    if (mode !== 'reps') return ''
+    if (entry.planned?.policy !== 'adp')
+      return S.targetRirEnabled === true ? targetRirLabel(entry.planned || entry.target, effortOf(S)) : ''
+    if (isWarmupRow(set)) return ''
+    const anchor = entry.sets.findIndex(s => s.done && s.adpAnchor === true)
+    return adpRirCueLabel(entry.planned.adpGoal, effortOf(S), anchor < 0 || setIdx === anchor)
+  })()
   const effort = effortOf(S)
   const effortField = EFFORT[effort]?.f
   const effortValue = effortField ? set[effortField] ?? null : null
@@ -199,9 +207,16 @@ export default function FocusView({
 
   const sideFields = side => {
     const sideSet = set.sides[side]
-    const change = (field, value) => onMutateSet(setIdx, row => {
+    const change = (field, value, meta) => onMutateSet(setIdx, row => {
       const next = setSideField(row, side, field, value)
-      return field === 'r' && !readOnly && tracksRepEntry(S) && hasSuggestedReps(row, side) ? withEnteredReps(next, side) : next
+      if (field === 'w' && entry.planned?.policy === 'adp') {
+        const prev = row.sides[side].w
+        next.sides[side].weightOrigin = WEIGHT_ORIGIN_MANUAL
+        stampAdpZero(next.sides[side], prev, true, meta?.blank === true ? false : meta?.blank === false || (value === 0 && prev > 0) ? true : undefined)
+        return syncSideAggregate(next)
+      }
+      const edited = field === 'r' && entry.planned?.policy === 'adp' && !isWarmupRow(row) ? markAdpRepEdited(next, side) : next
+      return field === 'r' && !readOnly && tracksRepEntry(S) && hasSuggestedReps(row, side) ? withEnteredReps(edited, side) : edited
     })
     const sideDrops = dropsOf(sideSet).length ? dropsOf(sideSet) : Array.isArray(sideSet.drops) ? sideSet.drops : []
     const sideBursts = clustersOf(sideSet).length ? clustersOf(sideSet) : Array.isArray(sideSet.clusters) ? sideSet.clusters : []
@@ -214,7 +229,7 @@ export default function FocusView({
             !sideSet.done && (set.sides.L.done || set.sides.R.done) ? onProgress : undefined)}><Icon name="check" /></button>
       </div>
       <Stepper label={t('Load ({0})', S.unit)} ariaLabel="load" value={sideSet.w || 0} step={loadStep} onStep={stepLoad} disabled={readOnly || sideSet.done}
-        onChange={value => change('w', value)} />
+        reportInput onChange={(value, meta) => change('w', value, meta)} />
       <Stepper label={t('Reps')} ariaLabel="reps" value={hidesSuggestedReps(S, set, side) ? '' : (sideSet.r || 0)} onStep={hidesSuggestedReps(S, set, side) ? () => sideSet.r || 0 : undefined} step={1} decimal={false} disabled={readOnly || sideSet.done}
         commitSame={!readOnly && tracksRepEntry(S) && hasSuggestedReps(set, side)}
         onChange={value => change('r', value)} />
@@ -347,7 +362,7 @@ export default function FocusView({
         {pinnedNote && <div className="focus-note pinned"><Icon name="flag" />{t('From {0}:', fmtDate(pinnedNote.d, true))} {pinnedNote.note}</div>}
         {entry.note && <div className="focus-note">{entry.note}</div>}
         {last && <div className="focus-last">{t('Last time')} · {fmtDate(last.d)}</div>}
-        {guidance && <button className="focus-guidance" onClick={onProgressionSettings}><Icon name="lightbulb" />{t(guidance.policyLabel)}</button>}
+        {guidance && <button className="focus-guidance" onClick={onProgressionSettings}><Icon name="lightbulb" />{t(guidance.policyLabel)}{entry.plan?.policy === 'adp' && <> · {t(...guidance.why)}</>}</button>}
       </div>
       <Prescription entry={entry} setIdx={setIdx} unit={S.unit} fallbackRest={S.restSec}>
         {rirGoal && <span className="focus-badge">{t('Target {0}', rirGoal)}</span>}
@@ -374,7 +389,7 @@ export default function FocusView({
               onChange={value => onField(setIdx, 'level', clampLevel(value))} />}
           </> : <>
             <Stepper label={t('Load ({0})', S.unit)} ariaLabel="load" value={set.w || 0} step={loadStep} onStep={stepLoad} disabled={readOnly}
-              onChange={value => onField(setIdx, 'w', value)} />
+              reportInput onChange={(value, meta) => onField(setIdx, 'w', value, meta)} />
           {mode === 'time' ? <div className="focus-timed">
             <strong>{t('{0}s hold', set.sec || entry.target?.sec || 45)}</strong>
             <Button icon="play" aria-label={t('Start set')} disabled={readOnly || busy}

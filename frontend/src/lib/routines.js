@@ -171,7 +171,7 @@ export function replaceSlotExercise(slot, id, S, rid, first) {
   // stamped has no planned weight, and what was lifted in it is the nearest thing.
   const mode = modeOf(out)
   const routine = S?.routines?.find(r => r.id === rid)
-  const history = S ? compatibleHistoryView(S, out, { ...plannedOf(out), first, policy: policyFor(out, routine, mode, profileRule(S)) }) : null
+  const history = S && !routine?.excludeFromProgression && (routine || typeof first === 'boolean') ? compatibleHistoryView(S, out, { ...plannedOf(out), first, policy: policyFor(out, routine, mode, profileRule(S)) }) : S
   const last = history ? sessionsFor(history, id, out, rid).filter(s => s.mode === mode).at(-1) : null
   if (last) out.weight = last.planned?.weight ?? last.weight ?? 0
   return out

@@ -69,6 +69,29 @@ describe('sending it', () => {
     } finally { vi.useRealTimers() }
   })
 
+  it('refreshes ready loads when compatible history or Target RIR changes', async () => {
+    let stop
+    try {
+      const b = bridge()
+      const cfg = { id: '0025', sets: 1, reps: 5, weight: 45, prog: 'linear', rirMin: 0, rirMax: 2 }
+      const profile = { unit: 'kg', routines: [{ id: 'r1', name: 'Bench', ex: [cfg] }],
+        workouts: [{ id: 'old', d: '2026-10-01', entries: [{ id: cfg.id, rid: 'r1',
+          target: cfg, planned: { sets: 1, reps: 5, policy: 'linear', first: true, rirMin: 1, rirMax: 3 },
+          sets: [{ w: 100, r: 5, done: true }] }] }],
+        active: null, week: {}, dayPlan: {}, lastFrom: 'routine', targetRirEnabled: true }
+      const st = store({ S: profile, ready: true })
+      stop = await run(b, st)
+      const load = () => JSON.parse(b.sendRoutines.mock.calls.at(-1)[0].json).others[0].entries[0].sets[0].w
+      expect(load()).toBe(102.5)
+      st.setState({ S: { ...profile, lastFrom: 'compatible' } })
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(load()).toBe(45)
+      st.setState({ S: { ...st.getState().S, targetRirEnabled: false } })
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(load()).toBe(102.5)
+    } finally { stop?.(); vi.useRealTimers() }
+  })
+
   it('a link that cannot take the file (an older or F-Droid build) still gets the snapshot, clips and all', async () => {
     try {
       const b = bridge({ sendRoutines: undefined })
@@ -87,6 +110,11 @@ describe('sending it', () => {
       st.setState({ S: { ...st.getState().S, restSec: 120 } })
       await vi.advanceTimersByTimeAsync(1000)
       expect(b.sendRoutines).toHaveBeenCalledTimes(2)
+      const [first, retry] = b.sendRoutines.mock.calls.map(([file]) => file)
+      expect(retry).toEqual(first)
+      expect(JSON.parse(retry.json).others.map(r => r.adpTargetRirEnabled)).toEqual([false, false, false])
+      expect(JSON.parse(b.sendSnapshot.mock.calls.at(-1)[0].json).ready.others.map(r => r.adpTargetRirEnabled))
+        .toEqual([false, false, false])
       stop()
     } finally { vi.useRealTimers() }
   })

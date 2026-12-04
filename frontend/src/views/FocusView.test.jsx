@@ -70,6 +70,18 @@ describe('Focus workout view', () => {
     expect(useStore.getState().S.active.entries[0].planned.rirMax).toBe(2)
   })
 
+  it.each([null, { rirMin: 0, rirMax: 2 }])('shows the frozen ADP goal and limit reason (%j)', goal => {
+    mount({ id: SQUAT, target: { mode: 'reps', sets: 1, reps: 10, rirMin: 1, rirMax: 4 },
+      planned: { sets: 1, reps: 10, policy: 'adp', adpGoal: goal },
+      plan: { policy: 'adp', kind: 'hold', why: ['No heavier weight is available.'] },
+      sets: [{ w: 50, r: 10, done: false }] }, { targetRirEnabled: goal == null, effort: 'none' })
+    // A single open row is the first work set: upper aim, not the whole range.
+    expect(container.querySelector('.focus-prescription').textContent.includes('Target RIR 2')).toBe(goal != null)
+    expect(container.querySelector('.focus-prescription').textContent).not.toContain('Target RIR 0–2')
+    expect(container.querySelector('.focus-prescription').textContent).not.toContain('Target RIR 1–4')
+    expect(container.querySelector('.focus-guidance').textContent).toContain('No heavier weight is available.')
+  })
+
   // TestFlight 11-08: the band chips were on the set list only.
   it('picks the bands of the set on screen, as the list does', () => {
     mount({ id: SQUAT, target: { sets: 1, reps: 10 }, sets: [{ w: 0, r: 10, done: false }] }, {
@@ -249,6 +261,32 @@ describe('Focus view cardio speed', () => {
   })
 })
 
+describe('ADP load input evidence', () => {
+  const load = () => container.querySelector('input[aria-label="load"]')
+  const type = value => act(() => {
+    const input = load()
+    Object.getOwnPropertyDescriptor(input.constructor.prototype, 'value').set.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const row = () => useStore.getState().S.active.entries[0].sets[0]
+  it('distinguishes blank, typed zero, and a step from positive load', () => {
+    mount({ id: '0017', target: { sets: 1, reps: 8, weight: 5 }, planned: { policy: 'adp', sets: 1, reps: 8, repsMin: 6, adpGoal: null },
+      sets: [{ w: 5, r: 8, done: false }] })
+    type('')
+    expect(row().w).toBe(0)
+    expect(row()).not.toHaveProperty('adpZero')
+    type('0')
+    expect(row()).toMatchObject({ w: 0, adpZero: true })
+    type('')
+    expect(row()).not.toHaveProperty('adpZero')
+    act(() => container.querySelector('button[aria-label="Decrease load"]').click())
+    expect(row()).not.toHaveProperty('adpZero')
+    act(() => container.querySelector('button[aria-label="Increase load"]').click())
+    expect(row().w).toBeGreaterThan(0)
+    act(() => container.querySelector('button[aria-label="Decrease load"]').click())
+    expect(row()).toMatchObject({ w: 0, adpZero: true })
+  })
+})
 
 describe('Hide suggested reps — workout layouts', () => {
   const entry = () => ({

@@ -14,7 +14,7 @@
 // the time the answer is read the session may have moved on (a set ticked, an exercise added on
 // the watch), so each change finds its exercise again first (resolveEntry) and is marked stale
 // when it cannot: never applied to whatever now sits at that index.
-import { isWarmupRow, isSideSet, syncSideAggregate, hasCompletedWork } from './workout-model.js'
+import { isWarmupRow, isSideSet, syncSideAggregate, hasCompletedWork, WEIGHT_ORIGIN_MANUAL, markAdpRepEdited } from './workout-model.js'
 import { supersetUnits, modeOf, barFloor, liveReramp } from './history.js'
 import { insertionIndexAfterCurrentUnit } from './supersetFlow.js'
 import { buildSessionEntry, plannedConfigOf, builtOutOfProgression } from './session-start.js'
@@ -30,7 +30,7 @@ export const ADAPT_TYPES = ['swap', 'sets', 'reps', 'weight', 'add', 'skip', 'mo
 const openWorkIdx = entry => (entry?.sets || []).map((s, i) => (!isWarmupRow(s) && !hasCompletedWork(s) ? i : -1)).filter(i => i >= 0)
 const hasLogged = entry => (entry?.sets || []).some(s => hasCompletedWork(s))
 const strip = row => {
-  const { done, rir, rpe, effort, at, drops, clusters, video, weightOrigin, ...rest } = row || {}
+  const { done, rir, rpe, effort, at, drops, clusters, video, weightOrigin, adpZero, adpZeroIntent, adpEffort, adpAnchor, adpUnverified, ...rest } = row || {}
   return { ...rest, done: false }
 }
 
@@ -83,11 +83,12 @@ const HANDLERS = {
   swap(s, entry, c) {
     const idx = s.active.entries.indexOf(entry)
     const open = openWorkIdx(entry).length
-    const cfg = { ...plannedConfigOf(entry), id: c.to, sets: Math.max(1, open), ...(c.reps ? { reps: c.reps } : {}), ...(c.weight > 0 ? { weight: c.weight } : {}) }
+    const { rirMin, rirMax, ...planned } = plannedConfigOf(entry)
+    const cfg = { ...planned, id: c.to, sets: Math.max(1, open), ...(c.reps ? { reps: c.reps } : {}), ...(c.weight > 0 ? { weight: c.weight } : {}) }
     // A slot swapped means the sets you wanted to do of one exercise go to another; the routine
     // slot it stands in for stays the same (swapActiveExercise keeps `rid` and the superset).
-    const replacement = newEntry(s, c.to, cfg, entry, !hasLogged(entry) && idx === 0)
-    if (!hasLogged(entry)) { swapActiveExercise(s.active, idx, replacement); return }
+    const replacement = newEntry(s, c.to, cfg, entry, hasLogged(entry) ? false : entry.planned?.first)
+    if (!hasLogged(entry)) { swapActiveExercise(s.active, idx, replacement, { profileUnit: s.unit || 'kg' }); return }
     // Under way: the logged rows stay where they are, the open ones go to the replacement.
     entry.sets = entry.sets.filter(row => hasCompletedWork(row))
     swapActiveExercise(s.active, idx, replacement, { loggedConfirmed: true, groupDisposition: 'detach' })
@@ -112,6 +113,7 @@ const HANDLERS = {
         const half = Math.max(1, Math.round(c.reps / 2))
         entry.sets[i] = syncSideAggregate({ ...row, sides: { L: { ...row.sides.L, r: half }, R: { ...row.sides.R, r: half } } })
       } else if (row.r != null) entry.sets[i] = { ...row, r: c.reps }
+      if (entry.planned?.policy === 'adp') entry.sets[i] = markAdpRepEdited(entry.sets[i])
     }
   },
   weight(s, entry, c) {
@@ -123,12 +125,13 @@ const HANDLERS = {
       const V = exView(s, e.id)
       const grid = dropGrid(V, cfg)
       const floor = barFloor(V, e.id)
-      const move = w => (w > 0 ? Math.max(floor, snapDown(w * factor, grid)) : w)
+      const move = row => ({ ...row, w: row.w > 0 ? Math.max(floor, snapDown(row.w * factor, grid)) : row.w,
+        ...(e.planned?.policy === 'adp' ? { weightOrigin: WEIGHT_ORIGIN_MANUAL } : {}) })
       for (const i of openWorkIdx(e)) {
         const row = e.sets[i]
         e.sets[i] = isSideSet(row)
-          ? syncSideAggregate({ ...row, sides: { L: { ...row.sides.L, w: move(row.sides.L.w) }, R: { ...row.sides.R, w: move(row.sides.R.w) } } })
-          : { ...row, w: move(row.w) }
+          ? syncSideAggregate({ ...row, sides: { L: move(row.sides.L), R: move(row.sides.R) } })
+          : move(row)
       }
       // The open warm-ups follow the new work weight.
       if (modeOf(cfg) === 'reps') e.sets = liveReramp(e.sets, grid, floor, isAssisted(cfg))

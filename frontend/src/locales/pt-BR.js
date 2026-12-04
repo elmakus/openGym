@@ -4,6 +4,9 @@
 import pt from './pt.js'
 
 export const PT_BR_OVERRIDES = {
+  "No heavier weight is available.": "Não há um peso mais alto disponível.",
+  "No lighter weight is available.": "Não há um peso mais baixo disponível.",
+  "No suitable weight is available.": "Não há um peso adequado disponível.",
   "Compatible workouts": "Treinos compatíveis",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Mesmo objetivo de repetições, progressão e posição planejada (primeira ou posterior), e meta RIR quando ativada.",
   "Target RIR": "Meta RIR",

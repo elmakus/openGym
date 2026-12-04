@@ -1,5 +1,8 @@
 // Ukrainian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "No heavier weight is available.": "Важча вага недоступна.",
+  "No lighter weight is available.": "Легша вага недоступна.",
+  "No suitable weight is available.": "Відповідна вага недоступна.",
   "Compatible workouts": "Сумісні тренування",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Однакові ціль повторень, прогресія й запланована позиція (перша вправа або наступна), а також цільовий RIR, якщо ввімкнено.",
   "Target RIR": "Ціль RIR",

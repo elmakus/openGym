@@ -309,7 +309,7 @@ struct LoggerStepRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Button(intent: WidgetStepIntent(op: field + "-")) {
+            Button(intent: WidgetStepIntent(op: field + "-", identity: shown.identity)) {
                 Image(systemName: "minus").font(.caption.weight(.bold)).frame(maxWidth: 26, maxHeight: .infinity)
             }
             .buttonStyle(.bordered)
@@ -326,7 +326,7 @@ struct LoggerStepRow: View {
                 .invalidatableContent()
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel(Text("\(label): \(value)"))
-            Button(intent: WidgetStepIntent(op: field + "+")) {
+            Button(intent: WidgetStepIntent(op: field + "+", identity: shown.identity)) {
                 Image(systemName: "plus").font(.caption.weight(.bold)).frame(maxWidth: 26, maxHeight: .infinity)
             }
             .buttonStyle(.bordered)
@@ -362,7 +362,7 @@ struct LoggerView: View {
                 if let sec = shown.seconds {
                     LoggerStepRow(label: shown.secLabel, value: "\(sec) s", field: "s", shown: shown, accent: model.accent)
                 }
-                Button(intent: WidgetLogSetIntent()) {
+                Button(intent: WidgetLogSetIntent(identity: shown.identity)) {
                     Label(shown.logSet, systemImage: "checkmark")
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
@@ -828,7 +828,7 @@ struct LiveDoneButton: View {
 
     var body: some View {
         let ink = Color(hex: attributes.ink) ?? .openGymInk
-        Button(intent: DoneSetIntent(wid: attributes.wid, exId: cur.exId, entryIdx: cur.entryIdx, setIdx: cur.setIdx)) {
+        Button(intent: DoneSetIntent(wid: attributes.wid, exId: cur.exId, entryIdx: cur.entryIdx, setIdx: cur.setIdx, sid: cur.sid, adpRev: cur.adpRev)) {
             if words {
                 Label(attributes.labels.done, systemImage: "checkmark")
                     .font(.subheadline.weight(.semibold))
@@ -871,7 +871,7 @@ struct LiveSecondaryButton: View {
             .tint(accent)
             .accessibilityLabel(Text(attributes.labels.skipRest ?? "Skip rest"))
         } else if let c = state.cur, state.nextUnitStart != nil {
-            Button(intent: NextExerciseIntent(wid: attributes.wid, entryIdx: c.entryIdx)) {
+            Button(intent: NextExerciseIntent(wid: attributes.wid, entryIdx: c.entryIdx, sid: c.sid)) {
                 Image(systemName: "forward.end.fill").font(.subheadline.weight(.semibold))
             }
             .buttonStyle(.bordered)
@@ -1067,14 +1067,14 @@ struct LiveButtonsView: View {
             }
         case "next":
             if let c = state.cur, state.nextUnitStart != nil {
-                Button(intent: NextExerciseIntent(wid: wid, entryIdx: c.entryIdx)) { Image(systemName: "forward.end.fill") }
+                Button(intent: NextExerciseIntent(wid: wid, entryIdx: c.entryIdx, sid: c.sid)) { Image(systemName: "forward.end.fill") }
                     .buttonStyle(.bordered).tint(accent).accessibilityLabel(label)
             }
         case "wDown", "wUp", "rDown", "rUp", "effort":
             if let c = state.cur {
                 let field = k == "effort" ? "e" : k.hasPrefix("w") ? "w" : "r"
                 if c.adj?[field] != nil {
-                    Button(intent: AdjustSetIntent(wid: wid, entryIdx: c.entryIdx, setIdx: c.setIdx, field: field, dir: k.hasSuffix("Down") ? -1 : 1)) {
+                    Button(intent: AdjustSetIntent(wid: wid, entryIdx: c.entryIdx, setIdx: c.setIdx, field: field, dir: k.hasSuffix("Down") ? -1 : 1, sid: c.sid, adpRev: c.adpRev)) {
                         if field == "e" {
                             Text(c.tv?["effort"] ?? "RIR").lineLimit(1).minimumScaleFactor(0.7)
                         } else {
@@ -1091,7 +1091,7 @@ struct LiveButtonsView: View {
             if let c = state.cur {
                 queueButton(k, c: c, label: label, accent: accent)
             } else if k == "pause" {
-                Button(intent: LiveQueueIntent(wid: wid, kind: k, exId: "", entryIdx: 0, setIdx: 0)) { Image(systemName: state.paused == true ? "play.fill" : "pause.fill") }
+                Button(intent: LiveQueueIntent(wid: wid, kind: k, exId: "", entryIdx: 0, setIdx: 0, sid: nil)) { Image(systemName: state.paused == true ? "play.fill" : "pause.fill") }
                     .buttonStyle(.bordered).tint(accent).accessibilityLabel(label)
             }
         case "finish":
@@ -1106,7 +1106,7 @@ struct LiveButtonsView: View {
 
     private func queueButton(_ k: String, c: WorkoutActivityAttributes.SetInfo, label: Text, accent: Color) -> some View {
         let icon = k == "prev" ? "backward.end.fill" : k == "warm" ? "sunrise.fill" : k == "addSet" ? "plus.circle" : (state.paused == true ? "play.fill" : "pause.fill")
-        return Button(intent: LiveQueueIntent(wid: attributes.wid, kind: k, exId: c.exId, entryIdx: c.entryIdx, setIdx: c.setIdx)) { Image(systemName: icon) }
+        return Button(intent: LiveQueueIntent(wid: attributes.wid, kind: k, exId: c.exId, entryIdx: c.entryIdx, setIdx: c.setIdx, sid: c.sid)) { Image(systemName: icon) }
             .buttonStyle(.bordered).tint(accent).accessibilityLabel(label)
     }
 }
@@ -1363,7 +1363,7 @@ struct GlanceSteps: View {
     @ViewBuilder
     private func stepButton(_ f: String, dir: Int, accent: Color) -> some View {
         if let c = state.cur {
-            Button(intent: AdjustSetIntent(wid: attributes.wid, entryIdx: c.entryIdx, setIdx: c.setIdx, field: f, dir: dir)) {
+            Button(intent: AdjustSetIntent(wid: attributes.wid, entryIdx: c.entryIdx, setIdx: c.setIdx, field: f, dir: dir, sid: c.sid, adpRev: c.adpRev)) {
                 Image(systemName: dir < 0 ? "minus" : "plus").font(.subheadline.weight(.bold))
             }
             .buttonStyle(.bordered)

@@ -48,7 +48,10 @@ class OfflineSyncTest {
         val state = restart(SessionCore.applySnapshot(SessionState(), snap(workout)))
         val draft = Drafts.next(Draft(), "w-1", 60.0, 8.0, 30.0, blankR = true)
         assertTrue(draft.blankR)
-        assertEquals(8.0, draft.r, 0.0)
+        assertEquals("the suggestion is hidden, not discarded", 8.0, draft.r, 0.0)
+        // Revealing (a step) is the lifter's own count from then on, even at the same seed.
+        val revealed = draft.copy(blankR = false, repsEdited = true)
+        assertEquals(revealed, Drafts.next(revealed, "w-1", 60.0, 8.0, 30.0, blankR = true))
         val typed = draft.copy(r = 0.0, blankR = false, repsEdited = true)
         assertEquals(typed, Drafts.next(typed, "w-1", 60.0, 8.0, 30.0, blankR = true))
         assertEquals("60 kg", nextSetNumbers(workout.entries[0], 0, "kg"))

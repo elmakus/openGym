@@ -40,6 +40,29 @@ describe('Target RIR exercise settings', () => {
     save()
     expect(saved.mock.calls[0][0]).toMatchObject(goal)
   })
+  it.each([false, true])('preserves the saved target when the global switch is disabled before saving (initial %s)', configured => {
+    useStore.setState(s => ({ S: { ...s.S, targetRirEnabled: true } }))
+    const original = configured ? { ...slot, rirMin: 1, rirMax: 3 } : slot
+    const saved = open(original)
+    act(() => toggle().click())
+    act(() => useStore.setState(s => ({ S: { ...s.S, targetRirEnabled: false } })))
+    expect(toggle()).toBeNull()
+    save()
+    const result = saved.mock.calls[0][0]
+    if (configured) expect(result).toMatchObject({ rirMin: 1, rirMax: 3 })
+    else {
+      expect(result).not.toHaveProperty('rirMin')
+      expect(result).not.toHaveProperty('rirMax')
+    }
+  })
+  it('does not commit a hidden target-only draft during a workout', () => {
+    useStore.setState(s => ({ S: { ...s.S, targetRirEnabled: true } }))
+    const saved = open(slot, { keepOnClose: true, freestyle: 'edit' })
+    act(() => toggle().click())
+    act(() => useStore.setState(s => ({ S: { ...s.S, targetRirEnabled: false } })))
+    save()
+    expect(saved).not.toHaveBeenCalled()
+  })
   it('can configure a target with actual effort logging disabled', () => {
     useStore.setState(s => ({ S: { ...s.S, targetRirEnabled: true, effort: 'none', modules: { effort: false } } }))
     const saved = open()
@@ -63,7 +86,7 @@ describe('Target RIR exercise settings', () => {
     save()
     expect(saved).toHaveBeenCalledWith(expect.objectContaining(goal), { targetRirOnly: true })
   })
-  it.each([slot, { ...slot, ...goal }])('does not save a live draft when a target toggle is undone', cfg => {
+  it.each([slot, { ...slot, ...goal }, { ...slot, rirMin: 1, rirMax: 3 }])('does not save a live draft when a target toggle is undone', cfg => {
     useStore.setState(s => ({ S: { ...s.S, targetRirEnabled: true } }))
     const saved = open(cfg, { keepOnClose: true, freestyle: 'edit' })
     act(() => toggle().click())

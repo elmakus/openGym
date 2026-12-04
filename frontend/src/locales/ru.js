@@ -1,5 +1,8 @@
 // Russian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "No heavier weight is available.": "Более тяжёлый вес недоступен.",
+  "No lighter weight is available.": "Более лёгкий вес недоступен.",
+  "No suitable weight is available.": "Подходящий вес недоступен.",
   "Compatible workouts": "Совместимые тренировки",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Одинаковые цель повторений, прогрессия и запланированная позиция (первое упражнение или последующее), а также целевой RIR, если включён.",
   "Target RIR": "Цель RIR",

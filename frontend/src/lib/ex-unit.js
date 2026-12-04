@@ -19,6 +19,7 @@
 // from every helper here: nothing changes for it. Older apps do not know the map and show the
 // stored numbers in the profile unit, which is what they are.
 import { convertExact, convertStep, exUnitPin, mapEntryWeights, mapSetWeights, mapTargetWeights, EXACT_STORE, EXACT_VIEW } from './units.js'
+import { frozenAdpValue } from '../../../api/weight-units.js'
 
 export { exUnitPin }
 
@@ -148,6 +149,8 @@ export function exView(S, exId) {
     if (!w || !Array.isArray(w.entries) || !w.entries.some(e => e?.id === exId)) return w
     const out = { ...w, entries: w.entries.map(e => (e?.id === exId ? viewEntry(S, e) : e)) }
     if (Number.isFinite(Number(w.bw)) && w.bw != null) out.bw = convertExact(w.bw, from, to, EXACT_VIEW)
+    const bw = frozenAdpValue(w.adpBw, from)
+    if (Number.isFinite(Number(bw)) && bw != null) out.adpBw = convertExact(bw, from, to, EXACT_VIEW)
     return out
   }
   const V = { ...S, unit: to }

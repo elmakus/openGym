@@ -131,6 +131,33 @@ describe('the Garmin snapshot', () => {
     expect(GARMIN_MAX_BYTES).toBe(3072)
   })
 
+  it('keeps false for local starts, but sends no capture with a phone-start request', () => {
+    const today = { routineIds: ['r'], name: 'Legs', adpTargetRirEnabled: false, entries: [ex('a', [row(false)])] }
+    const snap = { ready: { today, others: [today] } }
+    const full = JSON.parse(JSON.stringify(garminSnapshot(snap)))
+    expect(full.ready.today.adpTargetRirEnabled).toBe(false)
+    expect(full.ready.others[0]).toEqual({ routineIds: ['r'], name: 'Legs', entries: [] })
+    const trimmed = garminSnapshot(snap, { max: bytes(full) - 1 })
+    expect(trimmed.ready.today).toEqual({ routineIds: ['r'], name: 'Legs', entries: [] })
+    const { adpTargetRirEnabled, ...legacy } = today
+    expect(garminSnapshot({ ready: { today: legacy } }).ready.today).not.toHaveProperty('adpTargetRirEnabled')
+  })
+
+  it('retains ADP zero evidence with its SID and side when the active window advances', () => {
+    const zero = row(false, { sid: 's-zero', w: 0, zeroIntent: true })
+    const pair = row(false, { sid: 's-pair', w: 0, sides: { L: { w: 0, zeroIntent: true }, R: { w: 0 } } })
+    const active = { id: 'w', unit: 'kg', cur: 0, entries: [
+      ex('a', [row(false)]), ex('b', [zero], { adp: true }), ex('b', [pair], { adp: true }),
+    ] }
+    const wire = () => JSON.parse(JSON.stringify(garminSnapshot({ active }))).active.entries
+    expect(wire().map(e => e.i)).toEqual([0, 1])
+    expect(wire()[1]).toMatchObject({ adp: true, sets: [{ sid: 's-zero', w: 0, zeroIntent: true }] })
+    active.cur = 1
+    expect(wire().map(e => e.i)).toEqual([1, 2])
+    expect(wire()[1]).toMatchObject({ adp: true, sets: [{ sid: 's-pair', sides: { L: { w: 0, zeroIntent: true }, R: { w: 0 } } }] })
+    expect(wire()[1].sets[0].sides.R).not.toHaveProperty('zeroIntent')
+  })
+
   it('stays under the size limit for a big workout and a long plan', () => {
     const many = n => Array.from({ length: n }, () => row(false))
     const long = 'A rather long exercise name, with a variation'

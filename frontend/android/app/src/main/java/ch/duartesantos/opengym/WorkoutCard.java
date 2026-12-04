@@ -125,18 +125,28 @@ final class WorkoutCard {
 
     /**
      * Log set on the current set. Null when there is none, or the button belongs to a card that
-     * moved on since it was drawn (`setKey` is "entryIdx:setIdx" of the set it showed).
+     * moved on since it was drawn (`setKey` is "entryIdx:setIdx" of the set it showed; `sid` its
+     * stable row id when the button had one).
      */
     static Move logSet(JSONObject state, String wid, String setKey, long now) {
+        return logSet(state, wid, setKey, null, now);
+    }
+
+    static Move logSet(JSONObject state, String wid, String setKey, String sid, long now) {
         JSONObject cur = cur(state);
-        if (cur == null || !key(cur).equals(setKey)) return null;
+        if (!sameSet(cur, setKey, sid)) return null;
         try {
             JSONObject ev = event("setDone", wid, now);
             ev.put("exId", cur.optString("exId"));
             ev.put("entryIdx", cur.optInt("entryIdx"));
             ev.put("setIdx", cur.optInt("setIdx"));
-            if (cur.has("blankR")) ev.put("blankR", cur.optJSONArray("blankR"));
-            if (cur.has("sid")) ev.put("sid", cur.optString("sid"));
+            if (cur.has("blankR") && cur.optJSONArray("blankR") != null) ev.put("blankR", cur.optJSONArray("blankR"));
+            if (cur.has("sid") && !cur.isNull("sid")) ev.put("sid", cur.optString("sid"));
+            JSONObject adp = cur.optJSONObject("adp");
+            if (adp != null) {
+                ev.put("adp", new JSONObject(adp.toString()));
+                if (adp.has("e") && !adp.isNull("e")) ev.put("effort", adp.optBoolean("e"));
+            }
             JSONObject next = copy(state);
             JSONArray ahead = state.optJSONArray("ahead");
             JSONObject nextCur = ahead != null && ahead.length() > 0 ? ahead.optJSONObject(0) : null;
@@ -161,9 +171,13 @@ final class WorkoutCard {
 
     /** Next exercise: on to the next unit's first open set, nothing ticked. */
     static Move nextExercise(JSONObject state, String wid, String setKey, long now) {
+        return nextExercise(state, wid, setKey, null, now);
+    }
+
+    static Move nextExercise(JSONObject state, String wid, String setKey, String sid, long now) {
         JSONObject cur = cur(state);
         JSONObject target = nextUnitStart(state);
-        if (cur == null || target == null || !key(cur).equals(setKey)) return null;
+        if (cur == null || target == null || !sameSet(cur, setKey, sid)) return null;
         try {
             JSONObject ev = event("next", wid, now);
             ev.put("fromEntryIdx", cur.optInt("entryIdx"));
@@ -274,10 +288,10 @@ final class WorkoutCard {
 
     private static final String[] PRIORITY = {"log", "wDown", "wUp", "rDown", "rUp", "effort", "restAdd", "restSkip", "next", "pause", "warm", "addSet", "finish"};
 
-    private static int rank(String k, boolean blank) {
+    private static int rank(String k, boolean preferReps) {
         for (int i = 0; i < PRIORITY.length; i++) {
             if (PRIORITY[i].equals(k)) {
-                if (!blank || i == 0) return i;
+                if (!preferReps || i == 0) return i;
                 return "rDown".equals(k) || "rUp".equals(k) ? i - 2 : i + 2;
             }
         }
@@ -414,8 +428,12 @@ final class WorkoutCard {
      * once, the value queued for the page. Null at the end of the list or from a card that moved on.
      */
     static Move adjust(JSONObject state, String wid, String setKey, String field, int dir, long now) {
+        return adjust(state, wid, setKey, null, field, dir, now);
+    }
+
+    static Move adjust(JSONObject state, String wid, String setKey, String sid, String field, int dir, long now) {
         JSONObject cur = cur(state);
-        if (cur == null || !key(cur).equals(setKey)) return null;
+        if (!sameSet(cur, setKey, sid)) return null;
         JSONObject adj = cur.optJSONObject("adj");
         JSONObject list = adj == null ? null : adj.optJSONObject(field);
         JSONArray v = list == null ? null : list.optJSONArray("v");
@@ -434,7 +452,7 @@ final class WorkoutCard {
             if (j == -1 && "r".equals(field) && t.optString(0, "").isEmpty() && tv(cur, "reps").isEmpty()) j = 0;
             if (j < 0 || j >= n) return null;
         }
-        double value = step > 0 ? Math.max(0, v.optDouble(at, Double.NaN) + (t.optString(at, "").isEmpty() ? 0 : dir > 0 ? step : -step)) : v.optDouble(j, Double.NaN);
+        double value = step > 0 ? Math.max(0, v.optDouble(at, Double.NaN) + (reveal ? 0 : dir > 0 ? step : -step)) : v.optDouble(j, Double.NaN);
         if (Double.isNaN(value) || Double.isInfinite(value)) return null;
         try {
             JSONObject ev = event("adjust", wid, now);
@@ -442,8 +460,8 @@ final class WorkoutCard {
             ev.put("entryIdx", cur.optInt("entryIdx"));
             ev.put("setIdx", cur.optInt("setIdx"));
             ev.put("field", field);
-            if (cur.has("sid")) ev.put("sid", cur.optString("sid"));
-            if (cur.has("adjustSide")) ev.put("adjustSide", cur.optString("adjustSide"));
+            if (cur.has("sid") && !cur.isNull("sid")) ev.put("sid", cur.optString("sid"));
+            if (cur.has("adjustSide") && !cur.isNull("adjustSide")) ev.put("adjustSide", cur.optString("adjustSide"));
             if (!rSides.isEmpty()) ev.put("rSides", rSides);
             if (reveal && cur.optJSONArray("blankR") != null) ev.put("revealR", cur.optJSONArray("blankR"));
             ev.put("value", value);
@@ -460,6 +478,25 @@ final class WorkoutCard {
             JSONObject tv = c.optJSONObject("tv");
             if (tv == null) { tv = new JSONObject(); c.put("tv", tv); }
             tv.put(tileKey(field), ladder.getJSONArray("t").optString(j, ""));
+            JSONObject adp = c.optJSONObject("adp");
+            if (adp != null) {
+                String side = adp.optString("side", "");
+                if (adp.has("u")) ev.put("unit", adp.getString("u"));
+                if ("L".equals(side) || "R".equals(side)) ev.put("side", side);
+                if ("w".equals(field) && value == 0 && j != at) ev.put("zeroEntered", true);
+                String scale = list.optString("f", "");
+                if ("e".equals(field) && !scale.isEmpty()) ev.put("scale", scale);
+                JSONObject limb = "L".equals(side) || "R".equals(side) ? adp.optJSONObject(side) : null;
+                if (limb != null) {
+                    if ("e".equals(field)) { if (!scale.isEmpty()) { limb.put("f", scale); limb.put("v", value); } }
+                    else limb.put(field, value);
+                    if ("w".equals(field)) { if (value == 0) limb.put("z", true); else limb.remove("z"); }
+                } else if (!adp.has("L") && !adp.has("R")) {
+                    if ("e".equals(field)) { if (!scale.isEmpty()) { adp.put("f", scale); adp.put("v", value); } }
+                    else adp.put(field, value);
+                    if ("w".equals(field)) { if (value == 0) adp.put("z", true); else adp.remove("z"); }
+                }
+            }
             if ("r".equals(field) && c.has("blankR")) {
                 // This count was explicitly entered; a later queued Log set must not clear it.
                 String key = c.optString("adjustSide", "set");
@@ -500,15 +537,24 @@ final class WorkoutCard {
 
     /** A tap the page does all of (Previous exercise, Warm-up, Add set, Pause): queued only; Pause shows at once. */
     static Move queueOnly(JSONObject state, String wid, String kind, long now) {
+        return queueOnly(state, wid, kind, null, null, now);
+    }
+
+    static Move queueOnly(JSONObject state, String wid, String kind, String setKey, String sid, long now) {
         if (!"prev".equals(kind) && !"warm".equals(kind) && !"addSet".equals(kind) && !"pause".equals(kind)) return null;
         JSONObject cur = cur(state);
         if (cur == null && !"pause".equals(kind)) return null;
+        // Pause is the session's, not a row's; the other three were drawn on the set shown.
+        if (cur != null && setKey != null && !"pause".equals(kind) && !sameSet(cur, setKey, sid)) return null;
         try {
             JSONObject ev = event(kind, wid, now);
             JSONObject next = copy(state);
             switch (kind) {
                 case "prev": ev.put("fromEntryIdx", cur.optInt("entryIdx")); break;
-                case "warm": ev.put("exId", cur.optString("exId")); ev.put("entryIdx", cur.optInt("entryIdx")); ev.put("setIdx", cur.optInt("setIdx")); break;
+                case "warm":
+                    ev.put("exId", cur.optString("exId")); ev.put("entryIdx", cur.optInt("entryIdx")); ev.put("setIdx", cur.optInt("setIdx"));
+                    if (cur.has("sid") && !cur.isNull("sid")) ev.put("sid", cur.optString("sid"));
+                    break;
                 case "addSet": ev.put("exId", cur.optString("exId")); ev.put("entryIdx", cur.optInt("entryIdx")); break;
                 default:
                     boolean on = !state.optBoolean("paused", false);
@@ -524,6 +570,32 @@ final class WorkoutCard {
     /** Which set a button was drawn for. */
     static String key(JSONObject set) {
         return set == null ? "" : set.optInt("entryIdx", -1) + ":" + set.optInt("setIdx", -1);
+    }
+
+    /** The set's stable row id, or "" for a card from before it (lib/workout-model.js sidOk). */
+    static String sid(JSONObject set) {
+        return set == null ? "" : set.optString("sid", "");
+    }
+
+    /**
+     * Whether a button drawn at `setKey` still means the set shown. Its stable id wins when the
+     * button had one, so a replaced ADP row at the same position is not mistaken for the old one
+     * and the same row is still found where it moved; a legacy button without an id keeps the
+     * position check.
+     */
+    static boolean sameSet(JSONObject cur, String setKey, String sid) {
+        if (cur == null) return false;
+        if (sid != null && !sid.isEmpty()) return sid.equals(sid(cur));
+        return setKey != null && key(cur).equals(setKey);
+    }
+
+    // ADP buttons belong to the authoritative snapshot they were drawn from, not just its SID.
+    static String adpRevision(JSONObject set) {
+        return set == null ? null : set.optString("adpRev", null);
+    }
+
+    static boolean sameRevision(JSONObject cur, String revision) {
+        return cur != null && java.util.Objects.equals(adpRevision(cur), revision);
     }
 
     /** The line under the exercise: "Set 2 of 4 · 80 kg × 8". */

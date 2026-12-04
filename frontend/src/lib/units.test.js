@@ -51,6 +51,17 @@ describe('convertStateUnit', () => {
   it('is a no-op for the unit already in use', () => {
     expect(convertStateUnit(S, 'kg')).toBe(S)
   })
+  it('relabels ADP evidence without guessing a new value or turning zero into missing', () => {
+    const w = { id: 'w', entries: [], adpBw: { value: 0, unit: 'kg' },
+      adpDeferred: [{ id: '0017', adpUnit: 'kg', planned: { weight: 0, inc: 2.5 },
+        sets: [{ sid: 'later', done: false, w: null, adpZeroIntent: true }] }] }
+    const state = { unit: 'kg', workouts: [w] }
+    const out = convertStateUnit(state, 'lb', false)
+    expect(out.workouts[0]).toEqual({ ...w, adpBw: { value: 0, unit: 'lb' },
+      adpDeferred: [{ ...w.adpDeferred[0], adpUnit: 'lb' }] })
+    expect(convertStateUnit(out, 'kg').workouts[0]).toMatchObject({ adpBw: { value: 0, unit: 'kg' },
+      adpDeferred: [{ planned: { weight: 0, inc: 1.25 }, sets: w.adpDeferred[0].sets }] })
+  })
   it('converts a pyramid’s weight per set, leaving a set at 0 at 0 (#445)', () => {
     const state = { ...S, routines: [{ id: 'r', ex: [{ id: '0025', sets: 3, reps: 12, weight: 0, pyramid: [12, 10, 8], pyramidWeight: [60, 0, 80] }] }] }
     expect(convertStateUnit(state, 'lb').routines[0].ex[0].pyramidWeight).toEqual([132.5, 0, 176.5])
@@ -61,14 +72,16 @@ describe('convertStateUnit', () => {
   it('converts each workout\'s cached volume and session body weight, and the active session\'s (QA C11)', () => {
     const drop = { id: '0025', sets: [{ w: 80, r: 5, done: true, type: 'dropset', drops: [{ w: 60, r: 5 }] }, { w: 40, r: 8, done: true, phase: 'warmup' }] }
     const state = { ...S,
-      workouts: [{ id: 'w', vol: 700, bw: 82.4, entries: [drop] }, { id: 'x', entries: [] }],
-      active: { ...S.active, bw: 82.4 } }
+      workouts: [{ id: 'w', vol: 700, bw: 82.4, adpBw: 82.4, entries: [drop] }, { id: 'x', entries: [] }],
+      active: { ...S.active, bw: 82.4, adpBw: 82.4 } }
     const out = convertStateUnit(state, 'lb')
     // 176.5 × 5 plus the 132.5 × 5 drop, warm-up left out — what the converted set list adds up to.
     expect(out.workouts[0].vol).toBe(1545)
     expect(workoutVolume(out.workouts[0])).toBe(1545)
     expect(out.workouts[0].bw).toBe(181.7)
     expect(out.active.bw).toBe(181.7)
+    expect(out.workouts[0].adpBw).toBe(181.7)
+    expect(out.active.adpBw).toBe(181.7)
     // A workout that never had a cached volume does not grow one.
     expect(out.workouts[1]).not.toHaveProperty('vol')
     expect(state.workouts[0].vol).toBe(700)          // the input is not mutated

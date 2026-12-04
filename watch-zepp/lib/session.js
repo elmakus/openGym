@@ -16,14 +16,16 @@ const str = v => (typeof v === 'string' ? v : v == null ? null : String(v))
 
 /* ---------- reading the phone's JSON (Model.kt) ---------- */
 
-function sideRow (v) { return { w: num(v && v.w), r: num(v && v.r), done: !!(v && v.done === true), ...(v && v.hideR === true ? { hideR: true } : {}) } }
+function sideRow (v) { return { w: num(v && v.w), r: num(v && v.r), done: !!(v && v.done === true), ...(v && v.hideR === true ? { hideR: true } : {}), ...(v && v.zeroIntent === true && num(v.w) === 0 ? { zeroIntent: true } : {}) } }
 function setRow (v) {
   const o = v && typeof v === 'object' ? v : {}
   const row = { w: num(o.w), r: num(o.r), sec: num(o.sec), done: o.done === true, warmup: o.warmup === true }
   if (num(o.at) != null) row.at = num(o.at)
   if (o.hideR === true) row.hideR = true
   if (typeof o.sid === 'string') row.sid = o.sid
+  if (o.zeroIntent === true && num(o.w) === 0 && row.sid) row.zeroIntent = true
   if (o.sides && typeof o.sides === 'object') row.sides = { L: sideRow(o.sides.L), R: sideRow(o.sides.R) }
+  if (!row.sid && row.sides) { delete row.sides.L.zeroIntent; delete row.sides.R.zeroIntent }
   return row
 }
 function entry (v) {
@@ -41,6 +43,7 @@ function entry (v) {
   if (v.assisted === true) e.assisted = true
   if (num(v.step) != null) e.step = num(v.step)
   if (v.unit === 'kg' || v.unit === 'lb') e.unit = v.unit
+  if (v.adp === true) e.adp = true
   return e
 }
 const entries = v => (Array.isArray(v) ? v.map(entry).filter(Boolean) : [])
@@ -51,6 +54,7 @@ function readySession (v) {
     name: str(v.name) || '',
     entries: entries(v.entries),
     ...(v.healthType ? { healthType: String(v.healthType) } : {}),
+    ...(typeof v.adpTargetRirEnabled === 'boolean' ? { adpTargetRirEnabled: v.adpTargetRirEnabled } : {}),
   }
 }
 function active (v, unit) {
@@ -162,6 +166,10 @@ export function applySnapshot (s0, snap, now = 0) {
   if (!same) s = { ...s, pending: {}, skipped: [], entryIndex: next0.cur }
 
   const pending = { ...s.pending }
+  const pendingWeight = (p, e) => {
+    const shown = weightUnit(e, next0.unit)
+    return p.w == null ? null : p.unit === 'kg' && shown === 'lb' ? p.w / 0.45359237 : p.unit === 'lb' && shown === 'kg' ? p.w * 0.45359237 : p.w
+  }
   const es = next0.entries.map(e => ({
     ...e,
     sets: e.sets.map((row0, si) => {
@@ -170,14 +178,14 @@ export function applySnapshot (s0, snap, now = 0) {
       const p = pending[k]
       if (p) {
         if (row0.done && (row0.at == null ? Infinity : row0.at) >= p.at) delete pending[k]
-        else row = { ...row, done: true, w: p.w != null ? p.w : row.w, r: p.r != null ? p.r : row.r, sec: p.sec != null ? p.sec : row.sec, at: p.at }
+        else row = { ...row, done: true, w: pendingWeight(p, e) ?? row.w, r: p.r != null ? p.r : row.r, sec: p.sec != null ? p.sec : row.sec, at: p.at }
       }
       for (const side of ['L', 'R']) {
         const ks = savedKey(pending, row, e.id, si, side)
         const ps = pending[ks]
         if (!ps) continue
         if (row.sides && row.sides[side].done && (row0.at == null ? Infinity : row0.at) >= ps.at) delete pending[ks]
-        else if (row.sides) row = markSide(row, side, ps.w, ps.r, ps.at)
+        else if (row.sides) row = markSide(row, side, pendingWeight(ps, e), ps.r, ps.at)
         else delete pending[ks]
       }
       return row
@@ -215,25 +223,40 @@ function withRow (s0, ei, si, row) {
  * A set ticked here: [state with it done, the event for the phone (watch-sync.js setDone)].
  * `hr` is { avg, max } measured during the set, or null.
  */
-export function tick (s0, { ei, si, side = null, w = null, r = null, sec = null, at, id, hr = null }) {
+export function tick (s0, { ei, si, side = null, w = null, r = null, sec = null, at, id, hr = null, zeroEntered = false, unit = null }) {
   const workout = s0.workout
   const e = workout && workout.entries[ei]
   const row = e && e.sets[si]
   if (!row) return [s0, null]
   const oneSide = side && row.sides ? side : null
   const hidden = e.mode === 'reps' && hidesReps(oneSide ? row.sides[oneSide] : row)
+  const adp = e.adp === true
   const blank = r == null && hidden
   if (blank) r = 0
+  // An exercise with a unit of its own shows it even when an older caller passed none.
+  const own = weightUnit(e, workout.unit)
+  const shown = unit === 'kg' || unit === 'lb' ? unit : own === 'kg' || own === 'lb' ? own : null
+  const k = (hidden || adp) ? pendingKey(row, e.id, si, oneSide) : key(e.id, si, oneSide)
+  const prior = s0.pending[savedKey(s0.pending, row, e.id, si, oneSide)]
+  // A load carried from an older unitless tick keeps its number, but a change of reps must not
+  // now name a unit for it; a different weight is a new entry and does.
+  const keep = w != null && w >= 0 && zeroEntered !== true && prior && prior.w === w && prior.unit == null
   const newRow = oneSide ? markSide(row, oneSide, w, r, at)
     : { ...row, done: true, w: w != null ? w : row.w, r: r != null ? r : row.r, sec: sec != null ? sec : row.sec, at }
   const s = {
     ...s0,
     workout: withRow(s0, ei, si, newRow),
-    pending: { ...s0.pending, [hidden ? pendingKey(row, e.id, si, oneSide) : key(e.id, si, oneSide)]: { w, r, at, sec } },
+    pending: { ...s0.pending, [k]: { w, r, at, sec, ...(w != null && shown && !keep ? { unit: shown } : {}) } },
   }
   const ev = { id, type: 'setDone', wid: workout.id || '', exId: e.id, entryIdx: ei, setIdx: si, at: Math.round(at) }
-  if (hidden && row.sid) ev.sid = row.sid
-  if (w != null) ev.w = w
+  if ((hidden || adp) && row.sid) ev.sid = row.sid
+  if (w != null && !keep) ev.w = w
+  if (w != null && shown != null && !keep) ev.unit = shown
+  // A verified zero shown on this exact row/side (sol-sync finding 7): the tick carries the
+  // proof even when the phone's row changed before replay. Anything else needs a local edit.
+  const src = oneSide ? row.sides[oneSide] : row
+  const captured = adp && e.mode === 'reps' && !!row.sid && w === 0 && !!src && src.zeroIntent === true && src.w === 0
+  if (w === 0 && (zeroEntered === true || captured)) ev.zeroEntered = true
   if (r != null) ev.r = r
   if (blank) ev.blankR = true
   if (sec != null) ev.sec = sec
@@ -302,7 +325,7 @@ export function next (s, ei, si) {
 export function start (s0, session, { wid, at, id }) {
   const workout = { id: wid, name: session.name, unit: s0.unit, cur: 0, restSec: s0.restSec, rest: null, entries: session.entries, start: at, activeAt: null }
   const s = { ...s0, workout, startedHere: wid, pending: {}, skipped: [], entryIndex: 0 }
-  return [s, { id, type: 'start', routineIds: session.routineIds.slice(), wid, at: Math.round(at) }]
+  return [s, { id, type: 'start', routineIds: session.routineIds.slice(), wid, at: Math.round(at), ...(typeof session.adpTargetRirEnabled === 'boolean' ? { adpTargetRirEnabled: session.adpTargetRirEnabled } : {}) }]
 }
 
 /** The session finished here, or discarded here (the phone drops it unsaved): [state, event]. */

@@ -203,6 +203,40 @@ export function plateStack(weight, inv) {
 }
 
 /**
+ * Loadable plate weights immediately around a target, on the requested side of the
+ * actual load. Complementing a stack gives the closest reachable load ABOVE a target,
+ * using the same native bounded-inventory search as the closest load below.
+ * Null means no explicit plate grid; an empty list means no load in that direction.
+ */
+export function plateLoadsAround(S, cfg, target, current, allowZero = false) {
+  const kind = loadKindFor(S, cfg)
+  if (!ownsPlates(S) || (kind !== 'pairs' && kind !== 'single')) return null
+  if (!Number.isFinite(target) || !Number.isFinite(current) || target === current) return []
+  const per = kind === 'pairs' ? 2 : 1
+  const base = baseWeightFor(S, cfg?.id)
+  const inv = inventoryFor(S).map(p => ({ ...p, n: p.n * (kind === 'single' ? 2 : 1) }))
+  const all = inv.reduce((sum, p) => sum + q(p.w) * p.n, 0)
+  const actual = (current - base) * Q / per
+  const ideal = (target - base) * Q / per
+  const eps = 1e-9
+  const up = target > current
+  const min = up ? Math.max(0, Math.floor(actual + eps) + 1) : 0
+  const max = up ? all : Math.min(all, Math.ceil(actual - eps) - 1)
+  if (min > max) return []
+  const at = Math.max(min, Math.min(max, ideal))
+  const reachableBelow = units => {
+    const { plates } = plateStack(units / Q, inv)
+    return plates.reduce((sum, w) => sum + q(w), 0)
+  }
+  const low = reachableBelow(Math.floor(at + eps))
+  const high = all - reachableBelow(all - Math.ceil(at - eps))
+  return [...new Set([low, high])]
+    .filter(n => n >= min && n <= max)
+    .map(n => base + per * n / Q)
+    .filter(w => (w > 0 || (allowZero && w === 0)) && (up ? w > current : w < current))
+}
+
+/**
  * Going from one stack to the next: what comes off and what goes on (multiset difference),
  * each heaviest first. { strip: [w…], add: [w…] } — both empty when nothing changes.
  */

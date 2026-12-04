@@ -1,5 +1,8 @@
 // Indonesian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "No heavier weight is available.": "Tidak ada beban yang lebih berat.",
+  "No lighter weight is available.": "Tidak ada beban yang lebih ringan.",
+  "No suitable weight is available.": "Tidak ada beban yang sesuai.",
   "Compatible workouts": "Latihan yang kompatibel",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Target repetisi, progresi, dan posisi rencana yang sama (pertama atau setelahnya), serta target RIR jika diaktifkan.",
   "Target RIR": "Target RIR",

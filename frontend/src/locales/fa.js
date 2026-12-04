@@ -1,5 +1,8 @@
 // Persian UI strings. Keys are the English source strings.
 export default {
+  "No heavier weight is available.": "وزنهٔ سنگین‌تری در دسترس نیست.",
+  "No lighter weight is available.": "وزنهٔ سبک‌تری در دسترس نیست.",
+  "No suitable weight is available.": "وزنهٔ مناسبی در دسترس نیست.",
   "Compatible workouts": "تمرین‌های سازگار",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "هدف تکرار، پیشرفت و جایگاه برنامه‌ریزی‌شده یکسان (اول یا بعدتر)، و RIR هدف در صورت فعال بودن.",
   "Target RIR": "هدف RIR",

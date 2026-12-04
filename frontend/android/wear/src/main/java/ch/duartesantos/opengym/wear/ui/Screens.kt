@@ -643,7 +643,7 @@ fun SetPanel(onScreen: Boolean) {
         else -> Field.R
     }
     var sel by remember(ref, fixing) { mutableStateOf(first) }
-    var keypad by remember(ref, fixing) { mutableStateOf<Field?>(null) }
+    var keypad by remember(ref, fixing, unit) { mutableStateOf<Field?>(null) }
     var confirmSkip by remember(ref) { mutableStateOf(false) }
     fun value(f: Field): Double = when (f) {
         Field.W -> fix?.w ?: draft.w
@@ -651,11 +651,11 @@ fun SetPanel(onScreen: Boolean) {
         Field.SEC -> fix?.sec ?: draft.sec
     }
     val hi = if (unit == "lb") 1500.0 else 700.0
-    fun set(f: Field, v: Double) {
+    fun set(f: Field, v: Double, explicit: Boolean = false) {
         val fx = WearStore.fix.value
-        if (fx != null) WearStore.editFix(when (f) { Field.W -> fx.copy(w = v); Field.R -> fx.copy(r = v); Field.SEC -> fx.copy(sec = v) })
+        if (fx != null) WearStore.editFix(when (f) { Field.W -> fx.withWeight(v, explicit); Field.R -> fx.copy(r = v); Field.SEC -> fx.copy(sec = v) })
         else WearStore.draft.value.let { d -> WearStore.setDraft(when (f) {
-            Field.W -> d.copy(w = v)
+            Field.W -> d.withWeight(v, explicit)
             Field.R -> d.copy(r = v, blankR = false, repsEdited = d.blankR || d.repsEdited, repsTouched = true)
             Field.SEC -> d.copy(sec = v)
         }) }
@@ -673,7 +673,12 @@ fun SetPanel(onScreen: Boolean) {
         KeypadView(
             decimals = if (f == Field.W) 2 else 0, unit = when (f) { Field.W -> unit; Field.SEC -> "s"; Field.R -> null },
             range = when (f) { Field.W -> 0.0..hi; Field.R -> 0.0..200.0; Field.SEC -> 1.0..3600.0 },
-            start = if (f == Field.R && !fixing && draft.blankR) 0.0 else value(f), onSave = { set(f, it); keypad = null }, onClose = { keypad = null },
+            start = if (f == Field.R && !fixing && draft.blankR) 0.0 else value(f), onSave = {
+                val latest = WearStore.state.value.workout
+                val latestUnit = latest?.let { active -> active.entries.getOrNull(ref.entry)?.weightUnit(active.unit) }
+                if (latestUnit == unit && WearStore.shownRef() == ref) set(f, it, explicit = true)
+                keypad = null
+            }, onClose = { keypad = null },
         )
         return
     }

@@ -1,5 +1,8 @@
 // Arabic UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "No heavier weight is available.": "لا يتوفر وزن أثقل.",
+  "No lighter weight is available.": "لا يتوفر وزن أخف.",
+  "No suitable weight is available.": "لا يتوفر وزن مناسب.",
   "Compatible workouts": "تمارين متوافقة",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "نفس هدف التكرارات والتدرّج والموضع المخطط (الأول أو لاحقًا)، وهدف RIR عند تفعيله.",
   "Target RIR": "الهدف RIR",

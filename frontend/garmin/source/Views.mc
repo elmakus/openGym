@@ -22,9 +22,14 @@ module Ed {
     var stableKey = null;
     var w = null;
     var r = null;
+    //! The unit the weight was shown in when the page loaded: a later snapshot does not relabel it.
+    var unit = null;
     var blankR = false;
     var repsEdited = false;
     var focus = :r;
+    //! The weight on this page was stepped down to zero (ADP's zeroEntered proof); a default or
+    //! a clamped no-op zero is not proof, and a new row or side starts without it.
+    var zeroEntered = false;
 
     //! The set on screen: [pos, si, entry, row, side, fixing], or null (end page). si is null when
     //! the exercise has nothing left to do here (cardio, all done).
@@ -57,9 +62,11 @@ module Ed {
             if (Core.toF(one["r"]) != null) { rr = Core.toF(one["r"]); }
         }
         var hideReps = !Core.isTimed(e) && Core.hidesReps(Core.repRow(row, side));
-        var stable = row["sid"] == null ? null : Core.key(row["sid"], 0, side);
-        var legacy = Core.key(e["id"], si, side);
-        var id = stable != null && (hideReps || stable.equals(key)) ? stable : legacy;
+        var widPrefix = Core.strOf(s["w"]["id"]) + ":";
+        var legacy = widPrefix + Core.placeKey(e, pos, si, side);
+        var sid = row["sid"];
+        var stable = (sid instanceof Lang.String) ? widPrefix + "s:" + sid + (side != null ? "#" + side : "") : null;
+        var id = stable != null ? stable : legacy;
         // The first hidden snapshot must not make the same set look new to the editor.
         if (hideReps && stable != null && key != null && (stable.equals(stableKey) || (stableKey == null && legacy.equals(key)))) {
             key = stable;
@@ -85,13 +92,13 @@ module Ed {
             return null;
         }
         var fe = Core.entryAt(s, p);
-        load("f" + Core.key(f[0], f[1], f[2]), fe, n[0], Core.isTimed(fe) ? n[2] : n[1], false);
+        load("f" + Core.strOf(s["w"]["id"]) + ":" + Core.pkey(fe, p, f[1], f[2]), fe, n[0], Core.isTimed(fe) ? n[2] : n[1], false);
         return [p, f[1], fe, Core.dictOf(Core.arrOf(fe["sets"])[f[1]]), f[2], true];
     }
 
     //! A new set on screen: its own numbers, and the focus where the phone's settings put it.
     function load(k, e, ww, rr, hideReps) {
-        if (k.equals(key)) {
+        if (k.equals(key) && Core.same(unit, Core.unitOf(G.state, e))) {
             if (!repsEdited && !Core.isTimed(e) && (hideReps || blankR)) {
                 r = hideReps && rr == null ? 0.0 : rr;
                 blankR = hideReps;
@@ -104,6 +111,8 @@ module Ed {
         r = hideReps && rr == null ? 0.0 : rr;
         blankR = hideReps;
         repsEdited = false;
+        zeroEntered = false;
+        unit = Core.unitOf(G.state, e);
         var st = Core.dictOf(G.state["set"]);
         focus = (st != null && Core.same(st["crown"], "weight") && hasWeight(e)) ? :w : :r;
     }
@@ -133,7 +142,10 @@ module Ed {
         }
         var e = c[2];
         if (focus == :w && hasWeight(e)) {
-            w = Core.stepWeight(w, Core.stepOf(G.state, e), steps);
+            var next = Core.stepWeight(w, Core.stepOf(G.state, e), steps);
+            // only a real step from a weight to zero proves it; the page's own default zero does not
+            if (next != w) { zeroEntered = w != null && w > 0 && next != null && next == 0.0; }
+            w = next;
         } else {
             if (!blankR) { r = Core.stepReps(r, Core.isTimed(e) ? steps * 5 : steps); }
             if (!Core.isTimed(e)) { repsEdited = true; }
@@ -160,7 +172,7 @@ module Ed {
     function save() {
         var c = cur();
         if (c != null && c[5]) {
-            Actions.saveFix(hasWeight(c[2]) || Core.isTimed(c[2]) ? w : null, r);
+            Actions.saveFix(hasWeight(c[2]) || Core.isTimed(c[2]) ? w : null, r, zeroEntered);
         }
     }
 
@@ -184,7 +196,7 @@ module Ed {
             Actions.holdCount();
             return;
         }
-        Actions.tick(c[0], c[1], c[4], w, blankR ? null : r, null, Core.toF(e["restSec"]));
+        Actions.tick(c[0], c[1], c[4], w, blankR ? null : r, null, Core.toF(e["restSec"]), zeroEntered && w != null && w == 0.0);
     }
 }
 
@@ -660,8 +672,8 @@ class SessionView extends WatchUi.View {
             y = boxMin;
         }
         if (two) {
-            var unit = Core.unitOf(s, e);
-            wBox = value(dc, w / 2 - 4 - boxW, y, boxW, boxH, nf, v1, Core.isTrue(e["bodyweight"]) ? "+" + unit : unit, Ed.focus == :w);
+            var shown = Ed.unit == null ? Core.unitOf(s, e) : Ed.unit;
+            wBox = value(dc, w / 2 - 4 - boxW, y, boxW, boxH, nf, v1, Core.isTrue(e["bodyweight"]) ? "+" + shown : shown, Ed.focus == :w);
             rBox = value(dc, w / 2 + 4, y, boxW, boxH, nf, v2, label2, Ed.focus == :r);
         } else {
             rBox = value(dc, (w - boxW) / 2, y, boxW, boxH, nf, v2, label2, true);

@@ -3,7 +3,7 @@
 // assistance machine takes its help off it. The saved `vol`, records and progression stay as
 // logged, so the switch can be flipped back without touching history.
 import { describe, expect, it } from 'vitest'
-import { bodyLoadOf, bodyweightFor, countsBodyweight } from './bw-load.js'
+import { bodyLoadOf, bodyweightFor, bodyweightForAdp, countsBodyweight } from './bw-load.js'
 import { workoutVolume, sessionVolume, lifetimeVolume } from './history.js'
 import { exerciseHistory } from './exercise-history.js'
 
@@ -66,6 +66,46 @@ describe('bodyweightFor: the weigh-in a session was done at', () => {
   })
 })
 
+describe('bodyweightForAdp: frozen evidence, never a future weigh-in', () => {
+  const at = s => session(s, []).start
+  it('takes the recorded session weight first, even when the log has a later one', () => {
+    const S = { bodyweight: [{ d: '2026-10-10', w: 82 }] }
+    expect(bodyweightForAdp(session('2026-09-01', [], { bw: 79 }), S)).toBe(79)
+  })
+  it('takes the newest reading at or before the start within thirty days, with no interpolation', () => {
+    const S = { bodyweight: [{ d: '2026-10-01', w: 80 }, { d: '2026-10-10', w: 82 }] }
+    expect(bodyweightForAdp(session('2026-10-05', []), S)).toBe(80)   // not 81
+    expect(bodyweightForAdp({ d: '2026-10-10', start: Date.parse('2026-10-10T12:00:00') }, S)).toBe(80) // an untimed same-day reading is ambiguous
+    expect(bodyweightForAdp(session('2026-09-01', []), S)).toBe(0)    // nothing prior
+  })
+  it('drops a stale prior weigh-in and ignores a later one however close', () => {
+    const stale = { bodyweight: [{ d: '2026-09-01', w: 80 }, { d: '2026-10-15', w: 82 }] }
+    expect(bodyweightForAdp(session('2026-10-10', []), stale)).toBe(0)
+    const future = { bodyweight: [{ d: '2026-10-10', w: 82 }] }
+    expect(bodyweightForAdp(session('2026-10-05', []), future)).toBe(0)
+  })
+  it.each([[10, 80], [40, 90], [50, 90]])('T63: uses the exact legacy weigh-in time against a start at 12:30:%s', (seconds, expected) => {
+    const w = { d: '2026-12-03', start: new Date(2026, 11, 3, 12, 30, seconds).getTime() }
+    const S = { bodyweight: [
+      { d: '2026-12-02', w: 80 },
+      { d: w.d, t: new Date(2026, 11, 3, 12, 30, 40).getTime(), w: 90 },
+    ] }
+    expect(bodyweightForAdp(w, S)).toBe(expected)
+  })
+  it('reads several weigh-ins of a day by time, not just the day’s mirror', () => {
+    const S = { bodyweight: [{ d: '2026-10-10', w: 81, ins: [
+      { id: 'am', at: '07:00', w: 80.5, t: Date.parse('2026-10-10T21:00:00') }, { id: 'pm', at: '21:00', w: 81 },
+    ] }] }
+    expect(bodyweightForAdp({ start: at('2026-10-10') - 4 * 3600e3 }, S)).toBe(0)   // 06:00, no prior reading
+    expect(bodyweightForAdp({ start: Date.parse('2026-10-10T10:00:00') }, S)).toBe(80.5)
+    expect(bodyweightForAdp({ start: Date.parse('2026-10-10T22:00:00') }, S)).toBe(81)
+  })
+  it('is 0 without a session time or any usable reading', () => {
+    expect(bodyweightForAdp({}, { bodyweight: [{ d: '2026-10-01', w: 80 }] })).toBe(0)
+    expect(bodyweightForAdp(session('2026-10-05', []), { bodyweight: [{ d: '2026-10-01', w: 0 }] })).toBe(0)
+  })
+})
+
 describe('volume with the switch', () => {
   const pullups = session('2026-10-01', [{ id: PULLUP, target: { sets: 2, reps: 8 }, sets: [done(0, 8), done(10, 5), { w: 0, r: 8, done: false }] }])
 
@@ -115,4 +155,10 @@ describe('volume with the switch', () => {
     expect(pullups.vol).toBe(0)
     expect(exerciseHistory(S, PULLUP).best).toBe(exerciseHistory(profile(false, [pullups]), PULLUP).best)
   })
+})
+
+it('ADP rejects non-finite readings and untimed same-day evidence', () => {
+  const w = session('2026-10-10', [], { start: Date.parse('2026-10-10T18:00:00') });
+  expect(bodyweightForAdp(w, { bodyweight: [{d:'2026-10-09', w:80},{d:'2026-10-10', w:82},{d:'2026-10-08',w:Infinity}] })).toBe(80)
+  expect(bodyweightForAdp(w, { bodyweight: [{d:'2026-10-09', w:Infinity}] })).toBe(0)
 })

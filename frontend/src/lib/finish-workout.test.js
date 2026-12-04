@@ -95,6 +95,71 @@ describe('completed workout boundary', () => {
     expect(buildCompletedWorkout(active, { end: 2000 }).entries[0].sets[0]).toBe(rows[0])
   })
 
+  it('keeps the ADP exposure mode with an ADP workout, and only with one', () => {
+    const adp = buildCompletedWorkout({
+      id: 'a', d: '2026-12-03', start: 1000, adpTargetRirEnabled: false,
+      entries: [{ id: '0017', planned: { policy: 'adp', adpGoal: null }, sets: [{ done: true, w: 20, r: 8 }] }],
+    }, { end: 2000 })
+    expect(adp.adpTargetRirEnabled).toBe(false)
+    const other = buildCompletedWorkout({
+      id: 'b', d: '2026-12-03', start: 1000, adpTargetRirEnabled: true,
+      entries: [{ id: '0025', planned: { policy: 'linear', sets: 3, reps: 5 }, sets: [{ done: true, w: 50, r: 5 }] }],
+    }, { end: 2000 })
+    expect(other).not.toHaveProperty('adpTargetRirEnabled')
+  })
+
+  // An open ADP row can carry the intended zero of its recommendation (adpZero) plus the
+  // effort and anchor markers of the set it was suggested from. None of those is something
+  // that was logged. Saved, they would make a later late tick with no weight look like a
+  // completed zero and feed progression a fact the lifter never entered. The displayed zero
+  // survives only as a separate intention on that exact row.
+  it('keeps completed ADP evidence but clears intent from an unfinished row', () => {
+    const proof = { adpZero: true, adpEffort: true, adpAnchor: true }
+    const active = {
+      id: 'a', d: '2026-12-03', start: 1000,
+      entries: [{ id: '0017', planned: { policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 } }, sets: [
+        { done: true, w: 0, r: 8, ...proof },
+        { done: false, w: 0, r: 8, ...proof },
+      ] }],
+    }
+    const sets = buildCompletedWorkout(active, { end: 2000 }).entries[0].sets
+    expect(sets[0]).toEqual({ done: true, w: 0, r: 8, ...proof })
+    expect(sets[1]).toEqual({ done: false, w: 0, r: 8, adpZeroIntent: true })
+  })
+
+  it('keeps the completed side of an unfinished per-side row, and its other side intent', () => {
+    const side = (done, extra) => ({ w: 0, r: 8, done, ...extra })
+    const active = {
+      id: 'a', d: '2026-12-03', start: 1000,
+      entries: [{ id: '0190', planned: { policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 } }, sets: [{
+        w: 0, r: 16, done: false, adpZero: true, adpEffort: true, adpAnchor: true,
+        sides: {
+          L: side(true, { adpZero: true, adpEffort: true }),
+          R: side(false, { adpZero: true, adpEffort: true }),
+        },
+      }] }],
+    }
+    const row = buildCompletedWorkout(active, { end: 2000 }).entries[0].sets[0]
+    expect(row.sides.L).toEqual({ w: 0, r: 8, done: true, adpZero: true, adpEffort: true })
+    expect(row.sides.R).toEqual({ w: 0, r: 8, done: false, adpZeroIntent: true })
+    expect(row).not.toHaveProperty('adpZero')
+    expect(row).not.toHaveProperty('adpZeroIntent')
+    expect(row).not.toHaveProperty('adpEffort')
+    expect(row).not.toHaveProperty('adpAnchor')
+  })
+
+  it('drops a displayed-zero intention once the open row no longer shows zero', () => {
+    const active = {
+      id: 'a', d: '2026-12-03', start: 1000,
+      entries: [{ id: '0017', planned: { policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 } }, sets: [
+        { done: true, w: 10, r: 8 },
+        { done: false, w: 10, r: 8, adpZeroIntent: true },
+      ] }],
+    }
+    const sets = buildCompletedWorkout(active, { end: 2000 }).entries[0].sets
+    expect(sets[1]).toEqual({ done: false, w: 10, r: 8 })
+  })
+
   it('mirrors routineIds → routineId, and tolerates a legacy scalar active.routineId', () => {
     const base = {
       id: 'w', d: '2026-08-08', start: 1,

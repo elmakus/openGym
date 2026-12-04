@@ -26,6 +26,8 @@ public class WorkoutCardReceiver extends BroadcastReceiver {
     static final int REST_ADD_SEC = 15;
     static final String EXTRA_WID = "wid";
     static final String EXTRA_SET = "set";
+    static final String EXTRA_SID = "sid";
+    static final String EXTRA_ADP_REV = "adpRev";
     private static final Object LOCK = new Object();
 
     @Override
@@ -34,6 +36,7 @@ public class WorkoutCardReceiver extends BroadcastReceiver {
         Context ctx = context.getApplicationContext();
         String wid = intent.getStringExtra(EXTRA_WID);
         String set = intent.getStringExtra(EXTRA_SET);
+        String sid = intent.getStringExtra(EXTRA_SID);
         long now = System.currentTimeMillis();
         WorkoutCard.Move move;
         boolean handedOff = false;
@@ -42,13 +45,15 @@ public class WorkoutCardReceiver extends BroadcastReceiver {
             JSONObject state = WorkoutNotification.state(ctx);
             // A button from a card of a workout that is over, or one drawn before the last move.
             if (attrs == null || state == null || wid == null || !wid.equals(WorkoutNotification.wid(attrs))) return;
+            if ((LOG.equals(intent.getAction()) || ADJ.equals(intent.getAction()))
+                    && !WorkoutCard.sameRevision(WorkoutCard.cur(state), intent.getStringExtra(EXTRA_ADP_REV))) return;
             switch (intent.getAction()) {
-                case LOG: move = WorkoutCard.logSet(state, wid, set, now); break;
-                case NEXT: move = WorkoutCard.nextExercise(state, wid, set, now); break;
+                case LOG: move = WorkoutCard.logSet(state, wid, set, sid, now); break;
+                case NEXT: move = WorkoutCard.nextExercise(state, wid, set, sid, now); break;
                 case SKIP: move = WorkoutCard.skipRest(state, wid, now); break;
-                case ADJ: move = WorkoutCard.adjust(state, wid, set, String.valueOf(intent.getStringExtra(EXTRA_FIELD)), intent.getIntExtra(EXTRA_DIR, 1), now); break;
+                case ADJ: move = WorkoutCard.adjust(state, wid, set, sid, String.valueOf(intent.getStringExtra(EXTRA_FIELD)), intent.getIntExtra(EXTRA_DIR, 1), now); break;
                 case ADD_REST: move = WorkoutCard.addRest(state, wid, REST_ADD_SEC, now); break;
-                case QUEUE: move = WorkoutCard.queueOnly(state, wid, String.valueOf(intent.getStringExtra(EXTRA_KIND)), now); break;
+                case QUEUE: move = WorkoutCard.queueOnly(state, wid, String.valueOf(intent.getStringExtra(EXTRA_KIND)), set, sid, now); break;
                 default: return;
             }
             if (move == null) return;

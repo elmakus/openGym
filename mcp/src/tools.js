@@ -20,7 +20,7 @@ import {
   bestSetOf, best1RM, e1rmSeries, DEFAULT_FORMULA, REP_CAP
 } from '../../frontend/src/lib/onerm.js'
 import { loadOfWorkouts, rankOf, levelsOf } from '../../frontend/src/lib/muscles.js'
-import { policyFor, profileRule } from '../../frontend/src/lib/progression.js'
+import { policyFor, profileRule, compatibleHistoryView } from '../../frontend/src/lib/progression.js'
 import { buildSessionEntries, startsFromLast } from '../../frontend/src/lib/session-start.js'
 import { programmesOf, programmeStatus, programmeRoutineIds } from '../../frontend/src/lib/programmes.js'
 import { readingsOf, dailyModeOf } from '../../frontend/src/lib/weigh-ins.js'
@@ -708,8 +708,10 @@ export const previewSession = {
       const openR = work.length ? (work[0].r || 0) : 0
       const openSec = work.length ? (work[0].sec || 0) : 0
       const openMin = work.length ? (work[0].min || 0) : 0
-      const wSrc = sourceOf(S, cfg, plan, 'weight', r)
-      const rSrc = sourceOf(S, cfg, plan, 'reps', r)
+      const history = S.lastFrom === 'compatible' && !built[i].noProg && plan.kind !== 'programme'
+        ? withCustomsIndexed(S, () => compatibleHistoryView(S, cfg, built[i].planned)) : S
+      const wSrc = sourceOf(history, cfg, plan, 'weight', r)
+      const rSrc = sourceOf(history, cfg, plan, 'reps', r)
       return {
         position: i + 1,
         id: cfg.id,

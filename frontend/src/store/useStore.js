@@ -4,7 +4,7 @@ import { api, setRemoteAuth } from '../lib/api.js'
 import { localTZ } from '../lib/format.js'
 import { t } from '../lib/i18n.js'
 import { registerCustom, healCustomEx } from '../lib/exercises.js'
-import { syncGymInventory } from '../lib/gym-inventory.js'
+import { syncGymInventory, INV_KEYS } from '../lib/gym-inventory.js'
 import { DEMO, DEMO_SEEDED } from '../lib/demo.js'
 import { rememberDefaultLang } from '../lib/default-lang.js'
 import { guestAllowed } from '../lib/guest.js'
@@ -15,6 +15,9 @@ import { refillIfComplete } from '../lib/rotation.js'
 import { liftLegacy } from '../lib/sync-legacy.js'
 import { mergeStates, localExtras, stampChange, highestStamp, stampRestore, stampReplace, inUnitOf, keepReset, resetIdsOf, mergeResetIds, entryKey } from '../lib/sync-merge.js'
 import { convertStateUnit } from '../lib/units.js'
+import { stampAdpExposure, applyAdpLiveWeights } from '../lib/progression.js'
+import { adpEvidenceInUnit } from '../../../api/weight-units.js'
+import { needsSetIds, ensureSetIds } from '../lib/workout-model.js'
 import { pendingRefCount, settleMedia, loadPending } from '../lib/media-owed.js'
 import { keptHashes } from '../lib/media-refs.js'
 import { mediaStore, mediaStoreInUse } from '../lib/media-store.js'
@@ -370,6 +373,30 @@ export function restartedState(cur) {
   return s
 }
 
+// ADP needs stable row ids before any native surface can take a snapshot, even without a watch.
+function withAdpSetIds(S) {
+  if (!Array.isArray(S.active?.entries) || !S.active.entries.some(e => e?.planned?.policy === 'adp') || !needsSetIds(S.active)) return S
+  const active = clone(S.active)
+  ensureSetIds(active)
+  return { ...S, active }
+}
+
+// An older server can echo tagged ADP evidence without updating its unit. Use the
+// same last-switch semantics as sync admission; never reinterpret untagged history.
+function withAdpUnits(S) {
+  const unit = S.unit === 'lb' ? 'lb' : 'kg'
+  const normalize = w => adpEvidenceInUnit(w, S, unit, S.unitSet?.convert !== false)
+  let workouts = S.workouts
+  if (Array.isArray(workouts)) for (const [i, w] of S.workouts.entries()) {
+    const next = normalize(w)
+    if (next === w) continue
+    if (workouts === S.workouts) workouts = workouts.slice()
+    workouts[i] = next
+  }
+  const active = S.active ? normalize(S.active) : S.active
+  return workouts === S.workouts && active === S.active ? S : { ...S, workouts, active }
+}
+
 function loadState() {
   try {
     const raw = localStorage.getItem(KEY)
@@ -377,7 +404,7 @@ function loadState() {
       const saved = JSON.parse(raw)
       const s = sanitizeAccent(Object.assign(clone(DEF), saved))
       if (!saved.lang) s.lang = detectedLang()
-      return s
+      return withAdpUnits(s)
     }
   } catch (e) { /* ignore */ }
   return freshState()
@@ -686,7 +713,7 @@ export const useStore = create((set, get) => {
     return tag === null || tag === (seenOwner || '')
   }
   const readSaved = () => {
-    try { const raw = localStorage.getItem(KEY); return raw ? Object.assign(clone(DEF), JSON.parse(raw)) : null } catch { return null }
+    try { const raw = localStorage.getItem(KEY); return raw ? withAdpUnits(Object.assign(clone(DEF), JSON.parse(raw))) : null } catch { return null }
   }
   // Another tab's copy joined into `mine`; `touched` when this change set the running workout.
   const joinTabs = (mine, theirs, touched) => {
@@ -718,12 +745,26 @@ export const useStore = create((set, get) => {
     if (hasData(S)) keepAside(S, t('This device, before signing in'), staleUid).catch(() => {})
     return true
   }
+  // Incoming server or tab copies can replace the rack without going through update().
+  const refreshAdpInventory = (S, previous) => {
+    if (S.active && !S.active.editingWorkoutId && S.active.entries?.some(e => e.planned?.policy === 'adp')
+      && (S.unit !== previous.unit || INV_KEYS.some(k => S[k] !== previous[k]) || S.equipProfiles !== previous.equipProfiles
+        || S.activeEquipId !== previous.activeEquipId || S.invGym !== previous.invGym)) {
+      S.active = clone(S.active)
+      syncGymInventory(S)
+      applyAdpLiveWeights(S)
+    }
+  }
   const persist = (S, push = true, stamp = true) => {
     if (sandbox) { set({ S }); return }
     if (refuseStale(S)) return
     const { base, owed } = metaOf()   // the copy being replaced; the new one stands where it stood
     const joined = joinSaved(S, get()?.S)
     if (joined) S = joined
+    S = withAdpSetIds(withAdpUnits(S))
+    const previous = get().S
+    if (joined || !stamp || S.active === previous.active || S.unit !== previous.unit)
+      refreshAdpInventory(S, previous)
     // A join holds another tab's changes, which this copy then owes the server too.
     if (stamp || joined) S._ts = Math.max(Date.now(), (base?.ts || 0) + 1, Number(S._ts) || 0)
     // Every copy that enters the store — an edit, a pull, an adoption, a restored backup — has its
@@ -783,6 +824,8 @@ export const useStore = create((set, get) => {
   }
   // Boot's last step: from here on changes push, and one made during boot goes now.
   const finishBoot = (extra = {}) => {
+    const S = withAdpSetIds(get().S)
+    if (S !== get().S) persist(S, false, false)
     set({ ready: true, ...extra })
     if (pushPending && get().user) {
       clearTimeout(pushTm)
@@ -867,7 +910,10 @@ export const useStore = create((set, get) => {
   const carryActive = (from, to) => {
     const a = from?.active || null
     const fu = from?.unit || 'kg', tu = to?.unit || 'kg'
-    return !a || fu === tu ? a : inUnitOf({ unit: fu, active: a }, to).active
+    if (!a || fu === tu) return a
+    // The isolated session converter below has no pin map; bring tagged plans over with theirs.
+    const active = to.unitSet?.convert === false ? a : adpEvidenceInUnit(a, from, tu)
+    return inUnitOf({ unit: fu, active }, to).active
   }
   // Take the server's copy as this device's own, timestamp and all (see persist).
   const adopt = (next, rev) => { persist(next, false, false); writeSync(rev, next._ts, next._wid); markOwed(false) }
@@ -1087,9 +1133,10 @@ export const useStore = create((set, get) => {
     const theirs = readSaved()
     if (!theirs) return
     const mine = get().S
-    const merged = joinTabs(mine, theirs, false)
+    const merged = withAdpSetIds(joinTabs(mine, theirs, false))
     seenWid = wid
     if (sameCopy(merged, mine)) return
+    refreshAdpInventory(merged, mine)
     if (sameCopy(merged, theirs)) {
       merged._ts = Math.max(Number(theirs._ts) || 0, Number(mine._ts) || 0)
       meta.set(merged, { base: readStoredSync(), owed: storedOwed() })
@@ -1608,13 +1655,19 @@ export const useStore = create((set, get) => {
       const prevJson = import.meta.env?.MODE === 'test' ? JSON.stringify(prev) : null
       const draft = draftOf(prev)
       mut(draft.S)
-      const S = draft.done()
+      const S = withAdpSetIds(draft.done())
+      if (S.active !== prev.active) stampAdpExposure(S.active, prev.active, S.targetRirEnabled, S)
       // The stamps below write the change's records into these two maps in place (stampDeletions,
       // stampEdits); a draft that never touched them still shares them with the previous state.
       for (const k of ['deleted', 'edited']) if (S[k] && typeof S[k] === 'object' && S[k] === prev[k]) S[k] = clone(S[k])
       // Equipment per gym (#808): the active gym's plates, dumbbells, bars and stacks are kept in
       // step with its profile, whichever side this change (or a sync before it) touched.
       syncGymInventory(S, prev)
+      if (S.active !== prev.active) applyAdpLiveWeights(S)
+      else if (S.active && (INV_KEYS.some(k => S[k] !== prev[k]) || S.equipProfiles !== prev.equipProfiles || S.activeEquipId !== prev.activeEquipId || S.invGym !== prev.invGym)) {
+        S.active = clone(S.active)
+        applyAdpLiveWeights(S)
+      }
       // What the change removed, and which routines, workouts, settings and plan days it touched,
       // each with one time that comes after every stamp the copy already carries: a conflict then
       // keeps a removal and the edit made last, even from a device whose clock runs behind
@@ -1655,7 +1708,7 @@ export const useStore = create((set, get) => {
     setUnit(to, { convert = true } = {}) {
       const S0 = get().S
       if ((S0.unit || 'kg') === to) return null
-      const S = clone(convert ? convertStateUnit(S0, to) : { ...S0, unit: to })
+      const S = clone(convertStateUnit(S0, to, convert))
       S.unitSet = { at: Math.max(Date.now(), highestStamp(S0) + 1), convert }
       persist(S, true)
       return convert && get().ready ? get().pushState() : null

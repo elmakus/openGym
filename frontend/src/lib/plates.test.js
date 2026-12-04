@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { PLATE_SIZES, DEFAULT_PAIRS, inventoryFor, pairsOf, ownsPlates, withPlatePairs, withStandardPlates, loadKindOf, withLoadKind, plateStack, plateDelta, loadKindFor, baseWeightFor, rowLoad, sameLoad, dropGrid } from './plates.js'
+import { PLATE_SIZES, DEFAULT_PAIRS, inventoryFor, pairsOf, ownsPlates, withPlatePairs, withStandardPlates, loadKindOf, withLoadKind, plateStack, plateDelta, loadKindFor, baseWeightFor, rowLoad, sameLoad, dropGrid, plateLoadsAround } from './plates.js'
 import { EXDB } from './exercises-data.js'
 
 const idOf = eq => EXDB.find(e => e.eq === eq).id
@@ -287,5 +287,36 @@ describe('change plates beyond the standard set', () => {
     expect(plateStack(1.5, inv)).toEqual({ plates: [1.5], missing: 0 })
     const S = { unit: 'kg', plates: withPlatePairs({ unit: 'kg' }, 2, 1, 1000) }
     expect(inventoryFor(S).map(p => p.w)).toEqual([25, 20, 15, 10, 5, 2.5, 2, 1.25])
+  })
+})
+
+
+describe('plateLoadsAround (ADP equipment candidates)', () => {
+  const id = idOf('barbell')
+  const cfg = { id }
+  const S = { unit: 'kg', barWeights: { [id]: 20 }, plates: { kg: { 20: 1, 5: 1, 2.5: 1 } } }
+
+  test('reuses reachable plate combinations for the nearest load on either side of the ideal', () => {
+    expect(plateLoadsAround(S, cfg, 52, 35)).toEqual([60])
+    expect(plateLoadsAround(S, cfg, 68, 60)).toEqual([65, 70])
+    expect(plateLoadsAround(S, cfg, 48, 60)).toEqual([35])
+  })
+
+  test('takes the next real step when the ideal rounds back to the actual load', () => {
+    expect(plateLoadsAround(S, cfg, 36.4, 35)).toEqual([60])
+    expect(plateLoadsAround(S, cfg, 33.6, 35)).toEqual([30])
+  })
+
+  test('holds when equipment cannot move further and respects the unloaded bar', () => {
+    expect(plateLoadsAround(S, cfg, 80, 75)).toEqual([])
+    expect(plateLoadsAround(S, cfg, 18, 20)).toEqual([])
+    expect(plateLoadsAround(S, cfg, 18, 25)).toEqual([20])
+    expect(plateLoadsAround({ ...S, plates: { kg: { 20: 0 } } }, cfg, 21, 20)).toEqual([])
+  })
+
+  test('uses both plates of each pair on a single stack; no implicit inventory assumption', () => {
+    const single = { ...S, loadKind: { [id]: 'single' }, barWeights: { [id]: 0 } }
+    expect(plateLoadsAround(single, cfg, 6, 5)).toEqual([7.5])
+    expect(plateLoadsAround({ unit: 'kg' }, cfg, 52, 50)).toBeNull()
   })
 })

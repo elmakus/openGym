@@ -2258,7 +2258,7 @@ export function swapActiveWorkoutExercise(index, { askCoach } = {}) {
   const asBackup = ex => {
     const cur = S().active?.entries?.[index]
     return cur && (cur.target?.subs || []).includes(ex.id)
-      ? backupSlotConfig({ ...plannedConfigOf(cur), id: cur.id }, ex.id, S(), cur.rid, id => !!EXIDX[id], index === 0 && !cur.sets.some(s => s.done === true))
+      ? backupSlotConfig({ ...plannedConfigOf(cur), id: cur.id }, ex.id, S(), cur.rid, id => !!EXIDX[id], cur.sets.some(hasCompletedWork) ? false : cur.planned?.first)
       : null
   }
   const picker = exercisePicker((ex, quick) => quick ? swapTo(ex, asBackup(ex) || pickedExerciseConfig(ex.id, undefined, S())) : exConfigSheet(ex, null, cfg => swapTo(ex, cfg), null, null, asBackup(ex), null, t('Use in this workout'), { freestyle: (S().routines || []).some(r => r.id === active.entries[index].rid) ? false : 'add' }), { title: t('Swap exercise'), like: active.entries[index].id, backups: active.entries[index].target?.subs, askCoach })
@@ -2279,7 +2279,7 @@ export function swapActiveWorkoutToBackup(index, backupId) {
   const current = st.active?.entries?.[index]
   const ex = EXIDX[backupId]
   if (!current || !ex || backupId === current.id) return
-  const cfg = backupSlotConfig({ ...plannedConfigOf(current), id: current.id }, backupId, st, current.rid, id => !!EXIDX[id], index === 0 && !current.sets.some(s => s.done === true))
+  const cfg = backupSlotConfig({ ...plannedConfigOf(current), id: current.id }, backupId, st, current.rid, id => !!EXIDX[id], current.sets.some(hasCompletedWork) ? false : current.planned?.first)
   commitActiveSwap(index, ex, cfg)
 }
 
@@ -2292,8 +2292,8 @@ function commitActiveSwap(index, ex, cfg) {
   // session-wide one). A slot with no `rid` is freestyle.
   const slotRoutine = current.rid ? st.routines.find(r => r.id === current.rid) : null
   // Same rows the add flow builds (buildSessionEntry).
-  const logged = (current.sets || []).some(set => set.done === true)
-  const built = buildSessionEntry(st, ex.id, cfg, slotRoutine, current, !logged && index === 0)
+  const logged = (current.sets || []).some(hasCompletedWork)
+  const built = buildSessionEntry(st, ex.id, cfg, slotRoutine, current, logged ? false : current.planned?.first)
   const replacement = {
     id: ex.id,
     ...built,
@@ -2311,7 +2311,7 @@ function commitActiveSwap(index, ex, cfg) {
     // occurrence can be replaced or a new entry shifts those indexes.
     ui().stopWork()
     let swapped = null
-    update(state => { swapped = swapActiveExercise(state.active, index, replacement, options) }, true)
+    update(state => { swapped = swapActiveExercise(state.active, index, replacement, { ...options, profileUnit: state.unit || 'kg' }) }, true)
     // The rest keeps running through a swap (Discord, tharun_01: the countdown and Skip went
     // away until the next set). Only its pointer follows the entries: an insert shifts the
     // ones after it, and a rest whose own set was just replaced in place no longer has that row.
@@ -2710,6 +2710,7 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
   const ranged = mode === 'reps' && climbsRange(activePolicy)
   const triple = mode === 'reps' && activePolicy === 'triple'
   const rirGoal = targetRirOf(c)
+  const lastRir = useRef(null)
   // Keep whatever the other mode already had (sets, weight) and fill only what is missing.
   const setMode = m => setC(x => {
     // Intervals and sets count different things: crossing into or out of cardio starts from the
@@ -2727,7 +2728,7 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
     const before = JSON.parse(opened.current)
     const withoutRir = ({ rirMin, rirMax, ...rest }) => rest
     if (keepOnClose && dirty.current && JSON.stringify(withoutRir(before)) === JSON.stringify(withoutRir(c))) {
-      if (JSON.stringify(targetRirOf(before)) !== JSON.stringify(targetRirOf(c))) onSave(saved, { targetRirOnly: true })
+      if (JSON.stringify(targetRirOf(before)) !== JSON.stringify(targetRirOf(saved))) onSave(saved, { targetRirOnly: true })
       return
     }
     onSave(saved)
@@ -2826,7 +2827,7 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
       // The bands each set starts with (lib/bands.js), only on a band exercise and only when picked.
       const planBands = bandsOn ? setBandsOf({ bands: c.bands }) : []
       const out = { sets, mode: 'reps', reps, weight: Math.max(0, c.weight || 0), ...flags, ...(perSide ? { side: true } : {}), ...prog, ...withNote, ...withWarmups, ...withRest, ...withSetRests, ...withMeant, ...withSubs, ...(planBands.length ? { bands: planBands } : {}) }
-      Object.assign(out, rirGoal)
+      Object.assign(out, useStore.getState().S.targetRirEnabled === true ? rirGoal : targetRirOf(JSON.parse(opened.current)))
       const tempo = normalizeTempo(c.tempo)
       if (tempo) out.tempo = tempo
       // The list is the prescription; sets and reps follow it, so everything that reads the
@@ -2977,10 +2978,13 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
       <div className="sect-b" style={{ marginBottom: 8 }}>
         <Row icon="gauge" iconTint="var(--purple)" title={t('Target RIR')}>
           <Switch aria-label={t('Target RIR')} checked={!!rirGoal}
-            onChange={on => setC(x => {
-              const { rirMin, rirMax, ...rest } = x
-              return on ? { ...rest, rirMin: 0, rirMax: 2 } : rest
-            })} />
+            onChange={on => {
+              if (!on) lastRir.current = rirGoal
+              setC(x => {
+                const { rirMin, rirMax, ...rest } = x
+                return on ? { ...rest, ...(lastRir.current || { rirMin: 0, rirMax: 2 }) } : rest
+              })
+            }} />
         </Row>
       </div>
       {rirGoal && <div className="row cfgrow" style={{ marginBottom: 18 }}>
@@ -4141,8 +4145,10 @@ function dailyCheckinSheet(routineIds, opts) {
 }
 // `opts` from the Apple Watch (lib/watch-sync.js): a session started there keeps the watch's id,
 // so the sets ticked on it find it, and its start time, however late the phone hears of it.
-export function beginWorkout(routineIds, bw, { id = null, start = null, lead = null, lighter = null } = {}) {
-  const st = S()
+export function beginWorkout(routineIds, bw, { id = null, start = null, lead = null, lighter = null, adpTargetRirEnabled } = {}) {
+  const current = S()
+  const captured = typeof adpTargetRirEnabled === 'boolean'
+  const st = captured ? { ...current, targetRirEnabled: adpTargetRirEnabled } : current
   // The leftovers keep their own routine's `rid`, so the history reads them back per routine;
   // the session stays today's (routineIds), so the plan and the queue count today only.
   const first = leadEntries(st, lead)
@@ -4158,6 +4164,7 @@ export function beginWorkout(routineIds, bw, { id = null, start = null, lead = n
       routineIds: rids,
       name: routines.length ? deriveSessionName(routines.map(r => r.name)) : first.length ? deriveSessionName(lead.routines.map(r => r.name)) : t('Freestyle'),
       bw: bw || null, cur: 0, entries,
+      ...(captured ? { adpTargetRirEnabled } : {}),
       // Snapshot the layout at start so the header ⋮ can change it for this session only —
       // changing the saved default (Settings → Workout view) mid-session leaves it alone.
       workoutView: st.workoutView || 'cards',
@@ -4900,6 +4907,7 @@ function doFinishWorkout({ end: endAt, auto, kcal } = {}) {
   const lastTick = Math.max(0, ...(A.entries || []).flatMap(e => e.sets || []).map(x => (x && x.done && Number.isFinite(x.at) ? x.at : 0)))
   const tappedAt = !past && !auto && Number(endAt) > 0 ? Math.max(Number(A.start) || 0, lastTick, Math.min(Date.now(), Number(endAt))) : null
   const w = buildCompletedWorkout(A, {
+    unit: st.unit || 'kg',
     end: past ? backfillEnd(A) : autoEnd || (tappedAt ? sessionEnd(A, tappedAt) : sessionEnd(A)),
     prs,
     snapshotFor: e => isCustomEx(EXIDX[e.id]) ? exerciseMuscleSnapshot(EXIDX[e.id]) : null,

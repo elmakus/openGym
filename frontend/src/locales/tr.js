@@ -1,5 +1,8 @@
 // Turkish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "No heavier weight is available.": "Daha ağır bir ağırlık mevcut değil.",
+  "No lighter weight is available.": "Daha hafif bir ağırlık mevcut değil.",
+  "No suitable weight is available.": "Uygun bir ağırlık mevcut değil.",
   "Compatible workouts": "Uyumlu antrenmanlar",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Aynı tekrar hedefi, ilerleme ve planlanan sıra (ilk veya sonraki); etkinse hedef RIR da aynı olmalı.",
   "Target RIR": "Hedef RIR",
