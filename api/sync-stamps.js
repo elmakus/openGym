@@ -530,7 +530,13 @@ function keepKeys(old, x, place, repairs, state) {
     x[k] = clone(old[k]);
   }
   // Zero evidence describes a particular recorded load, not just the SID.
-  if (place === 'workouts.entries.sets' && x.w !== 0) delete x.adpZero;
+  if (place === 'workouts.entries.sets') {
+    if (x.w !== 0) delete x.adpZero;
+    for (const key of ['L', 'R']) {
+      const side = x.sides?.[key];
+      if (isMap(side) && side.w !== 0) delete side.adpZero;
+    }
+  }
   for (const f of NESTED[place] || []) {
     const a = old[f], b = x[f];
     if (!Array.isArray(a) || !Array.isArray(b)) continue;
