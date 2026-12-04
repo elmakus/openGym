@@ -646,23 +646,6 @@ function sameDeferred(old, next, state) {
   return same(adpEvidenceInUnit(old, state, unit, convert).adpDeferred, adpEvidenceInUnit(next, state, unit, convert).adpDeferred);
 }
 
-// An older app can stamp entries but still echo the stored, unknown companion unchanged.
-function rebaseStampedDeferred(cur, next, report) {
-  const before = new Map(list(cur.workouts).filter(w => w?.id != null && Array.isArray(w.adpDeferred)).map(w => [w.id, w]));
-  if (!before.size) return;
-  for (const w of list(next.workouts)) {
-    const old = before.get(w?.id);
-    const at = Number(w?._f?.entries) || 0;
-    if (!old || at <= (Number(old._f?.entries) || 0) || at === Number(w._f.adpDeferred)
-      || !sameDeferred(old, w, next)) continue;
-    const repair = legacyDeferred(old, w.entries, next);
-    if (repair) {
-      repair(w);
-      if (report) report.changed = true;
-    }
-    w._f.adpDeferred = w._f.entries;
-  }
-}
 // Which item of `a` each item of `b` is: by `id` when every id is there and once per list; with
 // ids that repeat (the same exercise twice in a routine), along the longest run of ids both lists
 // share in order, so an exercise added, taken out or moved leaves the others paired; without ids
@@ -757,7 +740,6 @@ export function stampPut(cur, next, { overRead = false, stamped = false, now = D
     const before = !stamped && report ? content(next) : null;
     const repairs = !stamped && overRead ? new Map() : null;
     if (!stamped) keepUnknown(cur, next, repairs);
-    else if (overRead) rebaseStampedDeferred(cur, next, report);
     if (!stamped && overRead) {
       const fp = fingerprint(sent);
       const own = isMap(cur._unstamped) && cur._unstamped.fp === fp ? cur._unstamped : null;
