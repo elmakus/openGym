@@ -375,10 +375,14 @@ object WearStore {
         // The unit is part of the key: a snapshot that changes it starts these numbers again, never relabels them.
         val unit = s.workout?.let { e.weightUnit(it.unit) }
         val key = Drafts.key(s.workout?.id, e.id, entryIndex, si, side, row.sid, unit)
+        val stableKey = row.sid?.takeIf { it.isNotEmpty() }?.let { "${s.workout?.id}#$it#$side#$unit" }
+        val hidden = row.hidesReps(side)
         val one = side?.let { row.sides?.get(it) }
         // The same set keeps what the crown made of it; a plan changed on the phone under numbers
         // nobody touched here comes through (Drafts.next).
-        draft.value = Drafts.next(draft.value, key, one?.w ?: row.w ?: 0.0, one?.r ?: row.r ?: 0.0, row.sec?.takeIf { it > 0 } ?: 30.0, force)
+        draft.value = Drafts.next(draft.value, key, one?.w ?: row.w ?: 0.0,
+            if (hidden && side != null) one?.r ?: 0.0 else one?.r ?: row.r ?: 0.0,
+            row.sec?.takeIf { it > 0 } ?: 30.0, force, blankR = hidden, stableKey = stableKey)
     }
 
     fun setDraft(d: Draft) { ackRestOver(); draft.value = d }
@@ -509,7 +513,7 @@ object WearStore {
         if (e.isTimed) {
             tsec = heldFor ?: d.sec
             if ((e.sets[si].w ?: 0.0) > 0) tw = heldW ?: d.w        // a weighted hold keeps its weight
-        } else if (!e.isCardio) { tw = d.w; tr = d.r }
+        } else if (!e.isCardio) { tw = d.w; tr = d.r.takeUnless { d.blankR } }
         val (s1, event0) = SessionCore.tick(s0, ei, si, side, tw, tr, tsec, at.toDouble(), UUID.randomUUID().toString(), hrOf(from), zeroEntered = d.zeroEntered)
         event0 ?: return
         val (nextEi, rest) = SessionCore.next(s1, ei, si)

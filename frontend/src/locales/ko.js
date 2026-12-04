@@ -1,5 +1,10 @@
 // Korean UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "자기조절 이중 점진법",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "첫 작업 세트가 중량을 정합니다. 반복 횟수가 범위를 벗어나면 나머지 세트를 한 번만 보정하고, 범위의 상단에 도달하면 다음 세션에서 중량을 올립니다.",
+  "No heavier weight is available.": "더 무거운 중량을 사용할 수 없습니다.",
+  "No lighter weight is available.": "더 가벼운 중량을 사용할 수 없습니다.",
+  "No suitable weight is available.": "적절한 중량을 사용할 수 없습니다.",
   "Compatible workouts": "호환되는 운동 세션",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "반복 목표, 점진 방식, 계획된 순서(첫 운동 또는 이후)가 같고, 활성화된 경우 목표 RIR도 같은 세션.",
   "Target RIR": "목표 RIR",
@@ -2198,6 +2203,10 @@ export default {
   'Before and during': '시작 전과 운동 중',
   'Sessions and timed sets': '세션과 시간 세트',
   'Buttons on the workout screen': '운동 화면의 버튼',
+  'Hide suggested reps': '추천 반복 횟수 숨기기',
+  'Workout screen': '운동 화면',
+  'Smartwatches': '스마트워치',
+  'Widgets & Live Activities': '위젯 및 실시간 현황',
   'When a rest ends': '휴식이 끝나면',
   'On Home': '홈 화면',
   'Back up': '백업하기',

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { editCompletedSession, saveWorkoutEdit, editLeftEmpty, deleteEditedWorkout, editChangesNothing } from './session-edit.js'
 import { mergeStates } from './sync-merge.js'
 import { entryExcluded, lastEntryFor } from './history.js'
+import { buildSessionEntry } from './session-start.js'
 
 const entry = (w, id = '0025') => ({ id, sets: [{ w, r: 5, done: true }], target: { mode: 'reps' } })
 const fixture = () => ({
@@ -243,6 +244,22 @@ describe('saved workout editing', () => {
     expect(state.workouts[0].entries[0].sets[0].w).toBe(40)
     const other = { ...fixture(), _ts: 9999, workouts: [state.workouts[0], { d: '2026-09-02', start: 3000, end: 4000, entries: [entry(30)], prs: [] }] }
     expect(mergeStates(other, { ...state, _ts: 1 }).workouts.map(w => w.entries[0].sets[0].w)).toEqual([40, 35])
+  })
+
+  it.each([false, true])('keeps the saved ADP exposure mode (%s) for a slot added in the editor', targetRirEnabled => {
+    const state = fixture()
+    const goal = targetRirEnabled ? { rirMin: 0, rirMax: 2 } : null
+    state.targetRirEnabled = !targetRirEnabled
+    state.routines = [{ id: 'routine', ex: [{ id: '0025', prog: 'adp', sets: 3, reps: 12, repsMin: 8, weight: 50 }] }]
+    state.workouts[0].entries = [{
+      id: '0025',
+      target: { sets: 3, reps: 12, repsMin: 8, weight: 50 },
+      planned: { policy: 'adp', sets: 3, reps: 12, repsMin: 8, weight: 50, adpGoal: goal, first: true },
+      sets: [{ w: 50, r: 12, done: true }],
+    }]
+    editCompletedSession(state, 'workout')
+    const built = buildSessionEntry(state, '0025', state.routines[0].ex[0], state.routines[0], null, true)
+    expect(built.planned.adpGoal).toEqual(goal)
   })
 
   it('keeps only the loads, not the marks the live session used, and no prescription explanation', () => {

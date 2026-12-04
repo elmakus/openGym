@@ -1,5 +1,10 @@
 // Ukrainian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "Саморегульована подвійна прогресія",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Перший робочий підхід визначає вагу. Повтори поза діапазоном один раз коригують інші підходи, а досягнення верхньої межі підвищує вагу наступного тренування.",
+  "No heavier weight is available.": "Важча вага недоступна.",
+  "No lighter weight is available.": "Легша вага недоступна.",
+  "No suitable weight is available.": "Відповідна вага недоступна.",
   "Compatible workouts": "Сумісні тренування",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Однакові ціль повторень, прогресія й запланована позиція (перша вправа або наступна), а також цільовий RIR, якщо ввімкнено.",
   "Target RIR": "Ціль RIR",
@@ -2195,6 +2200,10 @@ export default {
   'Before and during': 'До і під час',
   'Sessions and timed sets': 'Заняття та підходи на час',
   'Buttons on the workout screen': 'Кнопки на екрані тренування',
+  'Hide suggested reps': 'Приховати запропоновану кількість повторень',
+  'Workout screen': 'Екран тренування',
+  'Smartwatches': 'Розумні годинники',
+  'Widgets & Live Activities': 'Віджети й активності наживо',
   'When a rest ends': 'Коли відпочинок закінчується',
   'On Home': 'На Головній',
   'Back up': 'Зберегти копію',

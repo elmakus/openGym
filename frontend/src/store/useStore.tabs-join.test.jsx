@@ -211,3 +211,51 @@ describe('two tabs of one browser keep each other\'s changes', () => {
     expect(JSON.parse(localStorage.getItem('gym_adopt')).pre.workouts.sort()).toEqual(['g1', 'g2'])
   })
 })
+
+it.each(['older', 'current', 'stale-recommendation'])('ADP settles a %s tab’s saved rack before displaying inherited recommendations', async version => {
+  const active = { id: 'run', d: '2026-12-04', start: 5, adpTargetRirEnabled: true, entries: [{
+    id: '0289', target: { reps: 12, repsMin: 8, inc: 2.5 }, planned: {
+      policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 }, reps: 12, repsMin: 8,
+    }, sets: [
+      { sid: 'a', w: 50, r: 14, rir: 2, done: true, at: 10, adpAnchor: true },
+      { sid: 'b', w: 55, r: 12, done: false, adpWeight: { before: 50, after: 55 } },
+      { sid: 'c', w: 52.5, r: 12, done: false, weightOrigin: 'manual' },
+    ],
+  }] }
+  const initial = { ...clone(DEF), unit: 'kg', active, _ts: 100, _rev: 1,
+    dumbbells: { kg: { weights: [50, 55, 60], _ts: 100 } } }
+  server(initial)
+  savedCopy(initial, 1)
+  const A = await openTab()
+  let wid
+  if (version === 'older') {
+    // An older cached app tab retains the unknown ADP row metadata but does not derive
+    // a new recommendation when its native inventory editor removes 55 kg.
+    const oldTab = { ...clone(initial), _ts: 300,
+      dumbbells: { kg: { weights: [50, 60], _ts: 300 } } }
+    savedCopy(oldTab, 1)
+    localStorage.setItem('gym_state_wid', 'older-tab-rack')
+  } else if (version === 'current') {
+    const B = await openTab()
+    B.getState().update(s => { s.dumbbells.kg = { weights: [50, 60], _ts: 300 } }, false)
+    wid = localStorage.getItem('gym_state_wid')
+  } else {
+    // The new tab already has the changed rack; an older writer saves the same inventory
+    // with the former derived row. Keep the correct recommendation on disk too.
+    A.getState().update(s => { s.dumbbells.kg = { weights: [50, 60], _ts: 300 } }, false)
+    const stale = clone(A.getState().S)
+    stale.active.entries[0].sets[1] = clone(active.entries[0].sets[1])
+    savedCopy(stale, 1)
+    localStorage.setItem('gym_state_wid', 'older-tab-stale-row')
+  }
+  const previous = A.getState().S
+  const oldWeights = previous.active.entries[0].sets.map(row => row.w)
+  announce()
+  const S = A.getState().S
+  expect(S.dumbbells.kg.weights).toEqual([50, 60])
+  expect(S.active.entries[0].sets.map(row => row.w)).toEqual([50, 60, 52.5])
+  expect(S.active.entries[0].sets[0]).toMatchObject({ done: true, at: 10, r: 14, rir: 2 })
+  expect(saved().active.entries[0].sets.map(row => row.w)).toEqual([50, 60, 52.5])
+  expect(previous.active.entries[0].sets.map(row => row.w)).toEqual(oldWeights)
+  if (wid) expect(localStorage.getItem('gym_state_wid')).toBe(wid)
+})

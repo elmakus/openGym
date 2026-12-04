@@ -30,7 +30,7 @@ export const ADAPT_TYPES = ['swap', 'sets', 'reps', 'weight', 'add', 'skip', 'mo
 const openWorkIdx = entry => (entry?.sets || []).map((s, i) => (!isWarmupRow(s) && !hasCompletedWork(s) ? i : -1)).filter(i => i >= 0)
 const hasLogged = entry => (entry?.sets || []).some(s => hasCompletedWork(s))
 const strip = row => {
-  const { done, rir, rpe, effort, at, drops, clusters, video, weightOrigin, adpZero, adpEffort, adpAnchor, adpUnverified, ...rest } = row || {}
+  const { done, rir, rpe, effort, at, drops, clusters, video, weightOrigin, adpZero, adpZeroIntent, adpEffort, adpAnchor, adpUnverified, ...rest } = row || {}
   return { ...rest, done: false }
 }
 
@@ -88,7 +88,7 @@ const HANDLERS = {
     // A slot swapped means the sets you wanted to do of one exercise go to another; the routine
     // slot it stands in for stays the same (swapActiveExercise keeps `rid` and the superset).
     const replacement = newEntry(s, c.to, cfg, entry, hasLogged(entry) ? false : entry.planned?.first)
-    if (!hasLogged(entry)) { swapActiveExercise(s.active, idx, replacement); return }
+    if (!hasLogged(entry)) { swapActiveExercise(s.active, idx, replacement, { profileUnit: s.unit || 'kg' }); return }
     // Under way: the logged rows stay where they are, the open ones go to the replacement.
     entry.sets = entry.sets.filter(row => hasCompletedWork(row))
     swapActiveExercise(s.active, idx, replacement, { loggedConfirmed: true, groupDisposition: 'detach' })

@@ -1,5 +1,10 @@
 // Bengali UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "স্বয়ং-নিয়ন্ত্রিত ডাবল প্রগ্রেশন",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "প্রথম কার্য সেটটি লোড নির্ধারণ করে। রেঞ্জের বাইরের রেপগুলো বাকি সেটগুলো একবার সংশোধন করে, আর রেঞ্জের শীর্ষে পৌঁছালে পরের সেশনে ভার বাড়ে।",
+  "No heavier weight is available.": "এর চেয়ে ভারী ওজন নেই।",
+  "No lighter weight is available.": "এর চেয়ে হালকা ওজন নেই।",
+  "No suitable weight is available.": "উপযুক্ত ওজন নেই।",
   "Compatible workouts": "সামঞ্জস্যপূর্ণ ওয়ার্কআউট",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "একই রেপ লক্ষ্য, প্রগ্রেশন ও পরিকল্পিত অবস্থান (প্রথম বা পরে), এবং চালু থাকলে লক্ষ্য RIR।",
   "Target RIR": "লক্ষ্য RIR",
@@ -2240,6 +2245,10 @@ export default {
   'Before and during': 'আগে ও চলাকালীন',
   'Sessions and timed sets': 'সেশন ও টাইমড সেট',
   'Buttons on the workout screen': 'ওয়ার্কআউট স্ক্রিনের বোতাম',
+  'Hide suggested reps': 'প্রস্তাবিত রিপ লুকান',
+  'Workout screen': 'ওয়ার্কআউট স্ক্রিন',
+  'Smartwatches': 'স্মার্টওয়াচ',
+  'Widgets & Live Activities': 'উইজেট ও লাইভ অ্যাক্টিভিটি',
   'When a rest ends': 'বিশ্রাম শেষ হলে',
   'On Home': 'হোমে',
   'Back up': 'ব্যাকআপ নিন',

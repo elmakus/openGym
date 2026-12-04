@@ -94,6 +94,10 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
     /// The set that proof belongs to: a snapshot of the same row keeps it, a new row or side drops it.
     private var weightZeroKey: String?
     @Published var reps: Double = 0 { didSet { if reps != oldValue { ackRestOver() } } }
+    @Published private(set) var repsBlank = false
+    private var repsEdited = false
+    private var repsTouched = false
+    private var repsTargetKey: String?
     /// A hold's seconds, for the set up next (the crown turns it).
     @Published var seconds: Double = 0 { didSet { if seconds != oldValue { ackRestOver() } } }
     /// The scale the phone's profile logs, when it logs one ("rpe" / "rir"): the set page offers it.
@@ -345,6 +349,10 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
             return "\(formatNumber(sec)) s"
         }
         let unit = e.weightUnit(w.unit)
+        if s.hidesReps(s.sideUp) {
+            let key = "\(workout?.id ?? ""):\(s.sid ?? "\(entryIndex):\(e.id):\(si)"):\(s.sideUp ?? "")"
+            reps = repsEdited && repsTargetKey == key ? self.reps : nil
+        }
         let times: String? = (reps ?? 0) > 0 ? "× \(formatNumber(reps ?? 0))" : nil
         let load = weight ?? 0
         if load > 0 {
@@ -562,7 +570,8 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
             if let e = entry, let si = setIndex {
                 let s = e.sets[si]
                 let added = s.w ?? 0
-                let numbers: String = e.isTimed ? "\(formatNumber(s.sec ?? 0)) s"
+                let numbers: String = s.hidesReps(s.sideUp) ? (nextSetNumbers ?? "")
+                    : e.isTimed ? "\(formatNumber(s.sec ?? 0)) s"
                     : e.isCardio ? ""
                     : e.isBodyweight ? (added > 0 ? "+\(formatNumber(added)) \(e.weightUnit(w.unit)) × \(formatNumber(s.r ?? 0))" : "× \(formatNumber(s.r ?? 0))")
                     : "\(formatNumber(s.w ?? 0)) \(e.weightUnit(w.unit)) × \(formatNumber(s.r ?? 0))"
@@ -743,22 +752,40 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
         guard let e = entry else {
             weightZeroEntered = false
             weightZeroKey = nil
+            repsTargetKey = nil
             return
         }
         let key = weightKey
-        let s = setIndex.map { e.sets[$0] } ?? e.sets.last
+        let si = setIndex
+        let s = si.map { e.sets[$0] } ?? e.sets.last
+        let side = s?.sideUp
+        let repsKey = "\(workout?.id ?? ""):\(s?.sid ?? "\(entryIndex):\(e.id):\(si ?? -1)"):\(side ?? "")"
+        if repsKey != repsTargetKey { repsEdited = false; repsTouched = false; repsTargetKey = repsKey }
+        let hidden = s?.hidesReps(side) == true
+        if hidden && repsTouched { repsEdited = true }
+        let targetReps: Double
         if let row = s, let side = row.sideUp, let one = row.sides?[side] {
             weight = one.w ?? row.w ?? 0
-            reps = one.r ?? 0
+            targetReps = one.r ?? 0
         } else {
             weight = s?.w ?? 0
-            reps = s?.r ?? 0
+            targetReps = s?.r ?? 0
         }
+        // Keep the old refresh when hiding is off, but retain a local entry if the next snapshot hides it.
+        if !repsEdited { reps = targetReps; repsTouched = false }
+        repsBlank = hidden && !repsEdited
         seconds = s?.sec ?? 30
         if resetZero || key == nil || key != weightZeroKey || weight > 0 {
             weightZeroEntered = false
             weightZeroKey = nil
         }
+    }
+
+    func editReps(_ value: Double) {
+        repsTouched = true
+        repsEdited = repsBlank || repsEdited
+        repsBlank = false
+        reps = value
     }
 
     /* ---------- what the lifter does here ---------- */
@@ -785,7 +812,7 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
             if (e.sets[si].w ?? 0) > 0 { tw = weight }       // a weighted hold keeps its weight
         } else if !e.isCardio {
             tw = weight
-            tr = reps
+            tr = repsBlank ? nil : reps
         }
         let off = self.off
         let nowMs = now.timeIntervalSince1970 * 1000

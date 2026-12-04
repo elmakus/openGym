@@ -1,5 +1,10 @@
 // Hindi UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "स्व-नियंत्रित डबल प्रोग्रेशन",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "पहला कार्य सेट भार तय करता है। सीमा से बाहर की रेप्स बाकी सेटों को एक बार सुधारती हैं, और सीमा के शीर्ष पर अगला सत्र बढ़ जाता है।",
+  "No heavier weight is available.": "इससे भारी वज़न उपलब्ध नहीं है।",
+  "No lighter weight is available.": "इससे हल्का वज़न उपलब्ध नहीं है।",
+  "No suitable weight is available.": "उपयुक्त वज़न उपलब्ध नहीं है।",
   "Compatible workouts": "संगत वर्कआउट",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "समान रेप लक्ष्य, प्रगति और नियोजित स्थान (पहला या बाद में), तथा चालू होने पर लक्ष्य RIR।",
   "Target RIR": "लक्ष्य RIR",
@@ -2198,6 +2203,10 @@ export default {
   'Before and during': 'पहले और दौरान',
   'Sessions and timed sets': 'सत्र और समय वाले सेट',
   'Buttons on the workout screen': 'वर्कआउट स्क्रीन के बटन',
+  'Hide suggested reps': 'सुझाए गए रेप्स छिपाएँ',
+  'Workout screen': 'वर्कआउट स्क्रीन',
+  'Smartwatches': 'स्मार्टवॉच',
+  'Widgets & Live Activities': 'विजेट और लाइव एक्टिविटी',
   'When a rest ends': 'जब आराम खत्म हो',
   'On Home': 'होम पर',
   'Back up': 'बैकअप लें',

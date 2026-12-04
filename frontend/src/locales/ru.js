@@ -1,5 +1,10 @@
 // Russian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "Саморегулируемая двойная прогрессия",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Первый рабочий подход задаёт вес. Повторы вне диапазона один раз корректируют остальные подходы, а достижение верхней границы повышает вес на следующей тренировке.",
+  "No heavier weight is available.": "Более тяжёлый вес недоступен.",
+  "No lighter weight is available.": "Более лёгкий вес недоступен.",
+  "No suitable weight is available.": "Подходящий вес недоступен.",
   "Compatible workouts": "Совместимые тренировки",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Одинаковые цель повторений, прогрессия и запланированная позиция (первое упражнение или последующее), а также целевой RIR, если включён.",
   "Target RIR": "Цель RIR",
@@ -2202,6 +2207,10 @@ export default {
   'Before and during': 'До и во время',
   'Sessions and timed sets': 'Тренировки и подходы на время',
   'Buttons on the workout screen': 'Кнопки на экране тренировки',
+  'Hide suggested reps': 'Скрывать предложенное число повторений',
+  'Workout screen': 'Экран тренировки',
+  'Smartwatches': 'Умные часы',
+  'Widgets & Live Activities': 'Виджеты и эфиры активности',
   'When a rest ends': 'Когда отдых заканчивается',
   'On Home': 'На Главной',
   'Back up': 'Сохранить копию',

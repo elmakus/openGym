@@ -162,6 +162,86 @@ describe('sets of every kind from the watch', () => {
   })
 })
 
+describe('ADP per-limb completion times on the mounted workout', () => {
+  const limb = () => ({ w: 20, r: 8, done: false })
+  const pair = () => ({ w: 20, r: 16, done: false, sides: { L: limb(), R: limb() } })
+  const load = sets => act(() => useStore.getState().update(s => {
+    s.active.entries = [{
+      id: '0190', target: { sets: sets.length, reps: 24, repsMin: 16, weight: 20, side: true },
+      planned: { policy: 'adp', reps: 24, repsMin: 16, weight: 20, adpGoal: null }, sets,
+    }]
+  }))
+  const tick = (id, setIdx, side, at, extra = {}) => act(() => applyEvents([{
+    id, type: 'setDone', wid: 'w-watch', exId: '0190', entryIdx: 0, setIdx, side, w: 20, r: 8, at, unit: 'kg', ...extra,
+  }], useStore.getState))
+  const rows = () => useStore.getState().S.active.entries[0].sets
+
+  it('stamps a phone tick on its limb and clears it on undo', () => {
+    load([pair()])
+    const check = () => container.querySelector('[aria-label="Set 1 (Left) done"]')
+    act(() => check().click())
+    expect(rows()[0].sides.L).toMatchObject({ done: true })
+    expect(typeof rows()[0].sides.L.at).toBe('number')
+    act(() => check().click())
+    expect(rows()[0].sides.L).not.toHaveProperty('at')
+  })
+
+  it('keeps each limb time and judges a correction against that limb', () => {
+    load([pair()])
+    tick('l30', 0, 'L', 30)
+    tick('r10', 0, 'R', 10)
+    expect(rows()[0].sides.L.at).toBe(30)
+    expect(rows()[0].sides.R.at).toBe(10)
+    tick('l20', 0, 'L', 20, { r: 7 })
+    expect(rows()[0].sides.L).toMatchObject({ r: 8, at: 30 })
+    tick('l40', 0, 'L', 40, { r: 7 })
+    expect(rows()[0].sides.L).toMatchObject({ r: 7, at: 40 })
+    tick('r15', 0, 'R', 15, { r: 9 })
+    expect(rows()[0].sides.R).toMatchObject({ r: 9, at: 15 })
+  })
+
+  it('keeps a legacy shared row stamp for the limb a partner correction did not change', () => {
+    load([pair()])
+    act(() => useStore.getState().update(s => {
+      const set = s.active.entries[0].sets[0]
+      set.at = 20
+      set.done = true
+      set.sides.L.done = true
+      set.sides.R.done = true
+    }))
+    tick('legacy-r', 0, 'R', 40, { r: 10 })
+    expect(rows()[0].sides.R).toMatchObject({ r: 10, at: 40 })
+    expect(rows()[0].at).toBe(20)
+    tick('legacy-l', 0, 'L', 30, { r: 9 })
+    expect(rows()[0].sides.L).toMatchObject({ r: 9, at: 30 })
+    expect(rows()[0].r).toBe(19)
+    tick('legacy-l-again', 0, 'L', 30, { r: 9 })
+    expect(rows()[0].sides.L).toMatchObject({ r: 9, at: 30 })
+    tick('legacy-l-old', 0, 'L', 10, { r: 7 })
+    expect(rows()[0].sides.L).toMatchObject({ r: 9, at: 30 })
+  })
+
+  it('uses the later limb completion for the replacement anchor, in either arrival order', () => {
+    for (const order of [['L', 'R'], ['R', 'L']]) {
+      load([pair(), pair(), pair()])
+      tick(`${order}-anchor-l`, 0, 'L', 1); tick(`${order}-anchor-r`, 0, 'R', 2)
+      const A = { L: 30, R: 10 }, B = { L: 20, R: 25 }
+      tick(`${order}-a1`, 1, order[0], A[order[0]])
+      tick(`${order}-a2`, 1, order[1], A[order[1]])
+      tick(`${order}-b1`, 2, order[0], B[order[0]])
+      tick(`${order}-b2`, 2, order[1], B[order[1]])
+      expect(rows()[0].adpAnchor).toBe(true)
+      act(() => useStore.getState().update(s => {
+        const r = s.active.entries[0].sets[0]
+        r.sides.L.done = false
+        r.sides.R.done = false
+        r.done = false
+      }))
+      expect(rows()[2].adpAnchor).toBe(true)
+    }
+  })
+})
+
 describe('ADP logging-time effort through the mounted workout', () => {
   const configure = () => act(() => useStore.getState().update(s => {
     s.targetRirEnabled = true
@@ -169,6 +249,50 @@ describe('ADP logging-time effort through the mounted workout', () => {
     s.active.entries[0].planned = { policy: 'adp', reps: 8, repsMin: 6, adpGoal: { rirMin: 0, rirMax: 2 } }
   }))
   const row = () => useStore.getState().S.active.entries[0].sets[0]
+
+  it('keeps a phone rating clear against an older wrist tick, but takes a newer rating', () => {
+    configure()
+    const send = (id, at, fields = {}) => act(() => applyEvents([{
+      id, type: 'setDone', wid: 'w-watch', exId: '0025', sid: row().sid,
+      entryIdx: 0, setIdx: 0, unit: 'kg', w: 60, r: 8, at, rir: 0, ...fields,
+    }], useStore.getState))
+    const clearAt = Date.now()
+    send('initial', clearAt - 2000)
+    act(() => container.querySelector('[aria-label="Set 1: RIR"]').click())
+    const sheet = useUI.getState().sheets.at(-1)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const picker = createRoot(host)
+    try {
+      act(() => picker.render(sheet.render(() => useUI.getState().closeSheet(sheet.id))))
+      act(() => [...host.querySelectorAll('button')].find(b => b.textContent.trim() === 'Clear rating').click())
+    } finally {
+      act(() => picker.unmount())
+      host.remove()
+    }
+    expect(row()).not.toHaveProperty('rir')
+    send('older', clearAt - 1000, { hr: { avg: 120, max: 130 } })
+    expect(row()).not.toHaveProperty('rir')
+    expect(row().hr).toEqual({ avg: 120, max: 130 })
+    send('newer', clearAt + 1000)
+    expect(row()).toMatchObject({ rir: 0, done: true, at: clearAt + 1000 })
+  })
+
+  it('does not re-tick an explicitly unticked row from an older wrist tick', () => {
+    configure()
+    const now = Date.now()
+    const send = (id, at) => act(() => applyEvents([{
+      id, type: 'setDone', wid: 'w-watch', exId: '0025', sid: row().sid,
+      entryIdx: 0, setIdx: 0, unit: 'kg', w: 60, r: 9, at,
+    }], useStore.getState))
+    send('initial', now - 2000)
+    act(() => container.querySelector('[aria-label="Set 1 done"]').click())
+    expect(row().done).toBe(false)
+    send('older', now - 1000)
+    expect(row().done).toBe(false)
+    send('newer', now + 1000)
+    expect(row()).toMatchObject({ done: true, at: now + 1000, r: 9 })
+  })
 
   it('records the in-app live action setting at the tap, not when delivered', () => {
     configure()
@@ -263,10 +387,17 @@ describe('ADP intended zero through the real store', () => {
     expect(rows()[1]).not.toHaveProperty('adpZero')
     expect(rows()[0].adpAnchor).toBe(true)
   })
+  it('does not turn a current watch tick without proof into a factual zero', () => {
+    setup()
+    expect(rows()[1]).toMatchObject({ w: 0, adpZero: true, done: false })
+    tick('watch', { w: 0, unit: 'kg' })
+    expect(rows()[1]).toMatchObject({ w: 0, r: 12, done: true })
+    expect(rows()[1]).not.toHaveProperty('adpZero')
+  })
   it.each(['watch', 'widget'])('accepts a numeric zero matching the deliberate recommendation (%s)', kind => {
     setup()
     expect(rows()[1]).toMatchObject({ w: 0, adpZero: true, done: false })
-    tick(kind, { w: 0 })
+    tick(kind, { w: 0, unit: 'kg', zeroEntered: true })
     expect(rows()[1]).toMatchObject({ w: 0, r: 12, done: true, adpZero: true })
   })
   it.each(['watch', 'widget'])('a missing-weight tick cannot replace an undone anchor (%s)', kind => {
@@ -278,7 +409,7 @@ describe('ADP intended zero through the real store', () => {
   })
   it.each(['watch', 'widget'])('a verified zero can replace an undone anchor (%s)', kind => {
     setup()
-    tick(kind, { w: 0 })
+    tick(kind, { w: 0, unit: 'kg', zeroEntered: true })
     act(() => useStore.getState().update(s => { s.active.entries[0].sets[0].done = false }))
     expect(rows()[1]).toMatchObject({ done: true, w: 0, adpZero: true, adpAnchor: true })
   })
@@ -300,7 +431,7 @@ describe('ADP intended zero through the real store', () => {
     act(() => useStore.getState().update(s => {
       Object.assign(s.active.entries[0].sets[0], { adpEffort: true, failure: true, at: 1000 })
     }))
-    act(() => applyEvents([{ id: 'replace', type: 'setDone', wid: 'w-watch', exId: '0841', entryIdx: 0, setIdx: 0, w: 5, r: 8, at: 2000 }], useStore.getState))
+    act(() => applyEvents([{ id: 'replace', type: 'setDone', wid: 'w-watch', exId: '0841', entryIdx: 0, setIdx: 0, w: 5, r: 8, at: 2000, unit: 'kg' }], useStore.getState))
     expect(rows()[0]).toMatchObject({ done: true, w: 5, r: 8 })
     expect(rows()[0]).not.toHaveProperty('adpEffort')
   })
@@ -436,4 +567,20 @@ describe('ADP mounted delayed unit and shape', () => {
     send({ unit: 'kg', side: 'L' })
     expect(row()).toEqual(before)
   })
+})
+
+
+it('does not let a newer unitless watch correction replace verified mounted ADP facts', () => {
+  act(() => useStore.getState().update(s => {
+    s.active.entries[0].planned = { policy: 'adp', reps: 12, repsMin: 8, adpGoal: null }
+  }))
+  const row = () => useStore.getState().S.active.entries[0].sets[0]
+  const send = (id, fields) => act(() => applyEvents([{ id, type: 'setDone', wid: 'w-watch', exId: '0025', entryIdx: 0, setIdx: 0, ...fields }], useStore.getState))
+  send('verified', { w: 50, r: 12, unit: 'kg', at: 1000, rir: 0 })
+  const before = structuredClone(row())
+  send('ambiguous', { w: 110, r: 6, at: 2000, rpe: 8 })
+  expect(row()).toEqual(before)
+  send('verified-new', { w: 55, r: 10, unit: 'kg', at: 3000, rpe: 8 })
+  expect(row()).toMatchObject({ w: 55, r: 10, rpe: 8, done: true })
+  expect(row()).not.toHaveProperty('rir')
 })

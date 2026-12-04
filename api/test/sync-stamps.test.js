@@ -173,6 +173,179 @@ test('a set taken out of the middle is not guessed at, and the app\'s own pushes
   assert.equal('queue' in app, false);
 });
 
+test('an unstamped ADP reorder matches repeated exercise occurrences by surviving SID', () => {
+  const cur = stored();
+  const first = { id: '0017', planned: { policy: 'adp', adpGoal: null }, sets: [
+    { sid: 'z', w: 0, r: 8, done: true, adpAnchor: true, adpZero: true },
+    { sid: 'p', w: 20, r: 8, done: true },
+  ] };
+  const second = { id: '0017', planned: { policy: 'adp', adpGoal: { min: 0, max: 2 } }, sets: [
+    { sid: 'other', w: 30, r: 8, done: true },
+  ] };
+  cur.workouts[0].entries = [first, second];
+  const next = clone(cur);
+  next.workouts[0].entries = [
+    { id: second.id, sets: clone(second.sets) },
+    { id: first.id, sets: [{ ...first.sets[1] }, { sid: 'z', w: 0, r: 8, done: true }] },
+  ];
+  stampPut(cur, next, { overRead: true, stamped: false, now: NOW });
+  assert.deepEqual(next.workouts[0].entries, [second, { ...first, sets: [first.sets[1], first.sets[0]] }]);
+});
+
+test('an unstamped writer keeps deferred positions with the exact surviving occurrence', () => {
+  const cur = stored();
+  const preceding = { id: '0025', sets: [{ sid: 'preceding', w: 25, r: 8, done: true }] };
+  const later = { id: '0025', sets: [{ sid: 'later', w: 50, r: 6, done: true, weightOrigin: 'manual' }] };
+  const context = (sid, position) => ({ id: '0025', position, planned: { policy: 'adp' }, sets: [{ sid, done: false }] });
+  const deferred = [context('first', 1), context('second', 2)];
+  cur.workouts[0].entries = [preceding, later];
+  cur.workouts[0].adpDeferred = clone(deferred);
+  const next = clone(cur);
+  next.workouts[0].entries.shift();
+  delete next.workouts[0].adpDeferred;
+  const report = {};
+  stampPut(cur, next, { overRead: true, stamped: false, now: NOW, report });
+  assert.deepEqual(next.workouts[0].entries, [later]);
+  assert.deepEqual(next.workouts[0].adpDeferred, [{ ...deferred[0], position: 0 }, { ...deferred[1], position: 1 }]);
+  assert.deepEqual(next.workouts[0]._f, { entries: NOW, adpDeferred: NOW });
+  assert.deepEqual(cur.workouts[0].adpDeferred, deferred);
+  assert.equal(report.changed, true);
+});
+
+test('a stamped recovery keeps authoritative absence of the consumed context', () => {
+  const cur = stored();
+  const before = { id: '0001', sets: [{ sid: 'before', done: true }] };
+  const omitted = { id: '0025', planned: { policy: 'adp' }, sets: [{ sid: 'omitted', done: false }] };
+  Object.assign(cur.workouts[0], { entries: [before], adpDeferred: [{ ...omitted, position: 1 }] });
+  const next = clone(cur);
+  const recovered = { ...omitted, sets: [{ sid: 'omitted', w: 50, r: 12, done: true }] };
+  Object.assign(next.workouts[0], { entries: [before, recovered], _ts: NOW, _f: { entries: NOW, adpDeferred: NOW } });
+  delete next.workouts[0].adpDeferred;
+  const report = {};
+  const sent = clone(next.workouts[0]);
+  stampPut(cur, next, { overRead: true, stamped: true, now: NOW, report });
+  assert.deepEqual(next.workouts[0], sent);
+  assert.equal(report.changed, undefined);
+});
+
+test('unstamped PUT puts the imported fact in its exact deferred occurrence', () => {
+  const cur = stored();
+  const later = { id: '0025', sets: [{ sid: 'later', w: 50, r: 6, done: true }] };
+  const other = { id: '0043', sets: [{ sid: 'other', w: 60, r: 8, done: true }] };
+  const context = (sid, position) => ({ id: '0025', position, planned: { policy: 'adp', adpGoal: null },
+    sets: [{ sid, w: null, r: null, done: false }] });
+  const first = context('first', 0);
+  const second = context('second', 2);
+  const deleted = { id: '0025', sets: [{ sid: 'deleted' }], removed: true };
+  Object.assign(cur.workouts[0], { entries: [later, other], adpDeferred: [first, second, deleted] });
+  const next = clone(cur);
+  const w = next.workouts[0];
+  const fact = { sid: 'first', w: 45, r: 12, rir: 0, at: 80, done: true };
+  w.entries[0].sets.push(fact, { ...fact, sid: 'deleted' });
+  delete w.adpDeferred;
+  const report = {};
+  stampPut(cur, next, { overRead: true, stamped: false, now: NOW, report });
+  assert.deepEqual(w.entries.map(e => e.sets), [[fact], later.sets, other.sets]);
+  assert.deepEqual(w.entries[0].planned, first.planned);
+  assert.deepEqual(w.adpDeferred, [second, deleted]);
+  assert.equal(w._f.entries, w._f.adpDeferred);
+  assert.equal(report.changed, true);
+});
+
+test('unstamped PUT leaves conflicting SID evidence for the existing ambiguity guard', () => {
+  const cur = stored();
+  const entry = (id, sid) => ({ id, sets: [{ sid, done: true }] });
+  const before = entry('0025', 'before');
+  const context = (sid, position) => ({ ...entry('0025', sid), position, planned: { policy: 'adp', adpGoal: null } });
+  const deferred = [context('repeated', 0), context('wrong-exercise', 1)];
+  Object.assign(cur.workouts[0], { entries: [before], adpDeferred: deferred });
+  const next = clone(cur);
+  const w = next.workouts[0];
+  w.entries.push(entry('0025', 'repeated'), entry('0025', 'repeated'), entry('0043', 'wrong-exercise'));
+  const entries = clone(w.entries);
+  stampPut(cur, next, { overRead: true, stamped: false, now: NOW });
+  assert.deepEqual(w.entries, entries);
+  assert.deepEqual(w.adpDeferred, deferred);
+});
+
+for (const exactSide of [false, true]) test(
+  `unstamped PUT keeps the received fact and requires a known side for bilateral recovery (known side: ${exactSide})`, () => {
+  const cur = stored();
+  const later = { id: '0025', sets: [{ sid: 'later', done: true }] };
+  const open = { w: null, r: null, done: false };
+  const gap = { id: '0025', position: 0, planned: { policy: 'adp', adpGoal: null },
+    sets: [{ ...open, sid: 'first', sides: { L: { ...open }, R: { ...open } } }] };
+  Object.assign(cur.workouts[0], { entries: [later], adpDeferred: [gap] });
+  const next = clone(cur);
+  const w = next.workouts[0];
+  const logged = { w: 0, r: 12, rir: 0, at: 80, done: true, adpZero: true, adpEffort: true, weightOrigin: 'manual' };
+  const fact = exactSide ? { sid: 'first', done: false, sides: { L: logged, R: { ...open } } }
+    : { sid: 'first', w: 50, r: 12, rir: 0, at: 80, done: true };
+  w.entries[0].sets.push(fact);
+  delete w.adpDeferred;
+  stampPut(cur, next, { overRead: true, stamped: false, now: NOW });
+  if (exactSide) {
+    assert.deepEqual(w.entries.map(e => e.sets), [[fact], later.sets]);
+    assert.deepEqual(w.entries[0].planned, gap.planned);
+    assert.equal(Object.hasOwn(w, 'adpDeferred'), false);
+  } else {
+    assert.deepEqual(w.entries, [{ ...later, sets: [...later.sets, fact] }]);
+    assert.deepEqual(w.adpDeferred, [gap]);
+  }
+});
+
+test('when the native stale-write safeguard keeps stored entries it also keeps their deferred gap', () => {
+  const cur = stored();
+  const preceding = { id: '0001', sets: [{ sid: 'before', done: true }] };
+  const later = { id: '0025', sets: [{ sid: 'later', done: true }] };
+  const deferred = [{ id: '0025', position: 1, planned: { policy: 'adp' }, sets: [{ sid: 'omitted', done: false }] }];
+  const at = NOW - 1000;
+  Object.assign(cur.workouts[0], { entries: [preceding, later], adpDeferred: deferred, _ts: at, _f: { entries: at, adpDeferred: at } });
+  const next = clone(cur);
+  const w = next.workouts[0];
+  w.entries.shift();
+  w.note = 'older app note';
+  delete w._f; delete w.adpDeferred;
+  stampPut(cur, next, { overRead: true, now: NOW });
+  assert.deepEqual(w.entries, [preceding, later]);
+  assert.deepEqual(w.adpDeferred, deferred);
+  assert.deepEqual(w._f, { entries: at, adpDeferred: at, note: NOW });
+  assert.equal(w.note, 'older app note');
+});
+
+test('an unstamped echo of previous entries cannot consume a newer deferred gap', () => {
+  const previous = stored();
+  const later = { id: '0025', sets: [{ sid: 'later', done: true }] };
+  const fact = { sid: 'first', done: true, w: 50, r: 12 };
+  previous.workouts[0].entries = [{ ...later, sets: [...later.sets, fact] }];
+  const cur = clone(previous);
+  const deferred = [{ id: '0025', position: 0, planned: { policy: 'adp', adpGoal: null }, sets: [{ sid: 'first', done: false }] }];
+  Object.assign(cur.workouts[0], { entries: [later], adpDeferred: deferred, _ts: NOW, _f: { entries: NOW, adpDeferred: NOW } });
+  stampPut(previous, cur, { stamped: true, overRead: true, now: NOW });
+  const next = clone(previous);
+  next.workouts[0].note = 'independent note';
+  stampPut(cur, next, { overRead: true, now: NOW + 1000 });
+  assert.deepEqual(next.workouts[0].entries, [later]);
+  assert.deepEqual(next.workouts[0].adpDeferred, deferred);
+  assert.equal(next.workouts[0].note, 'independent note');
+});
+
+test('an older app cannot identify a deferred gap by a SID filled in during PUT', () => {
+  const cur = stored();
+  const deferred = { id: '0025', planned: { policy: 'adp' }, sets: [{ sid: 'omitted', done: false }] };
+  cur.workouts[0].entries = [
+    { id: '0025', sets: [{ sid: 'before', w: 50, r: 12, done: true }] },
+    { id: '0025', sets: [{ sid: 'after', w: 50, r: 6, done: true }] },
+  ];
+  cur.workouts[0].adpDeferred = [{ ...deferred, position: 1 }];
+  const next = clone(cur);
+  delete next.workouts[0].adpDeferred;
+  next.workouts[0].entries = [{ id: '0025', sets: [{ w: 50, r: 7, done: true }] }];
+  stampPut(cur, next, { overRead: true, now: NOW });
+  assert.deepEqual(next.workouts[0].adpDeferred, [{ ...deferred, removed: true }]);
+  assert.equal(next.workouts[0].entries[0].sets[0].r, 7);
+});
+
 test('a reset from an older app is not refilled from the profile it wiped', () => {
   const cur = stored();
   cur.accentCustom = '#ff00aa';
@@ -444,4 +617,79 @@ test('Target RIR preference and routine range go through the native PUT stamping
   assert.ok(next.edited.targetRirEnabled >= NOW);
   assert.deepEqual(next.routines[0].ex[0], { id: '0025', sets: 3, rirMin: 0, rirMax: 4 });
   assert.ok(next.routines[0]._f.ex >= NOW);
+});
+test('T45: ADP policy and both zero Target RIR bounds survive the native PUT stamping path', () => {
+  const cur = stored();
+  cur.routines[0].prog = 'adp';
+  cur.routines[0].ex = [{ id: '0025', mode: 'reps', sets: 3, reps: 12, repsMin: 8, prog: 'adp', rirMin: 0, rirMax: 0 }];
+  const next = clone(cur);
+  next.routines[0].ex[0].reps = 10;
+  stampPut(cur, next, { overRead: true, stamped: false, now: NOW });
+  assert.equal(next.routines[0].prog, 'adp');
+  assert.deepEqual(next.routines[0].ex[0], {
+    id: '0025', mode: 'reps', sets: 3, reps: 10, repsMin: 8, prog: 'adp', rirMin: 0, rirMax: 0,
+  });
+  assert.ok(next.routines[0]._f.ex >= NOW);
+});
+
+test('tagged ADP evidence follows its own unit, independently of the entries stamp', () => {
+  const context = { id: 'lift', adpUnit: 'kg', planned: { policy: 'adp', weight: 20.4117, inc: 2.5 },
+    sets: [{ sid: 'later', done: false, w: null, adpZeroIntent: true }] };
+  const entries = [{ id: 'lift', sets: [{ sid: 'now', w: 45, r: 10, done: true, rir: 0 }] }];
+  const next = { unit: 'lb', exUnit: { lift: { unit: 'lb' } }, workouts: [
+    { id: 'new', entries, adpBw: { value: 80, unit: 'kg', unknown: true }, adpDeferred: [context],
+      _f: { entries: 20, adpDeferred: 20 }, note: 'independent' },
+    { id: 'untagged', entries, adpBw: 80, adpDeferred: [{ ...context, adpUnit: undefined }] },
+  ] };
+  const report = {};
+  stampPut(null, next, { stamped: true, report });
+  assert.equal(report.changed, true);
+  assert.deepEqual(next.workouts[0], {
+    id: 'new', entries, adpBw: { value: 176.4, unit: 'lb', unknown: true },
+    adpDeferred: [{ ...context, adpUnit: 'lb', planned: { policy: 'adp', weight: 45, inc: 5 } }],
+    _f: { entries: 20, adpDeferred: 20 }, note: 'independent',
+  });
+  assert.equal(next.workouts[1].adpBw, 80);
+  assert.equal(next.workouts[1].adpDeferred[0].planned.weight, 20.4117);
+  const second = {};
+  stampPut(null, next, { stamped: true, report: second });
+  assert.equal(second.changed, undefined);
+});
+
+test('a legacy label-only switch keeps tagged ADP numbers', () => {
+  const w = { id: 'w', adpBw: { value: 80, unit: 'kg' },
+    adpDeferred: [{ id: 'lift', adpUnit: 'kg', planned: { weight: 50, inc: 2.5 } }] };
+  const cur = { unit: 'kg', workouts: [w] };
+  const next = { ...clone(cur), unit: 'lb', unitSet: { at: NOW, convert: false } };
+  stampPut(cur, next, { overRead: true, stamped: true, now: NOW });
+  assert.deepEqual(next.workouts[0], { ...w, adpBw: { value: 80, unit: 'lb' },
+    adpDeferred: [{ ...w.adpDeferred[0], adpUnit: 'lb' }] });
+});
+
+for (const retry of [false, true]) test(
+  `an unstamped recovery moves the fact without moving its old-unit plan (retry: ${retry})`, () => {
+  const cur = stored();
+  const first = { position: 0, id: 'lift', adpUnit: 'kg', planned: { policy: 'adp', weight: 20.4117, inc: 2.5 },
+    sets: [{ sid: 'first', done: false }] };
+  cur.unit = 'kg';
+  cur.exUnit = { lift: { unit: 'lb' } };
+  Object.assign(cur.workouts[0], { adpDeferred: [first], entries: [{ id: 'lift', sets: [{ sid: 'later', w: 20.4117, done: true }] }] });
+  const next = clone(cur);
+  const w = next.workouts[0];
+  next.unit = 'lb';
+  if (retry) {
+    // Another client switched the stored copy while this writer still had the old plan.
+    cur.unit = 'lb';
+    cur.workouts[0].entries[0].sets[0].w = 45;
+    cur.workouts[0].adpDeferred[0] = { ...first, adpUnit: 'lb', planned: { policy: 'adp', weight: 45, inc: 5 } };
+  }
+  w.entries[0].sets[0].w = 45;
+  const fact = { sid: 'first', w: 0, r: 12, done: true, rir: 0, at: 80, adpZero: true };
+  w.entries[0].sets.push(fact);
+  if (!retry) delete w.adpDeferred;
+  stampPut(cur, next, { overRead: true, stamped: false, now: NOW });
+  assert.deepEqual(next.workouts[0].entries.map(e => e.sets), [[fact], [{ sid: 'later', w: 45, done: true }]]);
+  assert.deepEqual(next.workouts[0].entries[0].planned, { policy: 'adp', weight: 45, inc: 5 });
+  assert.equal(Object.hasOwn(next.workouts[0].entries[0], 'adpUnit'), false);
+  assert.equal(Object.hasOwn(next.workouts[0], 'adpDeferred'), false);
 });

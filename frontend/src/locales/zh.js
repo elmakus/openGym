@@ -1,5 +1,10 @@
 // Simplified Chinese UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "自我调节双重渐进",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "第一组工作组决定重量。次数超出范围时只修正其余组一次，达到范围上限则下次训练加重。",
+  "No heavier weight is available.": "没有可用的更重重量。",
+  "No lighter weight is available.": "没有可用的更轻重量。",
+  "No suitable weight is available.": "没有合适的可用重量。",
   "Compatible workouts": "兼容的训练",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "相同的次数目标、进阶方式及计划位置（第一个动作或之后），若启用目标 RIR，也须相同。",
   "Target RIR": "目标 RIR",
@@ -2198,6 +2203,10 @@ export default {
   'Before and during': '开始前与训练中',
   'Sessions and timed sets': '训练与计时组',
   'Buttons on the workout screen': '训练界面上的按钮',
+  'Hide suggested reps': '隐藏建议次数',
+  'Workout screen': '训练界面',
+  'Smartwatches': '智能手表',
+  'Widgets & Live Activities': '小组件与实时活动',
   'When a rest ends': '休息结束时',
   'On Home': '首页上',
   'Back up': '备份',

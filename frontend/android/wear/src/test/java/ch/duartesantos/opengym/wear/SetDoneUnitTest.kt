@@ -71,6 +71,57 @@ class SetDoneUnitTest {
         assertFalse(fresh.touched)
     }
 
+    @Test fun aRepOnlyCorrectionDoesNotLabelALegacyUnitlessPendingLoad() {
+        var s = SessionCore.applySnapshot(SessionState(), Snapshot(unit = "kg", active = workout("kg", entry())))
+        s = s.copy(pending = mapOf("n0:b#0" to PendingTick(70.0, 5.0, 1.0)))
+        s = SessionCore.applySnapshot(s, Snapshot(unit = "lb", active = workout("lb", entry())))
+        assertEquals("no unit is no provenance: no guessed conversion", 70.0, s.workout!!.entries[0].sets[0].w!!, 0.0)
+        val (next, ev) = SetFix.correct(s, 0, 0, null, SetFix.Numbers(70.0, 6.0), now = 20.0, id = "c")
+        assertNull("a rep-only correction sends no load it cannot label", ev!!["w"])
+        assertNull(ev["unit"])
+        assertEquals(6.0, ev["r"]!!.jsonPrimitive.content.toDouble(), 0.0)
+        assertEquals(70.0, next.workout!!.entries[0].sets[0].w!!, 0.0)
+        assertEquals(PendingTick(70.0, 6.0, 20.0, null, "c"), next.pending["n0:b#0"])
+        // The same snapshot, with no unit change, cannot label it either.
+        var same = SessionCore.applySnapshot(SessionState(), Snapshot(unit = "kg", active = workout("kg", entry())))
+        same = same.copy(pending = mapOf("n0:b#0" to PendingTick(70.0, 5.0, 1.0)))
+        same = SessionCore.applySnapshot(same, Snapshot(unit = "kg", active = workout("kg", entry())))
+        val (_, sameEv) = SetFix.correct(same, 0, 0, null, SetFix.Numbers(70.0, 6.0), now = 20.0, id = "s")
+        assertNull(sameEv!!["w"])
+        assertNull(sameEv["unit"])
+        // A weight the lifter really changes is a new entry, in the unit on screen.
+        val (changed, typed) = SetFix.correct(next, 0, 0, null, SetFix.Numbers(75.0, 6.0), now = 30.0, id = "d")
+        assertEquals(75.0, typed!!["w"]!!.jsonPrimitive.content.toDouble(), 0.0)
+        assertEquals("lb", typed["unit"]!!.jsonPrimitive.content)
+        assertEquals(75.0, changed.workout!!.entries[0].sets[0].w!!, 0.0)
+        assertEquals("lb", changed.pending["n0:b#0"]!!.unit)
+    }
+
+    @Test fun aRepOnlyCorrectionDoesNotLabelALegacyUnitlessZeroLoad() {
+        var s = SessionCore.applySnapshot(SessionState(), Snapshot(unit = "kg", active = workout("kg", entry())))
+        s = s.copy(pending = mapOf("n0:b#0" to PendingTick(0.0, 5.0, 1.0)))
+        s = SessionCore.applySnapshot(s, Snapshot(unit = "lb", active = workout("lb", entry())))
+        assertEquals("no unit is no provenance: no guessed conversion", 0.0, s.workout!!.entries[0].sets[0].w!!, 0.0)
+        val (next, ev) = SetFix.correct(s, 0, 0, null, SetFix.Numbers(0.0, 6.0), now = 20.0, id = "c")
+        assertNull("a rep-only correction sends no load it cannot label", ev!!["w"])
+        assertNull(ev["unit"])
+        assertEquals(6.0, ev["r"]!!.jsonPrimitive.content.toDouble(), 0.0)
+        assertEquals(0.0, next.workout!!.entries[0].sets[0].w!!, 0.0)
+        assertEquals(PendingTick(0.0, 6.0, 20.0, null, "c"), next.pending["n0:b#0"])
+        assertNull(ev["zeroEntered"])
+    }
+
+    @Test fun aRepOnlyCorrectionKeepsTheUnitOfAKnownPendingLoad() {
+        var s = SessionCore.applySnapshot(SessionState(), Snapshot(unit = "kg", active = workout("kg", entry())))
+        s = SessionCore.tick(s, 0, 0, null, 100.0, 5.0, null, 1.0, "t").first
+        s = SessionCore.applySnapshot(s, Snapshot(unit = "lb", active = workout("lb", entry())))
+        val shown = 100.0 / 0.45359237
+        assertEquals(shown, s.workout!!.entries[0].sets[0].w!!, 0.001)
+        val (_, ev) = SetFix.correct(s, 0, 0, null, SetFix.Numbers(shown, 6.0), now = 20.0, id = "c")
+        assertEquals(shown, ev!!["w"]!!.jsonPrimitive.content.toDouble(), 0.001)
+        assertEquals("lb", ev["unit"]!!.jsonPrimitive.content)
+    }
+
     @Test fun theUnitSurvivesThePersistedOutbox() {
         val ev = SessionCore.tick(state("lb", entry()), 0, 0, null, 135.0, 8.0, null, 1.0, "o").second!!
         val (box, _) = OutboxCore.add(Outbox(), ev)!!

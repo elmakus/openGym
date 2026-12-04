@@ -110,6 +110,85 @@ public class WorkoutCardTest {
     }
 
     @Test
+    public void blankRepsKeepBothSteppersRevealTheSeedAndQueueZeroWithoutAHiddenCount() throws Exception {
+        JSONObject state = laid();
+        JSONObject cur = WorkoutCard.cur(state);
+        cur.put("blankR", new JSONArray("[\"set\"]"));
+        cur.getJSONObject("tv").put("reps", "");
+        cur.put("b", new JSONArray("[\"log\",\"wDown\",\"wUp\",\"rDown\",\"rUp\"]"));
+        cur.getJSONObject("adj").put("r", new JSONObject("{\"v\":[8],\"t\":[\"\"],\"i\":0,\"step\":1,\"locale\":\"en-GB\"}"));
+        assertEquals(java.util.Arrays.asList("log", "rDown", "rUp"), WorkoutCard.buttons(state, NOW, 3));
+        assertEquals("set", WorkoutCard.logSet(state, "w1", "0:1", NOW).event.getJSONArray("blankR").getString(0));
+        // The first step reveals the suggested count unchanged; the next one steps it.
+        WorkoutCard.Move reveal = WorkoutCard.adjust(state, "w1", "0:1", "r", -1, NOW);
+        assertEquals(8.0, reveal.event.getDouble("value"), 0.0);
+        assertEquals("set", reveal.event.getJSONArray("revealR").getString(0));
+        assertEquals("8", WorkoutCard.text(reveal.state, "reps"));
+        assertEquals(0, WorkoutCard.cur(reveal.state).getJSONArray("blankR").length());
+        WorkoutCard.Move plus = WorkoutCard.adjust(state, "w1", "0:1", "r", 1, NOW);
+        assertEquals(8.0, plus.event.getDouble("value"), 0.0);
+        WorkoutCard.Move up = WorkoutCard.adjust(reveal.state, "w1", "0:1", "r", 1, NOW);
+        assertEquals(9.0, up.event.getDouble("value"), 0.0);
+        assertEquals("9", WorkoutCard.text(up.state, "reps"));
+        WorkoutCard.Move zero = up;
+        for (int r = 8; r >= 0; r--) {
+            zero = WorkoutCard.adjust(zero.state, "w1", "0:1", "r", -1, NOW);
+            assertNotNull(zero);
+            assertEquals((double) r, zero.event.getDouble("value"), 0.0);
+        }
+        assertEquals("0", WorkoutCard.text(zero.state, "reps"));
+        assertEquals(0, WorkoutCard.logSet(zero.state, "w1", "0:1", NOW).event.getJSONArray("blankR").length());
+    }
+
+    @Test
+    public void aPairRevealQueuesBothSidesWithoutARepEdit() throws Exception {
+        JSONObject s = laid();
+        JSONObject c = WorkoutCard.cur(s);
+        c.put("adjustSide", "L").put("blankR", new JSONArray().put("L").put("R"));
+        c.getJSONObject("adj").put("r", new JSONObject().put("v", new JSONArray().put(12)).put("t", new JSONArray().put("")).put("i", 0).put("step", 2).put("sides", "LR"));
+        WorkoutCard.Move reveal = WorkoutCard.adjust(s, "w1", "0:1", "r", -1, NOW);
+        assertEquals(12, reveal.event.getDouble("value"), 0);
+        assertEquals("LR", reveal.event.getString("rSides"));
+        assertEquals(2, reveal.event.getJSONArray("revealR").length());
+        assertEquals(0, WorkoutCard.logSet(reveal.state, "w1", "0:1", NOW).event.getJSONArray("blankR").length());
+        WorkoutCard.Move edit = WorkoutCard.adjust(reveal.state, "w1", "0:1", "r", 1, NOW);
+        assertEquals(14, edit.event.getDouble("value"), 0);
+        assertFalse(edit.event.has("revealR"));
+    }
+
+    @Test
+    public void loggingAnAdpPairAfterRevealKeepsItsAsymmetricFacts() throws Exception {
+        JSONObject s = laid();
+        JSONObject c = WorkoutCard.cur(s);
+        c.put("sid", "pair").put("adjustSide", "L").put("blankR", new JSONArray("[\"L\",\"R\"]"));
+        c.put("adp", new JSONObject("{\"u\":\"kg\",\"side\":\"L\",\"L\":{\"w\":60,\"r\":5},\"R\":{\"w\":55,\"r\":8}}"));
+        c.getJSONObject("adj").put("r", new JSONObject("{\"v\":[13],\"t\":[\"\"],\"i\":0,\"step\":2,\"sides\":\"LR\"}"));
+        WorkoutCard.Move reveal = WorkoutCard.adjust(s, "w1", "0:1", "pair", "r", 1, NOW);
+        JSONObject facts = WorkoutCard.logSet(reveal.state, "w1", "0:1", "pair", NOW + 1).event.getJSONObject("adp");
+        assertEquals(5, facts.getJSONObject("L").getInt("r"));
+        assertEquals(8, facts.getJSONObject("R").getInt("r"));
+
+        WorkoutCard.Move edit = WorkoutCard.adjust(reveal.state, "w1", "0:1", "pair", "r", 1, NOW + 1);
+        facts = WorkoutCard.logSet(edit.state, "w1", "0:1", "pair", NOW + 2).event.getJSONObject("adp");
+        assertEquals(8, facts.getJSONObject("L").getInt("r"));
+        assertEquals(7, facts.getJSONObject("R").getInt("r"));
+    }
+
+    @Test
+    public void loggingAnAdpRepEditUsesTheSelectedSideRatherThanTheWeightSide() throws Exception {
+        JSONObject s = laid();
+        JSONObject c = WorkoutCard.cur(s);
+        c.put("sid", "pair").put("adjustSide", "L").put("blankR", new JSONArray("[\"R\"]"));
+        c.put("adp", new JSONObject("{\"u\":\"kg\",\"side\":\"L\",\"L\":{\"w\":60,\"r\":5},\"R\":{\"w\":55,\"r\":8}}"));
+        c.getJSONObject("adj").put("r", new JSONObject("{\"v\":[8],\"t\":[\"\"],\"i\":0,\"step\":1,\"sides\":\"R\"}"));
+        WorkoutCard.Move reveal = WorkoutCard.adjust(s, "w1", "0:1", "pair", "r", -1, NOW);
+        WorkoutCard.Move edit = WorkoutCard.adjust(reveal.state, "w1", "0:1", "pair", "r", 1, NOW + 1);
+        JSONObject facts = WorkoutCard.logSet(edit.state, "w1", "0:1", "pair", NOW + 2).event.getJSONObject("adp");
+        assertEquals(5, facts.getJSONObject("L").getInt("r"));
+        assertEquals(9, facts.getJSONObject("R").getInt("r"));
+    }
+
+    @Test
     public void aButtonFromACardThatMovedOnDoesNothing() throws Exception {
         assertNull(WorkoutCard.logSet(state(), "w1", "0:0", NOW));
         assertNull(WorkoutCard.nextExercise(state(), "w1", "1:0", NOW));
@@ -204,6 +283,34 @@ public class WorkoutCardTest {
         st.put("tv", new JSONObject("{\"hr\":\"132 bpm\"}"));
         st.put("tl", new JSONObject("{\"a.wUp\":\"More weight\",\"nextEx\":\"Next exercise\"}"));
         return st;
+    }
+
+    @Test
+    public void blankRepStepperCanReachTwentyWithThePageAsleep() throws Exception {
+        JSONObject s = laid();
+        JSONObject c = WorkoutCard.cur(s);
+        c.put("blankR", new JSONArray().put("set"));
+        c.getJSONObject("tv").put("reps", "");
+        c.put("b", new JSONArray("[\"log\",\"wDown\",\"wUp\",\"rDown\",\"rUp\"]"));
+        c.getJSONObject("adj").put("r", new JSONObject("{\"v\":[4,5,6,7,8,9,10,11,12],\"t\":[\"4\",\"5\",\"6\",\"7\",\"\",\"9\",\"10\",\"11\",\"12\"],\"i\":4,\"step\":1,\"locale\":\"en-GB\"}"));
+        assertEquals(8, WorkoutCard.adjust(s, "w1", "0:1", "r", -1, NOW).event.getDouble("value"), 0.0001);
+        for (int r = 8; r <= 20; r++) {
+            WorkoutCard.Move m = WorkoutCard.adjust(s, "w1", "0:1", "r", 1, NOW);
+            assertNotNull(m);
+            assertEquals(r, m.event.getDouble("value"), 0.0001);
+            assertEquals(Integer.toString(r), WorkoutCard.text(m.state, "reps"));
+            assertEquals(java.util.Arrays.asList("log", "rDown", "rUp"), WorkoutCard.buttons(m.state, NOW, 3));
+            assertEquals(1, WorkoutCard.cur(m.state).getJSONObject("adj").getJSONObject("r").getJSONArray("v").length());
+            assertEquals(0, WorkoutCard.logSet(m.state, "w1", "0:1", NOW).event.getJSONArray("blankR").length());
+            s = m.state;
+        }
+        for (int r = 19; r >= 0; r--) {
+            WorkoutCard.Move m = WorkoutCard.adjust(s, "w1", "0:1", "r", -1, NOW);
+            assertNotNull(m);
+            assertEquals(r, m.event.getDouble("value"), 0.0001);
+            s = m.state;
+        }
+        assertEquals(0, WorkoutCard.adjust(s, "w1", "0:1", "r", -1, NOW).event.getDouble("value"), 0.0001);
     }
 
     @Test

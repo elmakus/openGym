@@ -31,6 +31,16 @@ describe('install channel', () => {
     expect(await selfUpdates()).toBe(true)
   })
 
+  it('the personal APK keeps native and network features but not the upstream updater', async () => {
+    h.answer = { channel: 'personal' }
+    const { getChannel, selfUpdates, nativeScanner, gymReminderBuilt, initBuildCaps } = await import('./channel.js')
+    expect(await getChannel()).toBe('personal')
+    expect(await selfUpdates()).toBe(false)
+    expect(await nativeScanner()).toBe(true)
+    expect(await gymReminderBuilt()).toBe(true)
+    expect(await initBuildCaps()).toBe(false)
+  })
+
   it('the Google Play build does not', async () => {
     h.answer = { channel: 'play' }
     const { getChannel, selfUpdates } = await import('./channel.js')

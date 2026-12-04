@@ -5,7 +5,9 @@ import SwipeRow from '../components/SwipeRow.jsx'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { askLayout, shouldAskLayout } from '../components/LayoutPick.jsx'
-import { workoutControls } from '../lib/workout-controls.js'
+import { workoutControls, blankRepKeys, hasSuggestedReps, tracksRepEntry, hidesSuggestedReps, withBlankReps, withEnteredReps } from '../lib/workout-controls.js'
+import { liveTarget } from '../lib/live-tiles.js'
+import { numberInputValue } from '../lib/number-input.js'
 import { useUI } from '../store/useUI.js'
 import { autoHoldsFor, forecastHolds, nextAutoHold } from '../lib/auto-holds.js'
 import { EXIDX, exOr, betterWeight, isAssisted } from '../lib/exercises.js'
@@ -14,7 +16,7 @@ import { usesBar } from '../lib/bar.js'
 import { loadKindFor, baseWeightFor, inventoryFor, rowLoad, sameLoad, plateDelta, dropGrid } from '../lib/plates.js'
 import { plateText } from '../lib/plate-text.js'
 import { effectiveRoutines, effectiveRoutineIds, bestWeightFor, bestWeightForEntry, freestyleConfig, pickedExerciseConfig, setsDoneActive, setUnitsTotal, supersetUnits, unitOf, setLabel, modeOf, isBw, isPerSide, repStep, EFFORT, effortOf, warmupEffortOn, stepEffort, capEffort, cascadeWeight, liveReramp, insertWarmupRow, barFloor, makeWarmupAt, canBeWarmup, makeWorkAt, removeRowAt, removeLastSet, setSpanAt, copyRowAt, copySpanAt, insertRowAt, addedWorkRow, pairAdjacent, unpairSuperset, cleanupSg, applyIntensifierPlan, pinnedNoteFor, exNoteFor, setsRepsOf, sessionVolume } from '../lib/history.js'
-import { targetRirLabel, targetRirOf } from '../lib/target-rir.ts'
+import { targetRirLabel, targetRirOf, adpRirCueLabel } from '../lib/target-rir.ts'
 import { cleanNum, fmtNum, fmtPlate, fmtVol, fmtWeight, exerciseNameText, fmtDate, fmtDaysAgo, todayISO, exCount, DAYN } from '../lib/format.js'
 import { speedUnitOf, toSpeed, fromSpeed } from '../lib/speed.js'
 import { byDistance, withCardioBy, distUnitOf, distLabel, toDist, fromDist, distanceKmOf, settleSpeed } from '../lib/distance.js'
@@ -68,11 +70,11 @@ import { hasConsent } from '../lib/coach.js'
 import { sessionNoProg, setSessionNoProg, setEntryNoProg, joinSessionNoProg } from '../lib/session-noprog.js'
 import { glyphOf } from '../lib/glyphs.js'
 import { markAllSetsDone, sessionHistory } from '../lib/backfill.js'
-import { bindWatchActions, markDiscarded, watchTickRest, applyRestStep, restAtFor, setStamp } from '../lib/watch-sync.js'
+import { bindWatchActions, markDiscarded, watchTickRest, applyRestStep, restAtFor, setStamp, limbStamp, keepsLegacyRowStamp, newerAdpEdit } from '../lib/watch-sync.js'
 import { bestSetFor } from '../lib/exercise-history.js'
 import { bindLiveActions } from '../lib/live-activity.js'
 import { bindWidgetActions } from '../lib/widget-logger.js'
-import { isWarmupRow, isFailureSet, toggleFailure, isDropSet, isRestPauseSet, isClusterSet, dropsOf, clustersOf, addDrop, addCluster, removeDropAt, removeClusterAt, setDropAt, setClusterAt, nextDropWeight, nextBurstReps, isSideSet, setSideField, toggleSide, addSideDrop, removeSideDropAt, setSideDropAt, addSideCluster, removeSideClusterAt, setSideClusterAt, WEIGHT_ORIGIN_MANUAL, markWarmupEdited, markAdpRepEdited, stampAdpZero, stampAdpUnverified, syncSideAggregate } from '../lib/workout-model.js'
+import { isWarmupRow, isFailureSet, toggleFailure, isDropSet, isRestPauseSet, isClusterSet, dropsOf, clustersOf, addDrop, addCluster, removeDropAt, removeClusterAt, setDropAt, setClusterAt, nextDropWeight, nextBurstReps, isSideSet, setSideField, toggleSide, addSideDrop, removeSideDropAt, setSideDropAt, addSideCluster, removeSideClusterAt, setSideClusterAt, WEIGHT_ORIGIN_MANUAL, markWarmupEdited, markAdpRepEdited, stampAdpZero, stampAdpUnverified, syncSideAggregate, deferActiveAdpEntry, deferRemovedAdpRows, rowBySid, sidOk, uniqueRowBySid } from '../lib/workout-model.js'
 import { canMoveActiveWorkoutUnit, moveActiveWorkoutUnit, canMoveActiveWorkoutEntry, moveActiveWorkoutEntry, moveActiveWorkoutUnitTo } from '../lib/active-workout-order.js'
 import { useListReorder } from '../lib/use-list-reorder.js'
 import { nextOpenSet, workoutKeyAction } from '../lib/workout-keys.js'
@@ -312,7 +314,11 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
   const setSide = (i, side, field, v, meta) => {
     if (field !== 'w') return mutSet(i, row => {
       const next = markWarmupEdited(setSideField(row, side, field, v), field)
-      return field === 'r' && entry.planned?.policy === 'adp' && !isWarmupRow(row) ? markAdpRepEdited(next, side) : next
+      if (v == null && (field === 'rir' || field === 'rpe') && entry.planned?.policy === 'adp'
+        && row.sides?.[side]?.done && row.sides[side][field] != null)
+        next.sides[side].eat = Math.max(Date.now(), limbStamp(row, side) + 1)
+      const edited = field === 'r' && entry.planned?.policy === 'adp' && !isWarmupRow(row) ? markAdpRepEdited(next, side) : next
+      return field === 'r' && tracksRepEntry(S) && hasSuggestedReps(row, side) ? withEnteredReps(edited, side) : edited
     })
     update(s => inEntryUnit(s, entryIdx, e => {
       const prev = e.sets[i]?.sides?.[side]?.w
@@ -384,8 +390,10 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
   const hint = hintAt >= 0 ? (() => {
     const row = entry.sets[hintAt]
     // A per-side row is planned as one load for both sides: its first open side speaks for it.
-    const side = isSideSet(row) ? (!row.sides.L.done ? row.sides.L : row.sides.R) : row
-    return recordHint({ w: side.w, r: side.r }, recBase, formulaOf(S))
+    const key = isSideSet(row) ? (!row.sides.L.done ? 'L' : 'R') : null
+    if (hidesSuggestedReps(S, row, key)) return null
+    const reps = key ? row.sides[key] : row
+    return recordHint({ w: reps.w, r: reps.r }, recBase, formulaOf(S))
   })() : null
   const recordLine = i => <>
     {recs?.[i]?.length > 0 && <RecordMark kinds={recs[i]} assisted={recBase.assisted} />}
@@ -406,7 +414,15 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
   // climb, a deload, an added set), or they carry last session's reps ("Your last session").
   // An entry built before plans were stamped, and a freestyle one, has no plan to show.
   const planned = entry.planned && mode !== 'cardio' ? entry.planned : null
-  const rirGoal = S.targetRirEnabled === true && mode === 'reps' ? targetRirLabel(entry.planned || entry.target, effortOf(S)) : ''
+  // ADP shows the next work row's cue, not the whole range: upper aim first, lower cue after.
+  const rirGoal = (() => {
+    if (mode !== 'reps') return ''
+    if (entry.planned?.policy !== 'adp')
+      return S.targetRirEnabled === true ? targetRirLabel(entry.planned || entry.target, effortOf(S)) : ''
+    const sets = entry.sets || []
+    if (!sets.some(s => !isWarmupRow(s))) return ''
+    return adpRirCueLabel(entry.planned.adpGoal, effortOf(S), !sets.some(s => s.done && s.adpAnchor === true))
+  })()
   const planLine = (() => {
     if (!planned) return null
     const today = entry.target || {}
@@ -530,7 +546,9 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
     // with a fresh clone before the next tap fires. Reading from the store avoids that stale-
     // closure problem entirely and keeps every tap operating on the real current value.
     const fresh = liveRow(i)
-    const cur = valueOf(col, fresh || s)
+    const row = fresh || s
+    if (col.f === 'r' && hidesSuggestedReps(S, row)) return onField(i, col.f, valueOf(col, row) || 0)
+    const cur = valueOf(col, row)
     if (mode === 'reps' && col.f === 'w') return onField(i, col.f, stepLoad(cur, col.step, dir))
     // The step is in the unit on screen: +0.5 mph, not +0.5 km/h shown as +0.31.
     const next = Math.max(0, Math.round(((viewOf(col, cur) || 0) + dir * col.step) * 100) / 100)
@@ -545,8 +563,9 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
   const cell = (s, i, col, cls) => (
     <div className={'stp ' + cls + (wc.steppers ? '' : ' plain')} role="group" aria-label={inSet(s, i, col.hd)}>
       {wc.steppers && <button aria-label={inSet(s, i, nameIn(col.hd, t('Decrease')))} onClick={() => bump(s, i, col, -1)}><Icon name="minus" /></button>}
-      <span className="val"><NumberField decimal={col.dec} nullable={col.opt} value={viewOf(col, valueOf(col, s)) ?? ''} aria-label={inSet(s, i, col.hd)}
-        reportInput={col.f === 'w'} onChange={(v, meta) => onField(i, col.f, col.store ? col.store(v) : v, meta)} /></span>
+      <span className="val"><NumberField decimal={col.dec} nullable={col.opt} value={col.f === 'r' && hidesSuggestedReps(S, s) ? '' : (viewOf(col, valueOf(col, s)) ?? '')} aria-label={inSet(s, i, col.hd)}
+        reportInput={col.f === 'w'} commitSame={col.f === 'r' && !editing && tracksRepEntry(S) && hasSuggestedReps(s)}
+        onChange={(v, meta) => onField(i, col.f, col.store ? col.store(v) : v, meta)} /></span>
       {wc.steppers && <button aria-label={inSet(s, i, nameIn(col.hd, t('Increase')))} onClick={() => bump(s, i, col, 1)}><Icon name="plus" /></button>}
     </div>
   )
@@ -746,9 +765,10 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
     const noteHere = setNoteOf(entry.sets[spanStart])
     const tagHere = setTagOf(entry.sets[spanStart])
     const tagItem = { icon: 'palette', label: t('Colour tag'), sub: tagHere ? `${tagHere.shape} ${setTagName(tagHere.id)}` : t('Your own code for this set'), onClick: () => tagSheet(spanStart, warm ? t('Warm-up') : t('Set {0}', setNumOf(s, i))) }
+    const blankR = mode === 'reps' ? blankRepKeys(S, s, 'hideSuggestedReps') : []
     menuSheet({
       title: warm ? t('Warm-up') : sideTag ? t('Set {0} ({1})', setNumOf(s, i), sideTag) : t('Set {0}', setNumOf(s, i)),
-      subtitle: setLabel(entry.id, s, entry.target, speedUnit),
+      subtitle: blankR.length ? liveTarget(S, { ...entry.target, id: entry.id }, s, blankR) : setLabel(entry.id, s, entry.target, speedUnit),
       // What you do to a set mid-workout comes first (failure, a drop or a burst on top, a copy);
       // the phase and the set's own rest are rarer and fold under More (v1.4.4). Remove stays last.
       sections: [
@@ -843,7 +863,9 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
   // routed through setSide so the aggregate stays correct. Reads the live side value from the
   // store for the same stale-closure reason `bump` does.
   const sideBump = (i, side, col, dir) => {
-    const fresh = liveRow(i)?.sides?.[side]
+    const row = liveRow(i)
+    const fresh = row?.sides?.[side]
+    if (col.f === 'r' && hidesSuggestedReps(S, row, side)) return setSide(i, side, col.f, fresh?.r || 0)
     const cur = fresh ? fresh[col.f] : 0
     if (col.f === 'w') return setSide(i, side, col.f, stepLoad(cur, col.step, dir))
     // Reps step by one per side: repCol's step of two keeps the *combined* total evenly
@@ -854,8 +876,9 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
   const sideCell = (s, sd, i, side, col, cls) => (
     <div className={'stp ' + cls + (wc.steppers ? '' : ' plain')} role="group" aria-label={inSet(s, i, col.hd, side)}>
       {wc.steppers && <button aria-label={inSet(s, i, nameIn(col.hd, t('Decrease')), side)} onClick={() => sideBump(i, side, col, -1)}><Icon name="minus" /></button>}
-      <span className="val"><NumberField decimal={col.dec} value={sd[col.f] ?? ''} aria-label={inSet(s, i, col.hd, side)}
-        reportInput={col.f === 'w'} onChange={(v, meta) => setSide(i, side, col.f, v, meta)} /></span>
+      <span className="val"><NumberField decimal={col.dec} value={col.f === 'r' && hidesSuggestedReps(S, s, side) ? '' : (sd[col.f] ?? '')} aria-label={inSet(s, i, col.hd, side)}
+        reportInput={col.f === 'w'} commitSame={col.f === 'r' && !editing && tracksRepEntry(S) && hasSuggestedReps(s, side)}
+        onChange={(v, meta) => setSide(i, side, col.f, v, meta)} /></span>
       {wc.steppers && <button aria-label={inSet(s, i, nameIn(col.hd, t('Increase')), side)} onClick={() => sideBump(i, side, col, 1)}><Icon name="plus" /></button>}
     </div>
   )
@@ -1185,6 +1208,7 @@ export function setNumberAt(sets, i) {
   const phaseNum = sets.slice(0, i + 1).filter(x => isWarmupRow(x) === warm).length
   return s?.side ? Math.ceil(phaseNum / 2) : phaseNum
 }
+
 /** Removes set `i` of active entry `idx`, with an Undo on the toast. In a live session one set
  *  always stays (removeRowAt); the editor of a saved workout may take them all. */
 export function deleteActiveSet(idx, i, { editing = false } = {}) {
@@ -1206,32 +1230,48 @@ export function deleteActiveSet(idx, i, { editing = false } = {}) {
   const n = setNumberAt(e.sets, i)
   const warm = isWarmupRow(row)
   const token = { activeId: A.id, idx, entryId: e.id, i: start, rows: structuredClone(e.sets.slice(start, start + count)) }
+  if (e.planned?.policy === 'adp') {
+    token.ownerSid = e.sets.find((set, j) => !inSpan(j) && uniqueRowBySid(A, set.sid, e.id)?.[0] === idx)?.sid
+    token.uniqueExercise = A.entries.filter(en => en.id === e.id).length === 1
+  }
   useStore.getState().update(s => {
     const en = s.active?.entries?.[idx]
     if (!en) return
     if (editing) en.sets.splice(start, count)
-    else en.sets = removeRowAt(en.sets, i)
+    else {
+      deferRemovedAdpRows(s.active, en, en.sets.slice(start, start + count), s.unit || 'kg')
+      en.sets = removeRowAt(en.sets, i)
+    }
   }, true)
   const msg = warm ? t('Warm-up gone.') : stopped ? t('Set {0} gone. Its timer stopped too.', n) : t('Set {0} gone.', n)
   ui.toast(msg, { action: t('Undo'), onAction: () => undoDeleteSet(token) })
   return true
 }
-/** Puts a removed set back exactly as it was, at its old place in the same exercise. If the
- *  exercise moved, it is found by its id; if it is gone, or the workout is, there is nothing to
- *  put it back into. */
+/** Puts a removed set back in its original occurrence, including when that occurrence moved. */
 export function undoDeleteSet(token) {
   const A = useStore.getState().S.active
   const ui = useUI.getState()
-  const at = !A || A.id !== token.activeId ? -1
+  let at = !A || A.id !== token.activeId ? -1
     : A.entries[token.idx]?.id === token.entryId ? token.idx
       : A.entries.findIndex(en => en.id === token.entryId)
-  if (at < 0) { ui.toast(t('Too late, that one’s gone')); return false }
   const rows = token.rows || [token.row]
+  if (at >= 0 && 'ownerSid' in token) {
+    if (token.ownerSid) at = uniqueRowBySid(A, token.ownerSid, token.entryId)?.[0] ?? -1
+    else if (!token.uniqueExercise || A.entries.filter(en => en.id === token.entryId).length !== 1) at = -1
+    if (rows.some(row => rowBySid(A, row.sid))) at = -1
+  }
+  if (at < 0) { ui.toast(t('Too late, that one’s gone')); return false }
   const i = Math.min(token.i, A.entries[at].sets.length)
   shiftRowRefs(at, i, rows.length)
   useStore.getState().update(s => {
     const en = s.active.entries[at]
     en.sets = rows.reduce((acc, r, k) => insertRowAt(acc, i + k, r), en.sets)
+    if ('ownerSid' in token && s.active.adpDeferred?.length) {
+      const restored = new Set(rows.map(row => row.sid).filter(sidOk))
+      s.active.adpDeferred = s.active.adpDeferred.filter(context =>
+        !context?.rowRemoval || !context.sets?.some(row => restored.has(row.sid)))
+      if (!s.active.adpDeferred.length) delete s.active.adpDeferred
+    }
   }, true)
   setUI({ setFlash: { idx: at, i, id: ++flashSeq } })
   return true
@@ -1266,6 +1306,7 @@ export function removeActiveExercise(idx) {
   useStore.getState().update(s => {
     if (!s.active || !Array.isArray(s.active.entries)) return
     if (idx < 0 || idx >= s.active.entries.length) return
+    deferActiveAdpEntry(s.active, s.active.entries[idx], s.unit || 'kg')
     s.active.entries.splice(idx, 1)
     cleanupSg(s.active.entries)
     if (idx < s.active.cur) s.active.cur--
@@ -1646,8 +1687,16 @@ function ActiveWorkout() {
   // Clearing an optional field drops the key rather than storing null, so a set only carries
   // what was actually logged — in the session, in history and in a backup.
   const setField = (idx, i, field, v, meta) => mutEntry(idx, e => {
+    if (field === 'r' && !editing && tracksRepEntry(useStore.getState().S) && hasSuggestedReps(e.sets[i])) e.sets[i] = withEnteredReps(e.sets[i])
     const prev = e.sets[i]?.w
-    if (v == null) delete e.sets[i][field]; else e.sets[i][field] = v
+    if (v == null && (field === 'rir' || field === 'rpe') && e.planned?.policy === 'adp'
+      && e.sets[i].done && e.sets[i][field] != null) e.sets[i].eat = Math.max(Date.now(), setStamp(e.sets[i]) + 1)
+    if (v == null) delete e.sets[i][field]
+    else {
+      // Explicitly rating a set on the other scale replaces its old rating.
+      if (field === 'rir' || field === 'rpe') delete e.sets[i][field === 'rir' ? 'rpe' : 'rir']
+      e.sets[i][field] = v
+    }
     if (field === 'r' && e.planned?.policy === 'adp' && !isWarmupRow(e.sets[i])) e.sets[i] = markAdpRepEdited(e.sets[i])
     // Typing a duration IS the new plan, the same way ticking the row ends it: a plan a displaced
     // hold put aside must not outrank what you just typed, or the field would read 45 and the ▶
@@ -1688,7 +1737,13 @@ function ActiveWorkout() {
       e.sets.push(addedWorkRow(e))
     }
   })
-  const removeSet = idx => mutEntry(idx, e => { e.sets = removeLastSet(e.sets) })
+  const removeSet = idx => update(s => {
+    const e = s.active?.entries?.[idx]
+    if (!e) return
+    const kept = removeLastSet(e.sets)
+    deferRemovedAdpRows(s.active, e, e.sets.slice(kept.length), s.unit || 'kg')
+    e.sets = kept
+  }, true)
   const addWarmup = idx => mutEntry(idx, e => {
     const m = modeOf({ ...(e.target || {}), id: e.id })
     const V = exView(S, e.id)
@@ -2154,26 +2209,80 @@ function ActiveWorkout() {
         // The sheet edits sets, reps, weight and warm-ups as well as the rule — so the rows are
         // rebuilt from the new config exactly the way the session start builds them (same reps
         // source, same prescription, same stamped target, and in a workout logged into the past the
-        // same history from before its day), and only what you already logged is
-        // kept in place (done warm-ups first, then done work sets, then the fresh remainder).
+        // same history from before its day), keeping logged sets and surviving manual ADP
+        // exceptions (done warm-ups first, then done work sets and the open remainder).
         // Without a prescription only in a routine kept out of progression: an exercise kept out
         // by hand keeps its prescription, so its Undo leaves the numbers it should count at.
         // A freestyle exercise (no routine) follows only a rule picked on it: without one it is
         // rebuilt at the numbers the sheet was saved with, never at a linear step nobody picked (#910).
-        const built = buildPlannedEntry(sessionHistory(s), full, activeRoutine, { noProg: (!activeRoutine && !full.prog) || builtOutOfProgression(activeEntry, activeRoutine), first: activeEntry.planned?.first })
+        // A rebuilt occurrence keeps the scope and effort target its exposure was opened with; a
+        // mid-session selector or target change belongs to the next exposure (PD-02, AR-08). Its
+        // opener is built with those too, or a selector change would regrade today's plan.
+        const recordedScope = activeEntry.planned?.policy === 'adp' && full.prog === 'adp'
+          && Object.hasOwn(activeEntry.planned, 'adpScope') && typeof activeEntry.planned.adpScope === 'string'
+          ? activeEntry.planned.adpScope : null
+        const recordedGoal = activeEntry.planned?.policy === 'adp' && full.prog === 'adp'
+          && Object.hasOwn(activeEntry.planned, 'adpGoal') ? targetRirOf(activeEntry.planned.adpGoal) : null
+        const savedGoal = targetRirOf(full)
+        const frozenGoal = recordedGoal && (!savedGoal || savedGoal.rirMin !== recordedGoal.rirMin
+          || savedGoal.rirMax !== recordedGoal.rirMax) ? recordedGoal : null
+        const built = buildPlannedEntry(sessionHistory(recordedScope ? { ...s, lastFrom: recordedScope } : s),
+          frozenGoal ? { ...full, ...frozenGoal } : full, activeRoutine,
+          { noProg: (!activeRoutine && !full.prog) || builtOutOfProgression(activeEntry, activeRoutine), first: activeEntry.planned?.first })
+        if (frozenGoal) {
+          // The sheet's new target stays config on the entry; only the rebuilt plan used the frozen goal.
+          for (const part of [built.target, built.planned]) {
+            if (!part) continue
+            delete part.rirMin
+            delete part.rirMax
+            if (savedGoal) Object.assign(part, savedGoal)
+          }
+        }
+        if (activeEntry.planned?.policy === 'adp' && built.planned?.policy === 'adp') {
+          if (recordedScope) built.planned.adpScope = recordedScope
+          if (Object.hasOwn(activeEntry.planned, 'adpGoal')) built.planned.adpGoal = activeEntry.planned.adpGoal
+        }
         const fresh = built.sets
         // A per-side set with one side ticked is logged work too, not a row to rebuild.
         const logged = x => x.done || x.sides?.L?.done || x.sides?.R?.done
+        // A load or reps typed on an open row is the lifter's exception to the plan (AR-07).
+        // Keep the identity and metadata of a manual row; rebuild only its inherited fields.
+        const manualFields = row => row?.weightOrigin === WEIGHT_ORIGIN_MANUAL || row?.adpReps?.manual
+        const manualOn = (old, row) => {
+          const out = { ...old }
+          const fields = [
+            ...(old.weightOrigin === WEIGHT_ORIGIN_MANUAL ? [] : ['w', 'weightOrigin', 'adpWeight', 'adpZero']),
+            ...(old.adpReps?.manual ? [] : ['r', 'adpReps']),
+          ]
+          for (const key of fields) {
+            if (Object.hasOwn(row, key)) out[key] = row[key]
+            else delete out[key]
+          }
+          return out
+        }
+        const work = activeEntry.sets.filter(x => !isWarmupRow(x))
         const doneWarm = activeEntry.sets.filter(x => logged(x) && isWarmupRow(x))
-        const doneWork = activeEntry.sets.filter(x => logged(x) && !isWarmupRow(x))
+        const doneWork = work.filter(logged)
         const freshWarm = fresh.filter(isWarmupRow)
         const freshWork = fresh.filter(x => !isWarmupRow(x))
+        const keepManual = activeEntry.planned?.policy === 'adp' && built.planned?.policy === 'adp'
+          && modeOf({ ...activeEntry.target, id: activeEntry.id }) === 'reps'
+          && modeOf({ ...built.target, id: activeEntry.id }) === 'reps'
+        const oldOpen = work.filter(x => !logged(x))
+        const openWork = freshWork.slice(doneWork.length).map((row, i) => {
+          const old = oldOpen[i]
+          if (!keepManual || !old || isSideSet(old) !== isSideSet(row)) return row
+          if (!isSideSet(row)) return manualFields(old) ? manualOn(old, row) : row
+          if (!manualFields(old.sides.L) && !manualFields(old.sides.R)) return row
+          const sides = { L: manualOn(old.sides.L, row.sides.L), R: manualOn(old.sides.R, row.sides.R) }
+          return syncSideAggregate({ ...old, sides })
+        })
         activeEntry.target = built.target
         activeEntry.plan = built.plan
         activeEntry.planned = built.planned
         if (built.carried) activeEntry.carried = true
         else delete activeEntry.carried
-        activeEntry.sets = [...doneWarm, ...freshWarm.slice(doneWarm.length), ...doneWork, ...freshWork.slice(doneWork.length)]
+        activeEntry.sets = [...doneWarm, ...freshWarm.slice(doneWarm.length), ...doneWork, ...openWork]
       })
     }, null, routine, null, null, undefined, { freestyle: routine ? false : 'edit', keepOnClose: true })
   }
@@ -2325,7 +2434,7 @@ function ActiveWorkout() {
     // Spoken cues (Settings → Timer alerts → Voice): the style's line for a record, or a clip.
     cues.record()
   }
-  const toggle = (idx, i, side, { quiet = false, onFocusProgress, logEffort, beforeTick, loggedAt } = {}) => {
+  const toggle = (idx, i, side, { quiet = false, onFocusProgress, logEffort, beforeTick, loggedAt, blankR } = {}) => {
     // Ticking a set ends the typing in that row: drop the keyboard before the rest timer, the
     // effort sheet or the next exercise moves in. WebKit keeps the input focused across the
     // button tap, and a focused input with its keyboard gone is what leaves the tab bar
@@ -2338,21 +2447,36 @@ function ActiveWorkout() {
       // Native facts and their tick must reach ADP in the same update.
       beforeTick?.(s, side)
       const e = s.active.entries[idx]
+      const row = e.sets[i]
+      if (m === 'reps' && !editing && tracksRepEntry(s) && (side ? row.sides[side].done : row.done)) {
+        e.sets[i] = withEnteredReps(row, side)
+      } else if (blankR?.includes(side || 'set')) {
+        // A blank tick logs its own zero, not the prescription: an ADP row's reps are edited.
+        const blanked = withBlankReps(row, [side || 'set'])
+        e.sets[i] = e.planned?.policy === 'adp' && !isWarmupRow(row) ? markAdpRepEdited(blanked, side || undefined) : blanked
+      }
       // A per-side tick flips just that side; the row's own `done` (both sides) is then
       // recomputed by toggleSide, so every completion check below still reads a single boolean.
-      if (side) e.sets[i] = toggleSide(e.sets[i], side)
-      else e.sets[i].done = !e.sets[i].done
+      if (side) {
+        e.sets[i] = toggleSide(e.sets[i], side)
+      } else e.sets[i].done = !e.sets[i].done
       if (e.planned?.policy === 'adp') {
         const fact = side ? e.sets[i].sides[side] : e.sets[i]
+        if (!fact.done) fact.eat = Math.max(Date.now(), limbStamp(e.sets[i], side) + 1)
         if (!fact.done || !beforeTick) delete fact.adpUnverified
         // Native delayed ticks have no logging-time setting; never infer it from today.
         const logged = logEffort === undefined ? effortOf(s) !== 'none' : logEffort
         if (fact.done && typeof logged === 'boolean') fact.adpEffort = logged
         else delete fact.adpEffort
       }
+      if (side && !e.sets[i].sides[side].done) delete e.sets[i].sides[side].at
       checked = e.sets[i].done
       // When the work happened, for the session's end (lib/finish-workout.js sessionEnd).
-      if (!editing && (side ? e.sets[i].sides[side].done : checked)) e.sets[i].at = loggedAt || Date.now()
+      if (!editing && (side ? e.sets[i].sides[side].done : checked)) {
+        const at = loggedAt || Date.now()
+        e.sets[i].at = at
+        if (side && e.planned?.policy === 'adp') e.sets[i].sides[side].at = at
+      }
       // A finished row has no use for a plan set aside by a hold that did not finish.
       if (checked && e.sets[i].planSec != null) delete e.sets[i].planSec
       if (e.sets[i].done && !editing) {
@@ -2491,8 +2615,16 @@ function ActiveWorkout() {
     const live = useStore.getState().S
     const st = exView(live, live.active?.entries?.[idx]?.id)
     const e = st.active?.entries?.[idx]
-    const row = side ? e?.sets?.[i]?.sides?.[side] : e?.sets?.[i]
-    if (editing || !row || row.done || modeAt(idx) !== 'reps') return toggle(idx, i, side, opts)
+    let row = side ? e?.sets?.[i]?.sides?.[side] : e?.sets?.[i]
+    if (editing || !row || modeAt(idx) !== 'reps') return toggle(idx, i, side, opts)
+    // A completed result stays visible if its tick is undone (including a set logged on a watch).
+    if (row.done) return toggle(idx, i, side, opts)
+    // An untouched blank is the same as clearing NumberField: log 0 through the normal
+    // typo check and tick below, never the hidden prescription. No additional validation.
+    if (hidesSuggestedReps(live, e.sets[i], side)) {
+      opts = { ...opts, blankR: [side || 'set'] }
+      row = { ...row, r: numberInputValue('') }
+    }
     const last = lastEntryForPlan(st.lastFrom === 'compatible' ? sessionHistory(st) : st, e)
     const odd = oddValues(row, bestsFor(st.workouts, e.id), {
       unit: st.unit, assisted: isAssisted(e.id), last: lastRowFor(last?.sets, e.sets, i, side),
@@ -2520,7 +2652,9 @@ function ActiveWorkout() {
   useEffect(() => bindWatchActions({
     setDone: (idx, i, { w, r, sec, side, at, hr, rpe, rir, restEnd, zeroEntered, weightUnverified }) => {
       if (useStore.getState().S.active?.editingWorkoutId) return   // a saved workout being edited is not the session
-      const now = useStore.getState().S.active?.entries?.[idx]?.sets?.[i]
+      const entry = useStore.getState().S.active?.entries?.[idx]
+      const now = entry?.sets?.[i]
+      const adp = entry?.planned?.policy === 'adp'
       // One side of a per-side set (a unilateral exercise): that side's numbers and its own tick.
       const oneSide = side && isSideSet(now) ? side : null
       const wasDone = oneSide ? now.sides[oneSide].done : now?.done
@@ -2534,14 +2668,20 @@ function ActiveWorkout() {
       const wid = useStore.getState().S.active?.id
       const restFor = (before, timer) => applyRestStep(useUI, watchTickRest({ before, timer, at, restEnd, restAt: restAtFor(wid) }), { wid, at: at || Date.now() })
       const watchRest = () => { if (restEnd !== undefined) { const tm = useUI.getState().timer; restFor(tm, tm) } }
-      if (wasDone && at && setStamp(now) > at) {
+      const newerEdit = adp && newerAdpEdit(now, oneSide, at)
+      if (newerEdit || (wasDone && at && limbStamp(now, oneSide) > at)) {
         if (hr) mutEntry(idx, en => { if (en.sets[i]) en.sets[i].hr = hr })
-        // the phone's rating wins, the watch's only fills a set that has none
-        if (eff && !oneSide && now.rpe == null && now.rir == null) mutEntry(idx, en => { if (en.sets[i]) en.sets[i][eff[0]] = eff[1] })
+        if (!newerEdit && eff && !oneSide && now.rpe == null && now.rir == null) mutEntry(idx, en => { if (en.sets[i]) en.sets[i][eff[0]] = eff[1] })
         watchRest()
         return
       }
-      const adp = useStore.getState().S.active?.entries?.[idx]?.planned?.policy === 'adp'
+      const fact = oneSide ? now.sides[oneSide] : now
+      if (adp && weightUnverified && wasDone && fact.adpUnverified !== true && Number.isFinite(fact.w)
+        && (fact.w > 0 || (fact.w === 0 && fact.adpZero === true)) && fact.r > 0) {
+        if (hr) mutEntry(idx, en => { if (en.sets[i]) en.sets[i].hr = hr })
+        watchRest()
+        return
+      }
       const writeNumbers = en => {
         const set = en.sets[i]
         if (!set) return
@@ -2554,14 +2694,17 @@ function ActiveWorkout() {
           if (w != null) {
             const prev = set.sides[oneSide].w
             const next = setSideField(set, oneSide, 'w', w)
-            stampAdpZero(next.sides[oneSide], prev, en.planned?.policy === 'adp', w === 0 && zeroEntered === true ? true : undefined)
+            stampAdpZero(next.sides[oneSide], prev, en.planned?.policy === 'adp', w === 0 && zeroEntered === true ? true : !wasDone ? false : undefined)
             en.sets[i] = syncSideAggregate(next)
           }
           if (r != null) {
             en.sets[i] = setSideField(en.sets[i], oneSide, 'r', r)
             if (en.planned?.policy === 'adp') en.sets[i] = markAdpRepEdited(en.sets[i], oneSide)
           }
-          if (eff) en.sets[i] = setSideField(en.sets[i], oneSide, eff[0], eff[1])
+          if (eff) {
+            if (adp) en.sets[i] = setSideField(en.sets[i], oneSide, eff[0] === 'rir' ? 'rpe' : 'rir', null)
+            en.sets[i] = setSideField(en.sets[i], oneSide, eff[0], eff[1])
+          }
           if (adp) {
             en.sets[i] = syncSideAggregate(en.sets[i])
             const fact = en.sets[i].sides[oneSide]
@@ -2573,7 +2716,7 @@ function ActiveWorkout() {
         if (w != null) {
           const prev = set.w
           set.w = w
-          stampAdpZero(set, prev, en.planned?.policy === 'adp', w === 0 && zeroEntered === true ? true : undefined)
+          stampAdpZero(set, prev, en.planned?.policy === 'adp', w === 0 && zeroEntered === true ? true : !wasDone ? false : undefined)
         }
         if (r != null) { set.r = r; if (en.planned?.policy === 'adp') set.adpReps = { manual: true } }
         if (sec != null) set.sec = sec   // a hold: the seconds it lasted on the watch
@@ -2597,7 +2740,16 @@ function ActiveWorkout() {
         // would count a hold in that nobody is about to do).
         restFor(before, useUI.getState().timer)
       } else watchRest()
-      if (at || hr) mutEntry(idx, en => { const set = en.sets[i]; if (!(oneSide ? set?.sides?.[oneSide]?.done : set?.done)) return; if (at) set.at = at; if (hr) set.hr = hr })
+      if (at || hr) mutEntry(idx, en => {
+        const set = en.sets[i]
+        if (!(oneSide ? set?.sides?.[oneSide]?.done : set?.done)) return
+        if (at) {
+          const adp = en.planned?.policy === 'adp'
+          if (!(adp && keepsLegacyRowStamp(set, oneSide))) set.at = at
+          if (oneSide && adp) set.sides[oneSide].at = at
+        }
+        if (hr) set.hr = hr
+      })
     },
     finish: opts => { if (!useStore.getState().S.active?.editingWorkoutId) finishWorkoutNow(opts) },
     discard: () => { if (!useStore.getState().S.active?.editingWorkoutId) discardNow() },
@@ -2655,14 +2807,14 @@ function ActiveWorkout() {
     },
   }), [])
   useEffect(() => bindLiveActions({
-    setDone: (idx, i, { at, effort, beforeTick, sides }) => {
+    setDone: (idx, i, { at, effort, beforeTick, sides, blankR }) => {
       const A = useStore.getState().S.active
       if (!A || A.editingWorkoutId || A.entries?.[idx]?.sets?.[i]?.done) return
       const restBefore = useUI.getState().timer
       // Log set on a hold that is running: the hold ends there, with what was held up to the tap.
       const wk = useUI.getState().work
       if (wk?.owner && wk.owner.idx === idx && wk.owner.i === i && useUI.getState().finishWorkEarly) { useUI.getState().finishWorkEarly(at || Date.now()); return }
-      tickRowRef.current(idx, i, { logEffort: typeof effort === 'boolean' ? effort : null, sides, ...(beforeTick ? { beforeTick, loggedAt: at } : {}) })
+      tickRowRef.current(idx, i, { logEffort: typeof effort === 'boolean' ? effort : null, sides, blankR, ...(beforeTick ? { beforeTick, loggedAt: at } : {}) })
       if (!at) return
       mutEntry(idx, en => { const set = en.sets[i]; if (set?.done) set.at = at })
       // The rest this tick started began at the tap, which the Lock Screen has been counting

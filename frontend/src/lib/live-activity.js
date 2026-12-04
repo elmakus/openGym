@@ -33,16 +33,17 @@
 // (runLiveAction), so every surface ends up in one applier, once per event id.
 //
 // No animations, ever (Gym visual licence). Phone apps only, apart from the in-app card.
-import { stripBidi } from './bidi.js'
 import { MOBILE, nativePlatform } from './mobile.js'
 import { EXIDX, imgSrc, figureOf } from './exercises.js'
 import { t } from './i18n.js'
 import { exerciseNameText, fmtNum } from './format.js'
-import { setLabel, supersetUnits, fmtSec, fmtMetres } from './history.js'
-import { viewRow, exUnitTag, exUnitOf } from './ex-unit.js'
-import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited, stampAdpZero, stampAdpUnverified, WEIGHT_ORIGIN_MANUAL, sidOk, rowBySid } from './workout-model.js'
+import { supersetUnits, fmtSec, fmtMetres } from './history.js'
+import { viewRow, exUnitOf } from './ex-unit.js'
+import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited, stampAdpZero, stampAdpUnverified, WEIGHT_ORIGIN_MANUAL, sidOk, uniqueRowBySid } from './workout-model.js'
 import { convertStoredLoad } from './units.js'
+import { newerAdpEdit } from './watch-sync.js'
 import { hashId } from './weigh-ins.js'
+import { blankRepKeys, tracksRepEntry, hasSuggestedReps, withEnteredReps } from './workout-controls.js'
 import { nextUnfinishedUnit, restSecFor } from './supersetFlow.js'
 import { speedUnitOf, fmtSpeed } from './speed.js'
 import { fmtDist, distUnitOf } from './distance.js'
@@ -52,8 +53,8 @@ import { circuitClock } from './circuit.js'
 import { ACTIONS, REST_ADD_SEC } from './live-layout.js'
 import { setBandsOf, bandText, bandsOf } from './bands.js'
 import { glanceOf, kindOf, plainLift, detailsFor, workButtons, restButtons, sessionDetails, detailRoom, bodyweightOf, KINDS } from './live-glance.js'
-import { setValues, sessionValues, heartSource, clip, effortText } from './live-tiles.js'
-import { adjustFor, stepped, NO_EFFORT, ratedEffortFor } from './live-adjust.js'
+import { liveTarget, setValues, sessionValues, heartSource, clip, effortText } from './live-tiles.js'
+import { adjustFor, stepped, NO_EFFORT, ratedEffortFor, openSide, repSidesFor, withNumbers } from './live-adjust.js'
 import { isPaused } from './workout-pause.js'
 import { liveHeartRate, onLiveHeartRate } from './phone-workout.js'
 import { makeWarmupAt, makeWorkAt, canBeWarmup, modeOf, EFFORT, effortOf } from './history.js'
@@ -129,32 +130,38 @@ export function liveNeeds (S) {
 }
 
 const secText = sec => { const n = Math.max(0, Math.round(num(Number(sec)) || 0)); return n < 60 ? `${n} s` : fmtSec(n) }
-function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs = null, withAdj = false) {
+function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs, withAdj, preference) {
   const e = A.entries[entryIdx]
   const s = e.sets[setIdx]
-  const target = e.target || {}
+  const target = { ...e.target, id: e.id }
+  const hide = modeOf(target) === 'reps' && S.wc?.[preference] && !A.backfill
+  const blankR = hide ? blankRepKeys(S, s, preference) : []
   const work = (e.sets || []).filter(x => !isWarmupRow(x))
   const warmup = !!isWarmupRow(s)
   const n = warmup ? (e.sets || []).filter(isWarmupRow).indexOf(s) + 1 : work.indexOf(s) + 1
-  let label = ''
-  // An exercise in a weight unit of its own (#657) reads in it, and says which.
-  try { label = stripBidi(setLabel(e.id, viewRow(S, e.id, s), target, speedUnitOf(S))) + exUnitTag(S, e.id) } catch { label = '' }
   let adp = null
   try { adp = adpLiveSnapshot(S, A, entryIdx, setIdx) } catch { adp = null }
   // A page redraw may change the facts of the same SID. Native local steps keep this token
   // until the next authoritative page snapshot, so repeated +/- still work.
-  const extras = needs ? (() => { try { return setExtras(S, A, entryIdx, setIdx, needs, withAdj) } catch { return {} } })() : {}
+  // One set that cannot be worked out keeps its classic fields, never takes the activity down.
+  const extras = needs ? (() => { try { return setExtras(S, A, entryIdx, setIdx, needs, withAdj, preference, blankR) } catch { return {} } })() : {}
+  const repSides = extras.adj?.r?.sides
+  let label = ''
+  // The selected sides' reps are shown beside the label by the stepper, not repeated in it.
+  try { label = liveTarget(S, target, viewRow(S, e.id, s), repSides ? [...repSides] : blankR) } catch { label = '' }
   return {
     exId: String(e.id),
     entryIdx,
     setIdx,
     ...(sidOk(s.sid) ? { sid: s.sid } : {}),
-    ...(adp ? { adp, adpRev: hashId(JSON.stringify([adp, effortOf(S), extras.adj])) } : {}),
+    ...(adp ? { adp, adpRev: hashId(JSON.stringify([adp, effortOf(S), extras.adj, blankR])) } : {}),
     // Cased as the workout screen shows it: the stored names are lower-case and only CSS title-cases
     // them in the app, which the Lock Screen never sees (Discord).
     exName: clip(EXIDX[e.id] ? exerciseNameText(EXIDX[e.id]) : String(target.name || e.name || e.id), 60),
     setLine: clip(warmup ? t('Warm-up') + ' ' + n : t('Set {0} of {1}', n, work.length), 40),
     target: clip(label, 60),
+    ...(blankR.length ? { blankR } : {}),
+    ...(hide && s.sides ? { adjustSide: openSide(s) } : {}),
     restAfter: Math.max(0, Math.min(3600, Math.round(num(restAfter) || 0))),
     // The superset unit's first entry: Next exercise moves on to the next set with another one.
     unit: Number.isInteger(unit) ? unit : entryIdx,
@@ -259,7 +266,7 @@ export function applyLiveSnapshot (s, idx, setIdx, snapshot, side = null) {
  * for the Dynamic Island's pill; `b` its buttons when they are not just Log set; `fr` it starts a
  * new exercise (the rest before it says "Next exercise"); `img` its still; `adj` the − + lists.
  */
-function setExtras (S, A, entryIdx, setIdx, needs, withAdj) {
+function setExtras (S, A, entryIdx, setIdx, needs, withAdj, preference, blankR) {
   const out = {}
   const e = A.entries[entryIdx]
   const s = e.sets[setIdx]
@@ -271,7 +278,8 @@ function setExtras (S, A, entryIdx, setIdx, needs, withAdj) {
   const keys = [...(plain ? ['weight', 'reps'] : []), ...details]
   const btns = workButtons(G, kind, { bw: bodyweightOf(e) })
   if (btns.includes('effort') && !keys.includes('effort')) keys.push('effort')
-  const tv = keys.length ? setValues(S, A, entryIdx, setIdx, keys) : {}
+  const tv = keys.length ? setValues(S, A, entryIdx, setIdx, keys, { blankR }) : {}
+  if (plain && blankR.length) tv.reps = ''
   // A detail is a chip without a caption, so the superset partner says what it is.
   if (tv.partner) tv.partner = clip(t('Superset with {0}', tv.partner))
   if (Object.keys(tv).length) out.tv = tv
@@ -317,14 +325,14 @@ function setExtras (S, A, entryIdx, setIdx, needs, withAdj) {
       out.tv = { ...(out.tv || {}), ...extra }
       out.ck = [...Object.keys(extra), ...(out.ck || [])]
     }
-  } else if (kind === 'band') {
+  } else if (kind === 'band' && !blankR.length) {
     const r = num(Number(row.r))
     const names = bandText(setBandsOf(s), bandsOf(S))
     if (r != null) {
       out.sh = `${fmtNum(Math.round(r))}×`
       out.bg = names ? `${fmtNum(Math.round(r))} × ${names}` : `${fmtNum(Math.round(r))}×`
     }
-  } else if (!plain) {
+  } else if (!plain && !blankR.length) {
     const r = num(Number(row.r))
     if (r != null) out.sh = `${fmtNum(Math.round(r))}×`
   }
@@ -341,8 +349,9 @@ function setExtras (S, A, entryIdx, setIdx, needs, withAdj) {
   }
   const fields = [...new Set(btns.map(k => FIELD_OF[k]).filter(Boolean))]
   if (withAdj && fields.length) {
-    const adj = adjustFor(S, A, entryIdx, setIdx, fields)
+    const adj = adjustFor(S, A, entryIdx, setIdx, fields, undefined, preference)
     if (Object.keys(adj).length) out.adj = adj
+    if (adj.r?.sides) out.tv = { ...(out.tv || {}), reps: adj.r.t[adj.r.i] }
   }
   return out
 }
@@ -368,13 +377,18 @@ function lastEffort (S, e, setIdx) {
 export function fitLive (live) {
   const st = live.state
   const later = () => [...st.ahead, ...st.unitStarts]
-  for (const x of later()) { if (bytes(live) <= LIVE_BUDGET) break; delete x.adj }
+  const dropAdjust = x => {
+    // Keep the selected reps visible if their stepper is dropped to fit the payload.
+    if (x.adj?.r?.sides && x.tv?.reps) x.target = clip([x.target, x.tv.reps].filter(Boolean).join(' · '), 60)
+    delete x.adj
+  }
+  for (const x of later()) { if (bytes(live) <= LIVE_BUDGET) break; dropAdjust(x) }
   for (const x of later().reverse()) { if (bytes(live) <= LIVE_BUDGET) break; delete x.img }
   while (bytes(live) > LIVE_BUDGET && (st.ahead.length || st.unitStarts.length)) {
     if (st.ahead.length > st.unitStarts.length) st.ahead.pop()
     else st.unitStarts.pop()
   }
-  if (bytes(live) > LIVE_BUDGET && st.cur) { delete st.cur.adj; delete st.cur.tv; delete st.cur.ck }
+  if (bytes(live) > LIVE_BUDGET && st.cur) { dropAdjust(st.cur); delete st.cur.tv; delete st.cur.ck }
   if (bytes(live) > LIVE_BUDGET) { delete st.g; delete st.tv; delete st.tl }
   return live
 }
@@ -417,6 +431,7 @@ export function buildLiveActivity (S, timer = null, hold = {}, ctx = {}) {
   const clock = ci || wk
   const auto = !!(ci || (wk && wk.auto) || (timer && !timer.ready && hold && hold.autoNext))
   const pair = accentPair(accentValue(S))
+  const preference = 'hideSuggestedRepsWidgets'
   let needs = null
   try { needs = liveNeeds(S) } catch { needs = null }
   // The first open set of each exercise after the current one, in the order the sets come.
@@ -451,9 +466,9 @@ export function buildLiveActivity (S, timer = null, hold = {}, ctx = {}) {
     },
     state: {
       name: A.name || '',
-      cur: next.length ? setView(S, A, next[0], needs, true) : null,
-      ahead: next.slice(1, 1 + LIVE_AHEAD).map((x, i) => setView(S, A, x, needs, i === 0)),
-      unitStarts: starts.map(x => setView(S, A, x, needs, true)),
+      cur: next.length ? setView(S, A, next[0], needs, true, preference) : null,
+      ahead: next.slice(1, 1 + LIVE_AHEAD).map((x, i) => setView(S, A, x, needs, i === 0, preference)),
+      unitStarts: starts.map(x => setView(S, A, x, needs, true, preference)),
       restEndsAt: rest && !rest.paused ? num(rest.endsAt) : null,
       restLeft: rest && rest.paused ? num(rest.left) : null,
       restTotal: rest ? num(rest.total) : null,
@@ -533,11 +548,36 @@ export function applyAdjust (s, idx, setIdx, field, value, ev = {}) {
   if (!row || row.done || v == null || !['w', 'r', 'e'].includes(field)) return false
   const adp = e.planned?.policy === 'adp'
   const perSide = isSideSet(row)
-  const side = perSide ? (adp && ev.side ? ev.side : !row.sides.L.done ? 'L' : 'R') : null
-  if (adp && field === 'w' && ev.unit != null && !['kg', 'lb'].includes(ev.unit)) return false
-  if (adp && (ev.side != null && (!perSide || !['L', 'R'].includes(ev.side)) || side && row.sides[side].done)) return false
+  // A side named by the caller or carried by the event wins over the side still open; the ADP
+  // snapshot's frozen side wins over both (a delayed tap never lands on today's open side).
+  const eo = ev && typeof ev === 'object' ? ev : {}
+  const named = typeof ev === 'string' ? ev : eo.adjustSide
+  const adjustSide = named === 'L' || named === 'R' ? named : null
+  const side = perSide ? ((adp && eo.side) || adjustSide || (!row.sides.L.done ? 'L' : 'R')) : null
+  if (adp && field === 'w' && eo.unit != null && !['kg', 'lb'].includes(eo.unit)) return false
+  if (adp && eo.side != null && (!perSide || !['L', 'R'].includes(eo.side))) return false
+  const reveal = field === 'r' && Array.isArray(eo.revealR) && eo.revealR.length > 0
+  const rSides = field === 'r' && perSide && ['L', 'R', 'LR'].includes(eo.rSides) ? eo.rSides : null
+  // Scoped reps name their own limbs, even if the card's weight side is now done.
+  if (!reveal && !rSides && side && (!row.sides?.[side] || row.sides[side].done)) return false
   let next
-  if (field === 'e' && !adp) {
+  if (reveal) {
+    // A first tap reveals the prescription, not a stale absolute edit from a sleeping widget.
+    if (!tracksRepEntry(s)) return false
+    next = row
+    for (const key of eo.revealR) {
+      const at = perSide ? (key === 'L' || key === 'R' ? key : undefined) : key === 'set' ? null : undefined
+      if (at !== undefined && hasSuggestedReps(next, at)) next = withEnteredReps(next, at)
+    }
+    if (next === row) return false
+  } else if (rSides) {
+    next = withNumbers(row, { r: Math.max(0, Math.round(v)), rSides })
+    if (adp && !isWarmupRow(row)) {
+      for (const key of repSidesFor(row, [])) {
+        if (rSides.includes(key)) next = markAdpRepEdited(next, key)
+      }
+    }
+  } else if (field === 'e' && !adp) {
     const sc = EFFORT[effortOf(s)] || EFFORT.rir
     next = { ...row }
     delete next.rir; delete next.rpe
@@ -545,20 +585,21 @@ export function applyAdjust (s, idx, setIdx, field, value, ev = {}) {
   } else {
     const change = before => {
       const changed = { ...before }
-      if (field === 'e') writeRating(changed, ev.scale, v)
+      if (field === 'e') writeRating(changed, eo.scale, v)
       else {
-        const x = field === 'r' ? Math.max(0, Math.round(v)) : Math.max(0, adp ? snapshotWeight(s, e.id, v, ev.unit) : v)
+        const x = field === 'r' ? Math.max(0, Math.round(v)) : Math.max(0, adp ? snapshotWeight(s, e.id, v, eo.unit) : v)
         changed[field] = x
         if (field === 'w' && adp) {
           if (x !== before.w) changed.weightOrigin = WEIGHT_ORIGIN_MANUAL
-          stampAdpZero(changed, before.w, true, v === 0 && (ev.zeroEntered === true || (ev.zeroEntered !== false && ev.unit == null && before.w > 0)) ? true : v < 0 ? false : undefined)
+          stampAdpZero(changed, before.w, true, v === 0 && (eo.zeroEntered === true || (eo.zeroEntered !== false && eo.unit == null && before.w > 0)) ? true : v < 0 ? false : undefined)
         }
       }
       return changed
     }
     next = side ? syncSideAggregate({ ...row, sides: { ...row.sides, [side]: change(row.sides[side]) } }) : change(row)
+    if (field === 'r' && tracksRepEntry(s) && hasSuggestedReps(row, side)) next = withEnteredReps(next, side)
   }
-  if (field === 'r' && adp && !isWarmupRow(row)) next = markAdpRepEdited(next, side || undefined)
+  if (field === 'r' && adp && !isWarmupRow(row) && !reveal && !rSides) next = markAdpRepEdited(next, side || undefined)
   e.sets = e.sets.map((y, i) => (i === setIdx ? next : y))
   return true
 }
@@ -583,29 +624,19 @@ function entryIndexOf (A, ev) {
 }
 
 // A native set's stable id wins over where it sat when the card was drawn; a legacy event without
-// one keeps the old position. A valid id whose row is gone names no row at all (never a neighbour).
+// one keeps the old position. A valid id whose row is gone, repeated or belongs to another
+// exercise names no row at all (never a neighbour).
 function liveRow (A, ev) {
-  if (ev?.sid != null) return sidOk(ev.sid) ? rowBySid(A, ev.sid) : null
+  if (ev?.sid != null) return sidOk(ev.sid) ? uniqueRowBySid(A, ev.sid, ev.exId) : null
   const idx = entryIndexOf(A, ev)
   const i = ev?.setIdx == null ? null : Number(ev.setIdx)
   return idx >= 0 && Number.isInteger(i) ? [idx, i] : null
 }
 
-// The ADP snapshot in a native event, or from the widget-style flat fields an older producer may
-// send. Without any captured number the event has no snapshot: the page keeps the row's numbers
-// and only clears what was never proven.
+// Native live-card events carry one nested snapshot; older events carry no facts.
 function liveSnapshotOf (ev) {
   const adp = ev?.adp
-  if (adp && typeof adp === 'object' && !Array.isArray(adp)) return adp
-  const out = {}
-  if (num(ev?.w) != null) out.w = num(ev.w)
-  if (num(ev?.r) != null) out.r = num(ev.r)
-  if (ev?.zeroEntered === true) out.z = true
-  if (ev?.unit != null) out.u = ev.unit
-  const rating = ratingSnapshot(ev)
-  if (rating.f) Object.assign(out, rating)
-  if (typeof ev?.effort === 'boolean') out.e = ev.effort
-  return Object.keys(out).length ? out : null
+  return adp && typeof adp === 'object' && !Array.isArray(adp) ? adp : null
 }
 
 function eventEffort (ev, snapshot) {
@@ -636,12 +667,19 @@ export function applyLiveEvents (events, getState) {
         const snapshot = liveSnapshotOf(ev)
         const effort = eventEffort(ev, snapshot)
         const adp = A.entries[idx].planned?.policy === 'adp'
-        handlers.setDone(idx, i, {
-          at: num(ev.at),
-          ...(typeof effort === 'boolean' ? { effort } : {}),
-          ...(adp ? { beforeTick: (s, side) => applyLiveSnapshot(s, idx, i, snapshot, side),
-            ...(isSideSet(set) && (snapshot?.L || snapshot?.R) ? { sides: ['L', 'R'].filter(k => snapshot[k] && snapshot[k].d !== true) } : {}) } : {}),
-        })
+        const at = num(ev.at)
+        const sides = adp && isSideSet(set) ? ['L', 'R'].filter(k =>
+          !set.sides[k].done && (!(snapshot?.L || snapshot?.R) || (snapshot[k] && snapshot[k].d !== true))
+          && !newerAdpEdit(set, k, at)) : null
+        if (!adp || (sides ? sides.length > 0 : !newerAdpEdit(set, null, at))) {
+          handlers.setDone(idx, i, {
+            at,
+            ...(typeof effort === 'boolean' ? { effort } : {}),
+            ...(adp ? { beforeTick: (s, side) => applyLiveSnapshot(s, idx, i, snapshot, side),
+              ...(sides ? { sides } : {}) } : {}),
+            ...(Array.isArray(ev.blankR) && !A.backfill ? { blankR: ev.blankR } : {}),
+          })
+        }
       }
     } else if (ev.type === 'next' && ours) {
       if (!handlers) break
@@ -672,7 +710,9 @@ export function applyLiveEvents (events, getState) {
       // A delayed effort/limb adjustment must not go through a setter using today's scale/side.
       const value = adp && ev.field === 'w' ? snapshotWeight(st.S, A.entries[idx].id, num(ev.value), ev.unit) : num(ev.value)
       const safeUnit = !adp || ev.field !== 'w' || ev.unit == null || ['kg', 'lb'].includes(ev.unit)
-      const own = at && ev.type === 'adjust' && value != null && safeUnit && !(adp && (ev.field === 'e' || ev.side != null)) &&
+      const side = ev.adjustSide === 'L' || ev.adjustSide === 'R' ? ev.adjustSide : null
+      const repScope = ev.field === 'r' && (Array.isArray(ev.revealR) && ev.revealR.length || ['L', 'R', 'LR'].includes(ev.rSides))
+      const own = at && ev.type === 'adjust' && value != null && safeUnit && !side && !repScope && !(adp && (ev.field === 'e' || ev.side != null)) &&
         (adp ? handlers?.adjust?.(idx, i, ev.field, value, { zeroEntered: ev.zeroEntered === true && ev.value === 0 ? true : ev.unit != null || ev.zeroEntered === false ? false : undefined }) : handlers?.adjust?.(idx, i, ev.field, value))
       if (at && !own && st?.update) st.update(s => { if (ev.type === 'warm') applyWarmToggle(s, idx, i); else applyAdjust(s, idx, i, ev.field, ev.value, ev) })
     } else if (ev.type === 'addSet' && ours) {
@@ -800,7 +840,7 @@ const newId = () => `app-${Date.now().toString(36)}-${(seq++).toString(36)}-${Ma
  * The event button `k` of the live widget makes for the set shown now (the in-app card's tap), or
  * null when it means nothing now (− at the bottom of the list, Skip rest without a rest).
  */
-export function liveActionEvent (k, S, { timer = null, now = Date.now() } = {}) {
+export function liveActionEvent (k, S, { timer = null, now = Date.now(), workoutScreen = true } = {}) {
   const A = S && S.active
   if (!A || !Array.isArray(A.entries) || A.editingWorkoutId || !ACTIONS[k]) return null
   const up = upcomingSets(S)
@@ -810,9 +850,14 @@ export function liveActionEvent (k, S, { timer = null, now = Date.now() } = {}) 
   const at = cur ? { exId: String(A.entries[cur.entryIdx].id), entryIdx: cur.entryIdx, setIdx: cur.setIdx, ...(sidOk(row?.sid) ? { sid: row.sid } : {}) } : null
   const adp = cur ? adpLiveSnapshot(S, A, cur.entryIdx, cur.setIdx) : null
   const adpEntry = cur && A.entries[cur.entryIdx].planned?.policy === 'adp'
+  const preference = workoutScreen ? 'hideSuggestedReps' : 'hideSuggestedRepsWidgets'
   const resting = !!(timer && !timer.ready && timer.kind !== 'switch')
   switch (k) {
-    case 'log': return at ? { ...base, type: 'setDone', ...at, ...(adp ? { adp } : {}), ...(adpEntry ? { effort: effortOf(S) !== 'none' } : {}) } : null
+    case 'log': {
+      if (!at) return null
+      const blankR = modeOf({ ...A.entries[at.entryIdx].target, id: A.entries[at.entryIdx].id }) === 'reps' ? blankRepKeys(S, row, preference) : []
+      return { ...base, type: 'setDone', ...at, ...(adp ? { adp } : {}), ...(adpEntry ? { effort: effortOf(S) !== 'none' } : {}), ...(blankR.length ? { blankR } : {}) }
+    }
     case 'next': return cur ? { ...base, type: 'next', fromEntryIdx: A.cur || 0 } : null
     case 'prev': return { ...base, type: 'prev', fromEntryIdx: A.cur || 0 }
     case 'restSkip': return resting ? { ...base, type: 'restSkip' } : null
@@ -824,8 +869,13 @@ export function liveActionEvent (k, S, { timer = null, now = Date.now() } = {}) 
     default: {
       const f = FIELD_OF[k]
       if (!f || !at) return null
-      const v = stepped(adjustFor(S, A, cur.entryIdx, cur.setIdx, [f], 1), f, /Down$/.test(k) ? -1 : 1)
+      const adj = adjustFor(S, A, cur.entryIdx, cur.setIdx, [f], 1, preference)
+      const v = stepped(adj, f, /Down$/.test(k) ? -1 : 1)
+      const adjustSide = S.wc?.[preference] && openSide(row)
+      const revealR = f === 'r' && adj.r?.step > 0 && adj.r.t[adj.r.i] === '' ? blankRepKeys(S, row, preference) : []
       return v == null ? null : { ...base, type: 'adjust', field: f, value: v, ...at,
+        ...(adjustSide ? { adjustSide } : {}),
+        ...(f === 'r' && adj.r?.sides ? { rSides: adj.r.sides } : {}), ...(revealR.length ? { revealR } : {}),
         ...(adpEntry ? { unit: profileUnitOf(S), ...(adp?.side ? { side: adp.side } : {}),
           ...(f === 'e' ? { scale: effortOf(S) } : {}), ...(f === 'w' && v === 0 ? { zeroEntered: true } : {}) } : {}) }
     }

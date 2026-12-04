@@ -3,7 +3,7 @@
    its own changes (an older app, an API planner) must hold in this side's merge. */
 import { describe, expect, it } from 'vitest'
 import * as S from '../../../api/sync-stamps.js'
-import { highestStamp, mergeDeletions, mergeEdits, mergeStates, stampChange, stampEntry, stampEdits, stampRestore } from './sync-merge.js'
+import { highestStamp, mergeDeletions, mergeEdits, mergeStates, stampChange, stampEntry, stampEdits, stampRestore, stampWorkout } from './sync-merge.js'
 
 const clone = v => JSON.parse(JSON.stringify(v))
 function rng(seed) { let s = seed >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296 } }
@@ -126,6 +126,41 @@ describe('what the server stamps holds in the merge', () => {
   })
 })
 
+describe('ADP workout stamp parity', () => {
+  it.each(['server', 'legacy'])('takes deferred context (including absence) from the %s entries winner', writer => {
+    const first = { id: '0025', planned: { policy: 'adp' }, sets: [{ sid: 'first', w: 50, r: 12, done: true }] }
+    const manual = { id: '0017', sets: [{ sid: 'manual', w: 45, r: 8, done: true, weightOrigin: 'manual' }] }
+    const base = { _ts: 20, unit: 'kg', workouts: [{ id: 'w', entries: [first, manual] }] }
+    const update = (at, edit) => {
+      const doc = clone(base)
+      edit(doc.workouts[0])
+      stampWorkout(doc.workouts[0], at)
+      doc._ts = stampChange(base, doc, at)
+      return doc
+    }
+    const deletion = update(40, w => {
+      w.entries.shift()
+      w.adpDeferred = [{ ...first, removed: true }]
+    })
+    const entriesEdit = clone(base)
+    entriesEdit._ts = 50
+    entriesEdit.workouts[0].entries[1].sets[0].r = 9
+    const winning = entriesEdit.workouts[0]
+    if (writer === 'server') S.stampPut(base, entriesEdit, { overRead: true, now: 50 })
+    else Object.assign(winning, { _ts: 50, _f: { entries: 50 } })
+    const note = update(60, w => { w.note = 'third device' })
+    const orders = [[deletion, entriesEdit, note], [deletion, note, entriesEdit], [entriesEdit, deletion, note],
+      [entriesEdit, note, deletion], [note, deletion, entriesEdit], [note, entriesEdit, deletion]]
+    const results = orders.flatMap(([a, b, c]) => [
+      mergeStates(mergeStates(a, b), c).workouts[0],
+      mergeStates(a, mergeStates(b, c)).workouts[0],
+    ])
+    expect(results.map(w => [w.entries, w.note, Object.hasOwn(w, 'adpDeferred')]))
+      .toEqual(Array(12).fill([[first, { ...manual, sets: [{ ...manual.sets[0], r: 9 }] }], 'third device', false]))
+    if (writer === 'server') expect(winning._f).toEqual({ entries: 51, adpDeferred: 51 })
+  })
+})
+
 describe('the write ids are no setting', () => {
   it('neither a change nor a restored backup stamps them', () => {
     const prev = { _ts: 1, _wid: 'a', _wids: ['x'], restSec: 90 }
@@ -134,4 +169,3 @@ describe('the write ids are no setting', () => {
     expect(Object.keys(stampRestore({ _wid: 'b', _wids: ['a'], restSec: 60 }, [], 9).edited)).not.toContain('_wid')
   })
 })
-

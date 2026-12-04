@@ -1,5 +1,10 @@
 // Czech UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "Autoregulovaná dvojitá progrese",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Zátěž určuje první pracovní série. Opakování mimo rozsah jednou opraví ostatní série a na horní hranici rozsahu se příští trénink zvedne.",
+  "No heavier weight is available.": "Těžší závaží není k dispozici.",
+  "No lighter weight is available.": "Lehčí závaží není k dispozici.",
+  "No suitable weight is available.": "Vhodné závaží není k dispozici.",
   "Compatible workouts": "Kompatibilní tréninky",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Stejný cíl opakování, progrese a plánovaná pozice (první nebo pozdější), a cílové RIR, pokud je zapnuté.",
   "Target RIR": "Cíl RIR",
@@ -2168,6 +2173,10 @@ export default {
   'Before and during': 'Před tréninkem a během něj',
   'Sessions and timed sets': 'Tréninky a časované série',
   'Buttons on the workout screen': 'Tlačítka na obrazovce tréninku',
+  'Hide suggested reps': 'Skrýt navrhovaná opakování',
+  'Workout screen': 'Obrazovka tréninku',
+  'Smartwatches': 'Chytré hodinky',
+  'Widgets & Live Activities': 'Widgety a živé aktivity',
   'When a rest ends': 'Když skončí pauza',
   'On Home': 'Na obrazovce Domů',
   'Back up': 'Zálohování',

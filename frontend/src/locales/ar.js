@@ -1,5 +1,10 @@
 // Arabic UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "التقدم المزدوج ذاتي التنظيم",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "تحدد المجموعة العاملة الأولى الحمل. التكرارات خارج النطاق تصحح المجموعات الأخرى مرة واحدة، وأعلى النطاق يرفع الجلسة التالية.",
+  "No heavier weight is available.": "لا يتوفر وزن أثقل.",
+  "No lighter weight is available.": "لا يتوفر وزن أخف.",
+  "No suitable weight is available.": "لا يتوفر وزن مناسب.",
   "Compatible workouts": "تمارين متوافقة",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "نفس هدف التكرارات والتدرّج والموضع المخطط (الأول أو لاحقًا)، وهدف RIR عند تفعيله.",
   "Target RIR": "الهدف RIR",
@@ -2253,6 +2258,10 @@ export default {
   'Before and during': 'قبل التمرين وأثناءه',
   'Sessions and timed sets': 'الجلسات والمجموعات المؤقتة',
   'Buttons on the workout screen': 'الأزرار في شاشة التمرين',
+  'Hide suggested reps': 'إخفاء التكرارات المقترحة',
+  'Workout screen': 'شاشة التمرين',
+  'Smartwatches': 'الساعات الذكية',
+  'Widgets & Live Activities': 'الأدوات والأنشطة المباشرة',
   'When a rest ends': 'عند انتهاء الراحة',
   'On Home': 'في الرئيسية',
   'Back up': 'النسخ الاحتياطي',

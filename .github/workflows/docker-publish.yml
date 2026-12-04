@@ -43,6 +43,8 @@ concurrency:
 
 jobs:
   build:
+    # Personal Android releases do not publish server images.
+    if: ${{ !startsWith(github.ref, 'refs/tags/personal-') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:

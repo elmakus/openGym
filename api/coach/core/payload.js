@@ -86,7 +86,7 @@ const weekday = d => (typeof d === 'number' ? d : typeof d === 'string' && /^\d$
 // any id an import or an older build ever wrote, and no room for a paragraph.
 export const ID_MAX = 64;
 // The progression engine's policies (frontend/src/lib/progression.js POLICIES, validate.js).
-const POLICIES = ['off', 'linear', 'greyskull', 'double', 'steady', 'triple', 'undulating', 'density', 'ladder', 'time'];
+const POLICIES = ['off', 'linear', 'greyskull', 'double', 'steady', 'triple', 'adp', 'undulating', 'density', 'ladder', 'time'];
 const ident = v => (typeof v === 'string' ? v.slice(0, ID_MAX) : typeof v === 'number' && Number.isFinite(v) ? v : null);
 const policy = v => (POLICIES.includes(v) ? v : null);
 // A finite number, or a number written as a short string (the app writes numbers, but a
@@ -153,10 +153,10 @@ export { DATA_CATEGORIES } from './categories.js';
    nothing; api/test/payload-parity.test.js pins them now. It has to be a separate file: that
    test imports the frontend's own readSession, and a vitest test cannot import into a
    node:test file or back. */
-export const modeOf = (cfg, ex, plan = false) => {
+export const modeOf = (cfg, ex) => {
   const m = cfg && cfg.mode;
-  if (m === 'reps' || m === 'time' || m === 'cardio' || (plan && m === 'distance')) return m;
-  if (plan && (cfg?.min != null || cfg?.speed != null)) return 'cardio';
+  if (m === 'reps' || m === 'time' || m === 'cardio' || m === 'distance') return m;
+  if (cfg?.min != null || cfg?.speed != null) return 'cardio';
   return ex && ex.bp === 'cardio' ? 'cardio' : 'reps';
 };
 
@@ -230,7 +230,7 @@ function prescribedRir(e, mode) {
 function cleanEx(e, custom, includeTargetRir) {
   const catalogue = exOf(e.id, custom);
   const o = { id: ident(e.id), name: nameOf(e.id, custom), sets: num(e.sets) };
-  const mode = modeOf(e, catalogue, includeTargetRir);
+  const mode = modeOf(e, catalogue);
   o.mode = mode;
   const put = (k, v) => { if (num(v) !== undefined) o[k] = v; };
   if (mode === 'cardio') { put('min', e.min); put('speed', e.speed); }
@@ -343,7 +343,7 @@ export function canonicalPlan(S) {
     routines: (S.routines || []).map(r => ({
       id: r.id, name: r.name || '', prog: r.prog || '',
       ex: (r.ex || []).map(e => {
-        const mode = modeOf(e, exOf(e.id, custom), true);
+        const mode = modeOf(e, exOf(e.id, custom));
         return {
           id: e.id, mode, sets: e.sets || 0,
           reps: mode === 'reps' ? (e.reps || 0) : 0,

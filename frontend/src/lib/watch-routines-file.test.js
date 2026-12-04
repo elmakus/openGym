@@ -110,6 +110,11 @@ describe('sending it', () => {
       st.setState({ S: { ...st.getState().S, restSec: 120 } })
       await vi.advanceTimersByTimeAsync(1000)
       expect(b.sendRoutines).toHaveBeenCalledTimes(2)
+      const [first, retry] = b.sendRoutines.mock.calls.map(([file]) => file)
+      expect(retry).toEqual(first)
+      expect(JSON.parse(retry.json).others.map(r => r.adpTargetRirEnabled)).toEqual([false, false, false])
+      expect(JSON.parse(b.sendSnapshot.mock.calls.at(-1)[0].json).ready.others.map(r => r.adpTargetRirEnabled))
+        .toEqual([false, false, false])
       stop()
     } finally { vi.useRealTimers() }
   })

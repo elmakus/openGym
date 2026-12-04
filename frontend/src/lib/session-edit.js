@@ -11,14 +11,17 @@
 // old copy wherever it is, is never joined by it as a duplicate, and an older copy cannot come
 // back over it on a 409.
 import { buildCompletedWorkout } from './finish-workout.js'
+import { recordedAdpBw } from './bw-load.js'
 import { beatsWeight } from './exercises.js'
 import { bestWeightForEntry, workoutVolume } from './history.js'
-import { hasCompletedWork } from './workout-model.js'
+import { hasCompletedWork, deferredAdpEntry, ensureSetIds, isSideSet, rowBySid, sidOk, uniqueRowBySid } from './workout-model.js'
+import { stampAdpAnchor } from './progression.js'
 import { stampWorkout } from './sync-merge.js'
 import { legacySyncKey, rebuildPrHistory } from './workout-date.js'
 
 const clone = value => structuredClone(value)
 const list = v => (Array.isArray(v) ? v : [])
+const rowIds = entries => new Set(entries.flatMap(entry => list(entry?.sets).map(row => row?.sid)))
 
 // Which record the editor works on. A workout logged before ids existed is keyed by its day and
 // start, the way the sync keys it; Save freezes that key as its id (as a date move does), so the
@@ -42,6 +45,17 @@ function sameData(a, b) {
   const keys = o => Object.keys(o).filter(k => o[k] !== undefined)
   const ka = keys(a)
   return ka.length === keys(b).length && ka.every(k => sameData(a[k], b[k]))
+}
+
+export const editEntriesUnchanged = active =>
+  Array.isArray(active?.editBase?.entries) && sameData(active.entries, active.editBase.entries)
+
+export function unchangedEditRow(active, row) {
+  const hit = rowBySid(active.editBase, row.sid)
+  if (!hit) return null
+  const { adpAnchor: _derived, ...fact } = row
+  const { adpAnchor: _original, ...opened } = active.editBase.entries[hit[0]].sets[hit[1]]
+  return sameData(fact, opened) ? hit : null
 }
 // What Save would write, apart from what it works out again (the volume and the badges), the stamp
 // and the id it freezes for a workout from before ids.
@@ -121,6 +135,13 @@ export function editCompletedSession(state, ref) {
   // The workout's photos and videos are not the editor's: they stay on the saved record, which
   // Save spreads under the edit, and the detail sheet adds or removes them there meanwhile.
   delete active.media
+  if (list(active.entries).some(e => e?.planned?.policy === 'adp') || list(active.adpDeferred).length) {
+    ensureSetIds(active)
+    const bw = recordedAdpBw(original, state.unit)
+    for (const entry of list(active.entries)) stampAdpAnchor(entry, bw)
+    active.editBase.entries = clone(active.entries)
+    if (active.adpDeferred?.length) active.editBase.deferredIds = deferredIds(active)
+  }
   state.active = active
   return active
 }
@@ -130,8 +151,7 @@ export function editCompletedSession(state, ref) {
  *
  * The record is the one history holds now, not the one the editor opened: another device may have
  * moved it or corrected its note meanwhile, and what the editor does not edit stays as that left
- * it — the note and the name too, unless the editor changed them itself. The sets are the
- * editor's — the edit saved last wins, as it does between devices. A record deleted meanwhile
+ * it. An edited entries array still wins as a whole, as it does between devices. A record deleted meanwhile
  * (the deletion already reached this device) is not brought back behind the person's back: Save
  * throws, and the draft stays open to keep editing or drop.
  */
@@ -143,7 +163,7 @@ export function saveWorkoutEdit(state, now = Date.now()) {
   // Never saved empty: the editor asks to delete the workout instead (deleteEditedWorkout).
   if (editLeftEmpty(active)) throw new Error('Nothing logged yet')
   const current = state.workouts[index]
-  const record = draftRecord(active, current, key)
+  const record = draftRecord(active, current, key, state.unit, now)
   // A Save that changed nothing closes the editor and leaves the record as it is. A new stamp
   // would outrank an edit another device made since and has not synced yet (sets added on the
   // phone), for nothing — the date and duration rows skip an unchanged save the same way.
@@ -178,11 +198,180 @@ export function editChangesNothing(state) {
   if (key == null || editLeftEmpty(active)) return false
   const current = list(state.workouts).find(w => keyOf(w) === key)
   if (!current) return false
-  return sameData(comparable(draftRecord(active, current, key)), comparable(current))
+  return sameData(comparable(draftRecord(active, current, key, state.unit)), comparable(current))
+}
+
+// A saved omitted occurrence sits in a gap of the visible exercises, not at a
+// fixed index of an editor that may have removed (or added) an exercise since.
+// Recover that gap from the saved order and carry it to the draft by row id.
+const sharesRowId = (a, b) => a?.id === b?.id && list(a?.sets).some(row =>
+  sidOk(row?.sid) && list(b?.sets).some(other => other?.sid === row.sid))
+
+export function rebaseDeferredAdp(active, current, visible = list(active?.entries)) {
+  // The editor cannot change hidden contexts directly. Sync may have updated them
+  // while the editor was open, so use the current saved record.
+  const deferred = list((current || active)?.adpDeferred).filter(Boolean)
+  if (!deferred.some(e => Number.isInteger(e.position)) || !current) return deferred
+  const original = list(current.entries)
+  const indices = original.map(entry => {
+    const matching = visible.flatMap((candidate, i) => sharesRowId(entry, candidate) ? [i] : [])
+    if (matching.length === 1) return matching[0]
+    // Legacy visible entries without row ids can only name a unique exercise.
+    if (!list(entry?.sets).some(row => sidOk(row?.sid)) &&
+        original.filter(e => e?.id === entry?.id).length === 1 &&
+        visible.filter(e => e?.id === entry?.id).length === 1) return visible.findIndex(e => e?.id === entry?.id)
+    return -1
+  })
+  const gapAt = (context, contexts) => Math.max(0, context.position -
+    contexts.filter(e => Number.isInteger(e.position) && e.position < context.position).length)
+  const slots = deferred.flatMap((context, i) => {
+    if (!Number.isInteger(context.position)) return []
+    const gap = gapAt(context, deferred)
+    const next = indices.slice(gap).find(index => index >= 0)
+    const before = indices.slice(0, gap).filter(index => index >= 0).at(-1)
+    return [{ i, gap: next ?? (before == null ? Math.min(gap, visible.length) : before + 1), order: context.position }]
+  })
+  slots.sort((a, b) => a.gap - b.gap || a.order - b.order)
+  for (const [offset, { i, gap }] of slots.entries()) deferred[i] = { ...deferred[i], position: gap + offset }
+  return deferred
+}
+
+// Remember opening identities even if a different tick updates the draft's gap layout.
+function deferredIds(active) {
+  return list(active.adpDeferred).filter(e => e && !e.removed).map(({ id, sets }) => ({
+    id, sids: list(sets).map(row => row?.sid).filter(sidOk),
+  }))
+}
+
+// If Save wins over a remote recovery, put the identity back into the gap layout, without the facts.
+function withConsumedGaps(active, current, draft, original, unit) {
+  const opened = active.editBase?.deferredIds ?? deferredIds(active)
+  if (!opened.length) return current
+  const deferred = list(current.adpDeferred).filter(Boolean)
+  const visible = list(current.entries)
+  const visibleIds = rowIds(visible)
+  const known = rowIds([...deferred, ...original])
+  const openingClaims = new Map()
+  for (const { sids } of opened) for (const sid of sids) openingClaims.set(sid, (openingClaims.get(sid) || 0) + 1)
+  const claims = new Map()
+  const candidates = opened.flatMap(({ id, sids }) => {
+    const missing = sids.filter(sid => visibleIds.has(sid) && !draft.has(sid) && !known.has(sid))
+    if (!missing.length) return []
+    const hits = missing.map(sid => uniqueRowBySid(current, sid, id)?.[0])
+    const index = hits[0]
+    for (const i of new Set(hits)) if (i != null) claims.set(i, (claims.get(i) || 0) + 1)
+    return [{ id, missing, index: hits.every(i => i === index) && missing.every(sid => openingClaims.get(sid) === 1)
+      ? index : undefined }]
+  })
+  if (!candidates.length) return current
+  const consumed = new Map()
+  for (const { id, missing, index } of candidates) {
+    const entry = visible[index]
+    const gap = claims.get(index) === 1 &&
+      entry.sets.every(row => !sidOk(row?.sid) ||
+        (!known.has(row.sid) && !draft.has(row.sid) && uniqueRowBySid(current, row.sid, id)))
+      ? deferredAdpEntry(entry, unit) : null
+    if (gap) consumed.set(index, gap)
+    else {
+      // Losing the current entries array must not turn a conflict into an unknown row.
+      const sets = [...new Set(missing)].filter(sid => !known.has(sid)).map(sid => ({ sid }))
+      if (sets.length) deferred.push({ id, sets, removed: true })
+      for (const { sid } of sets) known.add(sid)
+    }
+  }
+  const positions = new Set(deferred.map(e => e.position))
+  let position = 0
+  const entries = visible.filter((_, index) => {
+    while (positions.has(position)) position++
+    const gap = consumed.get(index)
+    if (gap) deferred.push({ ...gap, position })
+    position++
+    return !gap
+  })
+  return { ...current, entries, adpDeferred: deferred }
+}
+
+// When the draft wins, a deferred copy of one of its opening rows cannot own that SID too.
+function withoutVisibleClaims(deferred, current, original, visible, kept) {
+  const closedPositions = []
+  const contexts = deferred.flatMap(context => {
+    const { id, position, ...rest } = context
+    const rows = list(context.sets)
+    const sets = rows.filter(row => {
+      const sid = row?.sid
+      return !(kept.has(sid)
+        && uniqueRowBySid({ entries: original }, sid, id)
+        && uniqueRowBySid({ entries: visible }, sid, id)
+        && uniqueRowBySid(current, sid, id) === null)
+    })
+    if (sets.length === rows.length) return [context]
+    if (Number.isInteger(position)) closedPositions.push(position)
+    // Any remaining IDs still block replay, but cannot restore another copy of this occurrence.
+    return sets.length ? [{ ...rest, id, sets, removed: true, rowRemoval: true }] : []
+  })
+  return contexts.map(context => Number.isInteger(context.position) && closedPositions.length
+    ? { ...context, position: context.position - closedPositions.filter(p => p < context.position).length }
+    : context)
+}
+
+// An occurrence the editor took out stays explicitly deleted: keep its known row ids as
+// tombstones so a delayed exact-SID tick cannot rebuild it as an unknown freestyle exercise.
+function deferredEditContext(active, current, visible, now, unit) {
+  const kept = rowIds(visible)
+  const draft = rowIds(list(active.entries))
+  const original = list(active.editBase?.entries ?? current?.entries)
+  const completed = new Map(original.flatMap(entry => entry?.planned?.policy === 'adp'
+    ? list(entry.sets).filter(row => sidOk(row?.sid) && hasCompletedWork(row)).map(row => [row.sid, row]) : []))
+  // An unticked but retained occurrence is still a known gap, not a deleted exercise.
+  const unticked = new Map()
+  for (const entry of list(active.entries)) {
+    if (entry.planned?.policy !== 'adp' || entry.sets.some(hasCompletedWork)
+      || !entry.sets.some(row => completed.has(row.sid))) continue
+    const open = (row, old) => old?.done ? { ...row, eat: row.eat ?? now } : row
+    const sets = entry.sets.map(row => {
+      const old = completed.get(row.sid)
+      return isSideSet(row) ? { ...row, sides: {
+        L: open(row.sides.L, old?.sides?.L), R: open(row.sides.R, old?.sides?.R),
+      } } : open(row, old)
+    })
+    const context = deferredAdpEntry({ ...entry, sets }, unit)
+    if (context) unticked.set(entry, context)
+  }
+  const projected = unticked.size ? active.entries.filter(e => unticked.has(e) || e.sets.some(hasCompletedWork)) : visible
+  const rebased = rebaseDeferredAdp(active, withConsumedGaps(active, current, draft, original, unit), projected)
+  const deferred = withoutVisibleClaims(rebased, current, original, visible, kept)
+  const known = new Set()
+  for (const context of deferred) for (const row of list(context?.sets)) if (sidOk(row?.sid)) known.add(row.sid)
+  if (unticked.size) {
+    const positions = new Set(deferred.map(e => e.position))
+    let position = 0
+    for (const entry of projected) {
+      while (positions.has(position)) position++
+      const context = unticked.get(entry)
+      if (context) {
+        const sets = context.sets.filter(row => !known.has(row.sid))
+        if (sets.length) deferred.push({ ...context, position, sets })
+        for (const row of sets) known.add(row.sid)
+      }
+      position++
+    }
+  }
+  for (const entry of original) {
+    if (entry?.planned?.policy !== 'adp') continue
+    const context = deferredAdpEntry(entry, unit)
+    if (!context) continue
+    const sets = context.sets.filter(row => sidOk(row?.sid) && !kept.has(row.sid) && !known.has(row.sid)
+      && (!draft.has(row.sid) || completed.has(row.sid)))
+    if (!sets.length) continue
+    for (const row of sets) known.add(row.sid)
+    // A tombstone never restores, so it occupies no gap in the saved order.
+    deferred.push({ ...context, sets, removed: true })
+  }
+  return deferred
 }
 
 // The record Save would write for this draft over `current`, before its volume and stamp.
-function draftRecord(active, current, key) {
+function draftRecord(active, current, key, unit = 'kg', now = Date.now()) {
   const updated = buildCompletedWorkout(active, {
     end: current.end,
     prs: current.prs || [],
@@ -201,7 +390,18 @@ function draftRecord(active, current, key) {
     return merged
   })
   const record = { ...current, ...updated, id: key, d: current.d, start: current.start, end: current.end }
-  if (!('excludeFromProgression' in updated)) delete record.excludeFromProgression
+  if (editEntriesUnchanged(active)) {
+    for (const k of ['entries', 'adpDeferred', 'excludeFromProgression']) {
+      if (Object.hasOwn(current, k)) record[k] = current[k]
+      else delete record[k]
+    }
+  } else {
+    const deferred = deferredEditContext(active, current, updated.entries, now, unit)
+    if (deferred.length) record.adpDeferred = deferred
+    else delete record.adpDeferred
+    if (!updated.excludeFromProgression || (active.noProg !== true && deferred.some(e => !e.removed && !e.noProg)))
+      delete record.excludeFromProgression
+  }
   const base = active.editBase
   for (const k of SESSION_FIELDS) {
     // A draft from before `editBase` existed has nothing to compare with, and keeps the editor's.
@@ -210,6 +410,12 @@ function draftRecord(active, current, key) {
     if (value == null || value === '') delete record[k]
     else record[k] = value
   }
+  // Preserve the selected evidence if the editor changes a legacy check-in.
+  // Current frozen evidence also wins over a stale editor copy.
+  if (Object.hasOwn(current, 'adpBw')) record.adpBw = current.adpBw
+  else if (sessionField(current, 'bw') !== sessionField(record, 'bw')
+    && [...list(current.entries), ...list(current.adpDeferred)].some(e => e?.planned?.policy === 'adp'))
+    record.adpBw = { value: recordedAdpBw(current, unit), unit }
   return record
 }
 

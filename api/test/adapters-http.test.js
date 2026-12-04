@@ -114,7 +114,7 @@ test('Gemini: a schema it cannot express (review\'s union types) is not sent at 
   assert.equal(gen.responseMimeType, 'application/json');
 });
 
-test('Gemini ASK validates a Target RIR action through the existing JSON-mime path', async () => {
+test('Gemini ASK validates a Target RIR action with structured decoding', async () => {
   const { runPipeline } = await import('../coach/core/pipeline.js');
   const text = JSON.stringify({ coach_contract: 1, answer: 'Set the target.', actions: [
     { type: 'target', routineId: 'r1', exId: '0043', rirMin: 0, rirMax: 2, why: 'Requested.' }
@@ -129,7 +129,7 @@ test('Gemini ASK validates a Target RIR action through the existing JSON-mime pa
   assert.equal(f.calls.length, 1);
   const gen = f.calls[0].body.generationConfig;
   assert.equal(gen.responseMimeType, 'application/json');
-  assert.equal('responseSchema' in gen, false);
+  assert.equal(gen.responseSchema?.properties.actions.items.properties.type.type, 'string');
   assert.deepEqual(result.result.changes[0].after, { rirMin: 0, rirMax: 2 });
 });
 

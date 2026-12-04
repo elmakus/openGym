@@ -4,6 +4,11 @@
 import pt from './pt.js'
 
 export const PT_BR_OVERRIDES = {
+  "Autoregulated double progression": "Progressão dupla autorregulada",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "A primeira série de trabalho define a carga. Repetições fora da faixa corrigem uma vez as demais séries, e o topo da faixa aumenta a próxima sessão.",
+  "No heavier weight is available.": "Não há um peso mais alto disponível.",
+  "No lighter weight is available.": "Não há um peso mais baixo disponível.",
+  "No suitable weight is available.": "Não há um peso adequado disponível.",
   "Compatible workouts": "Treinos compatíveis",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Mesmo objetivo de repetições, progressão e posição planejada (primeira ou posterior), e meta RIR quando ativada.",
   "Target RIR": "Meta RIR",
@@ -2134,6 +2139,8 @@ export const PT_BR_OVERRIDES = {
   'Data & backup': 'Dados e backup',
   'Logging': 'Registro',
   'Buttons on the workout screen': 'Botões na tela de treino',
+  'Workout screen': 'Tela de treino',
+  'Widgets & Live Activities': 'Widgets e Atividades ao Vivo',
   'When a rest ends': 'Quando um descanso termina',
   'Back up': 'Fazer backup',
   'Play even on silent': 'Tocar mesmo no silencioso',

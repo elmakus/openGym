@@ -1,5 +1,10 @@
 // Japanese UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "自己調整ダブルプログレッション",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "最初のワークセットで重量を決めます。レップ数が範囲外なら残りのセットを一度だけ補正し、範囲の上限に達したら次回のセッションで重量を上げます。",
+  "No heavier weight is available.": "これより重い重量はありません。",
+  "No lighter weight is available.": "これより軽い重量はありません。",
+  "No suitable weight is available.": "適切な重量がありません。",
   "Compatible workouts": "互換性のあるワークアウト",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "回数の目標、漸進方法、予定された順番（最初かそれ以降）が同じで、目標RIRが有効ならそれも同じ場合。",
   "Target RIR": "目標 RIR",
@@ -1893,6 +1898,10 @@ export default {
   "Before and during": "開始前と実施中",
   "Sessions and timed sets": "トレーニングと時間制セット",
   "Buttons on the workout screen": "トレーニング画面のボタン",
+  "Hide suggested reps": "推奨回数を非表示",
+  "Workout screen": "トレーニング画面",
+  "Smartwatches": "スマートウォッチ",
+  "Widgets & Live Activities": "ウィジェットとライブアクティビティ",
   "When a rest ends": "休憩終了時",
   "On Home": "ホーム画面",
   "Back up": "バックアップする",

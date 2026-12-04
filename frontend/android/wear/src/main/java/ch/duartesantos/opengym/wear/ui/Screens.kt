@@ -654,13 +654,17 @@ fun SetPanel(onScreen: Boolean) {
     fun set(f: Field, v: Double, explicit: Boolean = false) {
         val fx = WearStore.fix.value
         if (fx != null) WearStore.editFix(when (f) { Field.W -> fx.withWeight(v, explicit); Field.R -> fx.copy(r = v); Field.SEC -> fx.copy(sec = v) })
-        else WearStore.draft.value.let { d -> WearStore.setDraft(when (f) { Field.W -> d.withWeight(v, explicit); Field.R -> d.copy(r = v); Field.SEC -> d.copy(sec = v) }) }
+        else WearStore.draft.value.let { d -> WearStore.setDraft(when (f) {
+            Field.W -> d.withWeight(v, explicit)
+            Field.R -> d.copy(r = v, blankR = false, repsEdited = d.blankR || d.repsEdited, repsTouched = true)
+            Field.SEC -> d.copy(sec = v)
+        }) }
     }
     fun bump(f: Field, d: Int) {
         val v = value(f)
         set(f, when (f) {
             Field.W -> nudge(v, d, e.stepOr(w.unit), 0.0, hi)
-            Field.R -> nudge(v, d, 1.0, 0.0, 200.0)
+            Field.R -> if (WearStore.fix.value == null && WearStore.draft.value.blankR) WearStore.draft.value.r else nudge(v, d, 1.0, 0.0, 200.0)
             Field.SEC -> nudge(v, d, 5.0, 1.0, 3600.0)
         })
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -669,7 +673,7 @@ fun SetPanel(onScreen: Boolean) {
         KeypadView(
             decimals = if (f == Field.W) 2 else 0, unit = when (f) { Field.W -> unit; Field.SEC -> "s"; Field.R -> null },
             range = when (f) { Field.W -> 0.0..hi; Field.R -> 0.0..200.0; Field.SEC -> 1.0..3600.0 },
-            start = value(f), onSave = {
+            start = if (f == Field.R && !fixing && draft.blankR) 0.0 else value(f), onSave = {
                 val latest = WearStore.state.value.workout
                 val latestUnit = latest?.let { active -> active.entries.getOrNull(ref.entry)?.weightUnit(active.unit) }
                 if (latestUnit == unit && WearStore.shownRef() == ref) set(f, it, explicit = true)
@@ -753,7 +757,8 @@ fun SetPanel(onScreen: Boolean) {
                         for (f in fields) {
                             val v = value(f)
                             NumberBox(
-                                value = (if (f == Field.W && e.isBodyweight && v > 0) "+" else "") + fmt(v),
+                                value = if (f == Field.R && !fixing && draft.blankR) "" else
+                                    (if (f == Field.W && e.isBodyweight && v > 0) "+" else "") + fmt(v),
                                 unit = when (f) { Field.W -> unit; Field.SEC -> "s"; Field.R -> null },
                                 label = stringResource(when (f) {
                                     Field.W -> if (e.isBodyweight) R.string.added_weight else R.string.weight

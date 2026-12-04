@@ -187,6 +187,20 @@ describe('ADP through native add, copy and remove', () => {
     expect(rows().slice(1).map(r => [r.sides.L.w, r.sides.R.w])).toEqual([[20, 20], [20, 20], [20, 20]])
   })
 
+  it('keeps limb completion times in the saved workout and leaves them out of a copy', () => {
+    const paired = () => makeSideSet(row({ w: 20, r: 20 }))
+    const done = paired()
+    done.done = true
+    done.sides = { L: { ...done.sides.L, done: true, at: 30 }, R: { ...done.sides.R, done: true, at: 10 } }
+    start([entry({ id: '0190', target: { side: true, reps: 24, repsMin: 16, inc: 2.5 },
+      planned: { policy: 'adp', reps: 24, repsMin: 16 }, sets: [done, paired()] })])
+    const saved = buildCompletedWorkout(active(), { end: 40 })
+    expect(saved.entries[0].sets[0].sides).toMatchObject({ L: { at: 30 }, R: { at: 10 } })
+    const copied = copyRowAt(rows(), 0)
+    expect(copied[1].sides.L).not.toHaveProperty('at')
+    expect(copied[1].sides.R).not.toHaveProperty('at')
+  })
+
   it('restores untouched per-side loads when the policy leaves ADP', () => {
     const paired = () => makeSideSet(row({ w: 20, r: 20 }))
     start([entry({ id: '0190', target: { side: true, reps: 24, repsMin: 16, inc: 2.5 },

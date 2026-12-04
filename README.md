@@ -29,6 +29,14 @@
 
 </div>
 
+## openGym Personal — this fork
+
+This non-commercial fork of [DuarteSantos8/openGym](https://github.com/DuarteSantos8/openGym) focuses on flexible training, autoregulation and a distraction-free workout screen.
+
+**[Fork features, development status and ideas](FORK.md)** · [Personal Android releases](https://github.com/elmakus/openGym/releases) · [Upstream](https://github.com/DuarteSantos8/openGym)
+
+The original project description, upstream release links and roadmap below refer to upstream openGym.
+
 ## Why openGym
 
 Most workout apps keep your data on their servers, push you towards a subscription, or vanish

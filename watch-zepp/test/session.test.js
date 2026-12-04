@@ -54,6 +54,22 @@ test('ignores what it does not know', () => {
   assert.equal(C.parseSnapshot({ active: { id: 'w', entries: [{ name: 'x' }, { id: 7 }] } }).active.entries[0].id, '7')
 })
 
+test('a hidden side logs zero through the outbox and stays on its set after reload and reorder', () => {
+  const row = { sid: 'row-a', w: 25, r: 13, sides: { L: { w: 20, r: 5, done: true }, R: { w: 25, r: 8, hideR: true } } }
+  const e = { ...lunge(), sets: [row, { ...set(25, 13), sid: 'row-b' }] }
+  const s = started(e)
+  assert.equal(s.workout.entries[0].sets[0].sides.R.r, 8)
+  assert.equal(C.hidesReps(s.workout.entries[0].sets[0].sides.R), true)
+  const [next, ev] = C.tick(s, { ei: 0, si: 0, side: 'R', w: 25, at: 1, id: 'ev' })
+  assert.equal(ev.r, 0)
+  assert.equal(ev.blankR, true)
+  assert.equal(ev.sid, 'row-a')
+  const reordered = C.applySnapshot(C.stateOf(JSON.parse(JSON.stringify(next))), snapOf({ active: workout('w1', { ...e, sets: e.sets.toReversed() }) }))
+  assert.equal(reordered.workout.entries[0].sets[0].done, false)
+  assert.equal(reordered.workout.entries[0].sets[1].sides.R.r, 0)
+  assert.equal(C.tick(s, { ei: 0, si: 0, side: 'R', r: 8, at: 1, id: 'entry' })[1].blankR, undefined)
+})
+
 test('sends the events the page applies', () => {
   const snap = C.parseSnapshot(resource('snapshot.json'))
   let s = C.applySnapshot(C.emptyState(), snap)
@@ -85,6 +101,32 @@ test('a tick carries the unit its weight was shown in', () => {
   // the core also knows the displayed workout unit when no override is passed
   ;[, ev] = C.tick(started(squat()), { ei: 0, si: 0, w: 100, r: 5, at: 4, id: 'plain' })
   assert.equal(ev.unit, 'kg')
+})
+
+for (const load of [70, 0]) test('a rep-only tick does not relabel a legacy unitless pending load: ' + load, () => {
+  let s = started(squat())
+  s = { ...s, pending: { 'sq#0': { w: load, r: 5, at: 1 } } }
+  s = C.applySnapshot(s, snapOf({ unit: 'lb', active: workout('w1', squat()) }))
+  assert.equal(s.workout.entries[0].sets[0].w, load)
+  let ev
+  ;[s, ev] = C.tick(s, { ei: 0, si: 0, w: load, r: 6, at: 2, id: 'c', unit: 'lb' })
+  assert.equal(ev.w, undefined)
+  assert.equal(ev.unit, undefined)
+  assert.equal(ev.r, 6)
+  assert.equal(s.workout.entries[0].sets[0].w, load)
+  assert.equal(s.pending['sq#0'].w, load)
+  assert.equal(s.pending['sq#0'].unit, undefined)
+  // the same snapshot, with no unit change, cannot label it either
+  let same = started(squat())
+  same = { ...same, pending: { 'sq#0': { w: load, r: 5, at: 1 } } }
+  same = C.applySnapshot(same, snapOf({ unit: 'kg', active: workout('w1', squat()) }))
+  ;[, ev] = C.tick(same, { ei: 0, si: 0, w: load, r: 6, at: 2, id: 's', unit: 'kg' })
+  assert.equal(ev.w, undefined)
+  assert.equal(ev.unit, undefined)
+  ;[s, ev] = C.tick(s, { ei: 0, si: 0, w: 75, r: 6, at: 3, id: 'd', unit: 'lb' })
+  assert.equal(ev.w, 75)
+  assert.equal(ev.unit, 'lb')
+  assert.equal(s.pending['sq#0'].unit, 'lb')
 })
 
 test('a tick stays until the phone shows it', () => {
@@ -249,4 +291,76 @@ test('only an explicitly edited zero is sent as zero-load evidence', () => {
   assert.equal(C.tick(s, { ei: 0, si: 0, w: 0, r: 5, at: 1, id: 'a' })[1].zeroEntered, undefined)
   assert.equal(C.tick(s, { ei: 0, si: 0, w: 0, r: 5, at: 1, id: 'a', zeroEntered: true })[1].zeroEntered, true)
   assert.equal(C.tick(s, { ei: 0, si: 0, w: 5, r: 5, at: 1, id: 'a', zeroEntered: true })[1].zeroEntered, undefined)
+})
+
+test('an ADP tick names its row by sid and survives a reorder before delivery', () => {
+  const bench = sid => ({ id: 'bench', name: 'Bench', adp: true, sets: [{ ...set(50, 8), sid }] })
+  const e1 = bench('first')
+  const e2 = bench('second')
+  const s = started(e1, e2)
+  const [next, ev] = C.tick(s, { ei: 1, si: 0, w: 50, r: 12, at: 1, id: 'a' })
+  assert.equal(ev.sid, 'second')
+  assert.equal(ev.exId, 'bench')
+  assert.ok(next.pending['second|set'])
+  const reordered = C.applySnapshot(next, snapOf({ active: workout('w1', e2, e1) }))
+  assert.equal(reordered.workout.entries[0].sets[0].done, true)
+  assert.equal(reordered.workout.entries[0].sets[0].r, 12)
+  assert.equal(reordered.workout.entries[1].sets[0].done, false)
+})
+
+test('a visible non-ADP tick keeps its legacy positional shape', () => {
+  const s = started({ ...squat(), sets: [{ ...set(100, 5), sid: 'x' }] })
+  const [next, ev] = C.tick(s, { ei: 0, si: 0, w: 100, r: 5, at: 1, id: 'a' })
+  assert.equal(ev.sid, undefined)
+  assert.ok(next.pending['sq#0'])
+})
+
+test('an ADP tick carries a captured verified zero, nothing else', () => {
+  const row = o => ({ ...set(0, 8), sid: 'z1', ...o })
+  const adpEntry = sets => ({ id: 'pu', name: 'Pull-up', adp: true, sets })
+  assert.equal(C.tick(started(adpEntry([row({ zeroIntent: true })])), { ei: 0, si: 0, w: 0, r: 8, at: 1, id: 'a' })[1].zeroEntered, true)
+  assert.equal(C.tick(started(adpEntry([row()])), { ei: 0, si: 0, w: 0, r: 8, at: 1, id: 'b' })[1].zeroEntered, undefined)
+  assert.equal(C.tick(started(adpEntry([{ ...set(5, 8), sid: 'z2', zeroIntent: true }])), { ei: 0, si: 0, w: 5, r: 8, at: 1, id: 'c' })[1].zeroEntered, undefined)
+  assert.equal(C.tick(started({ id: 'pu', name: 'Pull-up', sets: [row({ zeroIntent: true })] }), { ei: 0, si: 0, w: 0, r: 8, at: 1, id: 'd' })[1].zeroEntered, undefined)
+  assert.equal(C.tick(started(adpEntry([{ ...set(0, 8), zeroIntent: true }])), { ei: 0, si: 0, w: 0, r: 8, at: 1, id: 'e' })[1].zeroEntered, undefined)
+  assert.equal(C.tick(started(adpEntry([row()])), { ei: 0, si: 0, w: 0, r: 8, at: 1, id: 'f', zeroEntered: true })[1].zeroEntered, true)
+})
+
+test('per-side captured zero is one limb only', () => {
+  const entry = () => ({ id: 'lu', name: 'Lunge', adp: true, perSide: true, sets: [{ w: 0, r: 8, done: false, sid: 's1', sides: { L: { w: 0, r: 4, zeroIntent: true }, R: { w: 0, r: 4 } } }] })
+  const s = started(entry())
+  assert.equal(C.tick(s, { ei: 0, si: 0, side: 'L', w: 0, r: 4, at: 1, id: 'a' })[1].zeroEntered, true)
+  assert.equal(C.tick(s, { ei: 0, si: 0, side: 'R', w: 0, r: 4, at: 1, id: 'b' })[1].zeroEntered, undefined)
+  assert.equal(C.tick(s, { ei: 0, si: 0, w: 0, r: 8, at: 1, id: 'c' })[1].zeroEntered, undefined)
+})
+
+test('a wrist start copies its ready session ADP mode, false included', () => {
+  for (const mode of [true, false]) {
+    const s0 = C.applySnapshot(C.emptyState(), snapOf({ ready: { today: { routineIds: ['r'], name: 'Legs', entries: [squat()], adpTargetRirEnabled: mode } } }))
+    assert.equal(s0.ready.today.adpTargetRirEnabled, mode)
+    assert.equal(C.start(s0, s0.ready.today, { wid: 'watch-1', at: 10, id: 'st' })[1].adpTargetRirEnabled, mode)
+  }
+  const s0 = C.applySnapshot(C.emptyState(), snapOf({ ready: { today: null, others: [{ routineIds: ['o'], name: 'Other', entries: [squat()], adpTargetRirEnabled: false }] } }))
+  assert.equal(s0.ready.others[0].adpTargetRirEnabled, false)
+  assert.equal(C.start(s0, s0.ready.others[0], { wid: 'watch-2', at: 11, id: 'st-o' })[1].adpTargetRirEnabled, false)
+})
+
+test('a wrist start without ready ADP evidence omits the mode', () => {
+  const s0 = C.applySnapshot(C.emptyState(), snapOf({ ready: { today: { routineIds: ['r'], name: 'Legs', entries: [squat()] } } }))
+  assert.equal('adpTargetRirEnabled' in s0.ready.today, false)
+  assert.equal('adpTargetRirEnabled' in C.start(s0, s0.ready.today, { wid: 'w', at: 10, id: 'st' })[1], false)
+  for (const bad of [null, 0, 1, 'true', 'false', {}, []]) {
+    const s = C.applySnapshot(C.emptyState(), snapOf({ ready: { today: { routineIds: ['r'], name: 'Legs', entries: [squat()], adpTargetRirEnabled: bad } } }))
+    assert.equal('adpTargetRirEnabled' in s.ready.today, false)
+    assert.equal('adpTargetRirEnabled' in C.start(s, s.ready.today, { wid: 'w', at: 10, id: 'st' })[1], false)
+  }
+  const [, legacy] = C.start(s0, { routineIds: ['r'], name: 'Legs', entries: s0.ready.today.entries }, { wid: 'w', at: 10, id: 'st2' })
+  assert.equal('adpTargetRirEnabled' in legacy, false)
+  // the queued start keeps its mode through a persisted reload and a failed retry
+  const withMode = C.applySnapshot(C.emptyState(), snapOf({ ready: { today: { routineIds: ['r'], name: 'Legs', entries: [squat()], adpTargetRirEnabled: false } } }))
+  let box = C.enqueue([], C.start(withMode, withMode.ready.today, { wid: 'watch-1', at: 10, id: 'st' })[1])
+  box = JSON.parse(JSON.stringify(box))
+  assert.equal(box[0].adpTargetRirEnabled, false)
+  box = C.settle(C.enqueue(box, { id: 'later' }), ['nope'])
+  assert.equal(box[0].adpTargetRirEnabled, false)
 })

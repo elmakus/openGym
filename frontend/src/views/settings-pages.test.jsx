@@ -431,6 +431,51 @@ describe('the search query', () => {
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
   afterEach(() => window.history.replaceState(null, ''))
+
+  it.each([
+    ['late December', new Date(2026, 11, 28, 12), 'auto', true],
+    ['December with Christmas off', new Date(2026, 11, 2, 12), 'off', false],
+    ['November with Christmas forced on', new Date(2026, 10, 30, 12), 'on', false],
+  ])('matches Advent calendar row visibility in %s', (_, date, christmas, visible) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(date)
+      mocks.S.seasonal = { christmas }
+      mount()
+      type('advent calendar')
+      const hit = rowTitled('Advent calendar')
+      expect(!!hit).toBe(visible)
+      if (hit) {
+        act(() => hit.click())
+        expect(mocks.navs).toEqual([['/settings/themes', { state: { find: 'Advent calendar' } }]])
+      }
+      mount('themes')
+      expect(titles().includes('Advent calendar')).toBe(visible)
+    } finally { vi.useRealTimers() }
+  })
+
+  it.each([
+    ['December with a motion sensor', new Date(2026, 11, 2, 12), true, true],
+    ['December without a motion sensor', new Date(2026, 11, 2, 12), false, false],
+    ['November with a motion sensor', new Date(2026, 10, 30, 12), true, false],
+  ])('matches snow globe row visibility in %s', (_, date, motion, visible) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const original = Object.getOwnPropertyDescriptor(window, 'DeviceMotionEvent')
+    try {
+      vi.setSystemTime(date)
+      Object.defineProperty(window, 'DeviceMotionEvent', { configurable: true, value: motion ? function () {} : undefined })
+      mount()
+      type('shake for a snow globe')
+      expect(!!rowTitled('Shake for a snow globe')).toBe(visible)
+      mount('themes')
+      expect(titles().includes('Shake for a snow globe')).toBe(visible)
+    } finally {
+      if (original) Object.defineProperty(window, 'DeviceMotionEvent', original)
+      else delete window.DeviceMotionEvent
+      vi.useRealTimers()
+    }
+  })
+
   it('comes back with Back to the same entry, and is gone when Settings is opened afresh', () => {
     window.history.replaceState({ key: 'root1', idx: 1 }, '')
     mount()
@@ -471,7 +516,8 @@ describe('the pages', () => {
     expect(rowTitled('Exercise animations').querySelector('.lrow-s')).toBeNull()
     expect([...host.querySelectorAll('.sect-f')].some(f => /screen stays on/.test(f.textContent))).toBe(false)
     mount('advanced')
-    expect(titles()).toEqual(['Default progression', 'Deload weeks', 'Suggest a deload when I need one', 'Planned sessions start from', 'Last time means', 'Keep timing after target', 'Timed holds start by themselves', 'Weight and reps buttons',
+    expect(titles()).toEqual(['Default progression', 'Deload weeks', 'Suggest a deload when I need one', 'Planned sessions start from', 'Last time means', 'Keep timing after target', 'Timed holds start by themselves',
+      'Workout screen', 'Smartwatches', 'Widgets & Live Activities', 'Weight and reps buttons',
       'Drop and burst shortcuts on every set', 'Swipe actions', 'Exercise chips at the top', 'Muscle map at the top', 'Superset buttons in the exercise header', 'Move, swap and remove buttons below the exercise'])
   })
 

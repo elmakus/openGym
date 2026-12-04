@@ -63,6 +63,26 @@ describe('ADP live event identity', () => {
     unbind = L.bindLiveActions({ setDone: (idx, i, opts) => { calls.push([idx, i, opts]) } })
   })
 
+  it('acknowledges but does not tick an intentionally unticked set from an older card', () => {
+    Object.assign(state.active.entries[0].sets[0], { at: 60, eat: 100 })
+    const event = { id: 'old', type: 'setDone', wid: 'w1', sid: 'a', at: 50 }
+    expect(L.applyLiveEvents([event], getState)).toEqual(['old'])
+    expect(calls).toEqual([])
+    L.applyLiveEvents([{ ...event, id: 'new', at: 101 }], getState)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('ticks only the non-stale open limb of a captured ADP pair', () => {
+    state.active.entries[0].sets[0] = set({ sid: 'a', sides: {
+      L: { w: 20, r: 8, done: false, eat: 100 },
+      R: { w: 20, r: 8, done: false },
+    } })
+    L.applyLiveEvents([{ id: 'pair', type: 'setDone', wid: 'w1', sid: 'a', at: 50,
+      adp: { L: { w: 20, r: 8 }, R: { w: 20, r: 8 } } }], getState)
+    expect(calls).toHaveLength(1)
+    expect(calls[0][2].sides).toEqual(['R'])
+  })
+
   it('finds a set by sid after the rows moved, not by the old position', () => {
     state.active.entries[0].sets.reverse()
     L.applyLiveEvents([{ id: 'e1', type: 'setDone', wid: 'w1', sid: 'b', entryIdx: 0, setIdx: 1, at: 5 }], getState)
@@ -73,6 +93,15 @@ describe('ADP live event identity', () => {
 
   it('drops a removed sid instead of ticking the row now at that position', () => {
     L.applyLiveEvents([{ id: 'e1', type: 'setDone', wid: 'w1', sid: 'gone', entryIdx: 0, setIdx: 0, at: 5 }], getState)
+    expect(calls).toEqual([])
+  })
+
+  it('drops a sid that belongs to another exercise or occurs twice', () => {
+    state.active.entries.push(entry('0017', [set({ sid: 'other' })]))
+    L.applyLiveEvents([{ id: 'e1', type: 'setDone', wid: 'w1', sid: 'a', exId: '0017', entryIdx: 1, setIdx: 0, at: 5 }], getState)
+    expect(calls).toEqual([])
+    state.active.entries[1].sets[0].sid = 'a'
+    L.applyLiveEvents([{ id: 'e2', type: 'setDone', wid: 'w1', sid: 'a', exId: '0025', entryIdx: 0, setIdx: 0, at: 6 }], getState)
     expect(calls).toEqual([])
   })
 
@@ -227,18 +256,18 @@ it('does not re-complete a limb already done when the live card was drawn', () =
   } finally { unbind() }
 })
 
-it('retains actual flat-event RPE and rejects explicitly invalid source units', () => {
+it('retains actual native-event RPE and rejects explicitly invalid source units', () => {
   localStorage.clear(); L._resetLiveActivity()
   const row = set({ sid: 'a', w: 60, rir: 3 })
   const s = S({ id: 'w', entries: [entry('0017', [row])] })
   const calls = []
   const unbind = L.bindLiveActions({ setDone: (...args) => calls.push(args) })
   try {
-    L.applyLiveEvents([{ id: 'flat', type: 'setDone', wid: 'w', sid: 'a', w: 50, r: 8, rpe: 8, effort: false, unit: 'kg' }], () => ({ S: s }))
+    L.applyLiveEvents([{ id: 'native', type: 'setDone', wid: 'w', sid: 'a', adp: { w: 50, r: 8, f: 'rpe', v: 8, e: false, u: 'kg' } }], () => ({ S: s }))
     calls[0][2].beforeTick(s)
     expect(row).toMatchObject({ w: 50, rpe: 8 })
     expect(row).not.toHaveProperty('rir')
-    L.applyLiveEvents([{ id: 'invalid-unit', type: 'setDone', wid: 'w', sid: 'a', w: 80, r: 8, unit: 'unknown' }], () => ({ S: s }))
+    L.applyLiveEvents([{ id: 'invalid-unit', type: 'setDone', wid: 'w', sid: 'a', adp: { w: 80, r: 8, u: 'unknown' } }], () => ({ S: s }))
     calls[1][2].beforeTick(s)
     expect(s.active.entries[0].sets[0]).toMatchObject({ w: 50, adpUnverified: true })
   } finally { unbind() }

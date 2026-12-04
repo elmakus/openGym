@@ -6,6 +6,7 @@
 import { exerciseOf, isAssisted } from './exercises.js'
 import { bodyweightAt } from './bodyweight.js'
 import { readingsOf, readingAt, dayOf } from './weigh-ins.js'
+import { frozenAdpValue } from '../../../api/weight-units.js'
 
 export const countsBodyweight = S => S?.volumeBodyweight === true
 
@@ -74,6 +75,13 @@ export function bodyweightFor(w, S) {
 // ADP freezes the body weight an exposure is judged against. Unlike bodyweightFor, this never
 // interpolates or reaches forward: a session uses the weight checked in for it, else the newest
 // reading taken at or before its start within the native 30-day freshness window. 0 is "none".
+// A pre-freeze record can still carry the workout's own recorded weight. An
+// explicit frozen unknown wins too; historical reads must never consult today's log.
+export function recordedAdpBw(w, unit = 'kg') {
+  const value = Number(w && Object.hasOwn(w, 'adpBw') ? frozenAdpValue(w.adpBw, unit) : w?.bw)
+  return Number.isFinite(value) && value > 0 ? value : 0
+}
+
 const ADP_BW_MAX_AGE_DAYS = 30
 export function bodyweightForAdp(w, S) {
   const own = Number(w?.bw)
@@ -84,7 +92,8 @@ export function bodyweightForAdp(w, S) {
   let best = null
   for (const b of Array.isArray(S?.bodyweight) ? S.bodyweight : []) {
     for (const r of readingsOf(b)) {
-      const t = readingAt(b.d, r.at)
+      // readingsOf gives a legacy row a clock time only when its stamp is on its own day.
+      const t = !Array.isArray(b.ins) && r.at ? r.t : readingAt(b.d, r.at)
       if (!Number.isFinite(r.w) || !(r.w > 0) || (!r.at && b.d === dayOf(at)) || !Number.isFinite(t) || t > at || at - t > limit) continue
       if (!best || t > best.t) best = { w: Number(r.w), t }
     }

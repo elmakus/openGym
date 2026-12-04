@@ -2,11 +2,12 @@
 // exercise the exact shape the UI writes without mounting React or mutating store state.
 import { stopAt, pauseSpans, pausedBetween } from './workout-pause.js'
 import { bestWeightForEntry, bestWeightFor, cleanupSg } from './history.js'
-import { hasCompletedWork, isSideSet, isWarmupRow } from './workout-model.js'
+import { hasCompletedWork, isSideSet, isWarmupRow, deferredAdpEntry } from './workout-model.js'
 import { beatsWeight, betterWeight } from './exercises.js'
 import { is1RMRecord } from './onerm.js'
 import { entryDbLoad } from './dumbbells.js'
 import { cleanBrand } from './gym-split.js'
+import { taggedAdpBw } from '../../../api/weight-units.js'
 
 // planSec is live-session bookkeeping: a hold displaced before it finished puts its plan aside so
 // the row still knows what it is asking for (Workout.startTimed). A finished session keeps only
@@ -24,30 +25,42 @@ import { cleanBrand } from './gym-split.js'
 //
 // adpZero/adpEffort/adpAnchor are evidence of a set that was actually logged. An open row can
 // carry the intended zero of its recommendation, but none of it is a fact yet; kept, a later
-// tick with no weight would read as a completed zero. Completed rows (and completed sides)
-// keep their evidence.
+// tick with no weight would read as a completed zero. The displayed zero stays as a separate
+// intention on that exact row/side, which a later captured numeric tick may confirm.
+// Completed rows (and completed sides) keep their evidence.
 const ADP_PROOF = ['adpZero', 'adpEffort', 'adpAnchor', 'adpUnverified']
 const staleProof = row => !!row && row.done !== true && ADP_PROOF.some(key => key in row)
+const openZero = row => row?.done !== true && row?.w === 0
 const clearStaleProof = row => {
   if (!staleProof(row)) return row
   const out = { ...row }
   for (const key of ADP_PROOF) delete out[key]
+  if (openZero(row) && row.adpZero === true) out.adpZeroIntent = true
+  return out
+}
+const cleanZeroIntent = row => {
+  if (!row || row.adpZeroIntent !== true) return row
+  if (openZero(row)) return row
+  const out = { ...row }
+  delete out.adpZeroIntent
   return out
 }
 function finishedRow(set) {
   if (!set) return set
-  const sideMarked = isSideSet(set) && [set.sides.L, set.sides.R].some(side => side.weightOrigin != null || side.adpWeight != null || side.adpReps != null || staleProof(side))
+  const sideMarked = isSideSet(set) && [set.sides.L, set.sides.R].some(side => side.weightOrigin != null || side.adpWeight != null || side.adpReps != null || side.adpZeroIntent === true || staleProof(side))
   // A set's own rest (#609) was for this session only, so it isn't kept with the workout.
-  if (set.planSec == null && set.weightOrigin == null && set.adpWeight == null && set.adpReps == null && set.restSec === undefined && !sideMarked && !staleProof(set)) return set
-  const { planSec, weightOrigin, adpWeight, adpReps, restSec: _ownRest, ...rest } = set
+  if (set.planSec == null && set.weightOrigin == null && set.adpWeight == null && set.adpReps == null && set.repEntered == null && set.restSec === undefined && set.adpZeroIntent === undefined && !sideMarked && !staleProof(set)) return set
+  const { planSec, weightOrigin, adpWeight, adpReps, repEntered, restSec: _ownRest, ...rest } = set
   if (sideMarked) {
-    const side = ({ weightOrigin: _, adpWeight: _adp, adpReps: _reps, ...kept }) => clearStaleProof(kept)
+    const side = ({ weightOrigin: _, adpWeight: _adp, adpReps: _reps, ...kept }) => cleanZeroIntent(clearStaleProof(kept))
     rest.sides = { ...rest.sides, L: side(rest.sides.L), R: side(rest.sides.R) }
     // The row's aggregate zero is only evidence when both limbs still carry it; a side row can
-    // be built from a stale aggregate that one limb never backed.
+    // be built from a stale aggregate that one limb never backed. Its open intention lives on
+    // the limbs, never on the aggregate.
     if (rest.adpZero === true && !(rest.sides.L.adpZero === true && rest.sides.R.adpZero === true)) delete rest.adpZero
+    delete rest.adpZeroIntent
   }
-  const cleaned = clearStaleProof(rest)
+  const cleaned = cleanZeroIntent(clearStaleProof(rest))
   return planSec == null || cleaned.done ? cleaned : { ...cleaned, sec: planSec }
 }
 
@@ -135,8 +148,8 @@ export function sessionPrs(H, entries, { formula } = {}) {
 
 // `brandFor(exId)`: the machine brand an exercise kept per gym was done on (#988, lib/gym-split.js),
 // for an entry that does not carry one yet.
-export function buildCompletedWorkout(active, { end = Date.now(), prs = [], snapshotFor, brandFor } = {}) {
-  const entries = (active?.entries || []).map(entry => {
+export function buildCompletedWorkout(active, { end = Date.now(), prs = [], snapshotFor, brandFor, unit } = {}) {
+  const built = (active?.entries || []).map(entry => {
     const completed = {
       id: entry.id,
       // Only what was logged — the live-session bookkeeping on a row stays behind (finishedRow).
@@ -173,7 +186,23 @@ export function buildCompletedWorkout(active, { end = Date.now(), prs = [], snap
       if (entry.notePin) completed.notePin = true
     }
     return completed
-  }).filter(entry => entry.sets.some(hasCompletedWork))
+  })
+  const entries = [], adpDeferred = []
+  const canDefer = !active?.editingWorkoutId && !active?.backfill
+  for (const entry of built) {
+    if (entry.sets.some(hasCompletedWork)) entries.push(entry)
+    else if (canDefer) {
+      const context = deferredAdpEntry(entry, unit)
+      if (context) adpDeferred.push({ ...context, position: entries.length + adpDeferred.length })
+    }
+  }
+  // Removed active occurrences have no surviving position; native late recovery appends them.
+  let position = entries.length + adpDeferred.length
+  if (canDefer && Array.isArray(active.adpDeferred)) for (const entry of active.adpDeferred) {
+    if (entry?.planned?.policy === 'adp' && Array.isArray(entry.sets))
+      adpDeferred.push({ ...entry, ...(active.noProg === true ? { noProg: true } : {}),
+        ...(entry.rowRemoval ? {} : { position: position++ }) })
+  }
   // An exercise left without a single set drops out above, and its partner is then a superset
   // of one. cleanupSg clears the tag it no longer shares with a neighbour; the entries are this
   // function's own copies, so the running session is left alone.
@@ -185,7 +214,11 @@ export function buildCompletedWorkout(active, { end = Date.now(), prs = [], snap
   // it only makes sense when the *whole* session is excluded. Derived from the completed
   // entries, not read from `active` (which no longer carries the flag). A mixed session omits
   // it — that case is new territory only the per-entry `noProg` readers handle.
+  // A known omitted eligible occurrence makes the original session mixed. Keep the
+  // per-entry exclusions; the legacy whole-workout flag would otherwise exclude a late tick.
+  const omitted = canDefer ? adpDeferred : Array.isArray(active.adpDeferred) ? active.adpDeferred : []
   const allNoProg = entries.length > 0 && entries.every(e => e.noProg === true)
+    && (active.noProg === true || omitted.every(e => e?.rowRemoval || e?.noProg === true))
 
   return {
     id: active.id,
@@ -197,7 +230,11 @@ export function buildCompletedWorkout(active, { end = Date.now(), prs = [], snap
     routineId: routineIds[0] ?? null,
     name: active.name,
     bw: active.bw,
-    ...(entries.some(e => e.planned?.policy === 'adp') && Number.isFinite(active.adpBw) ? { adpBw: active.adpBw } : {}),
+    ...((adpDeferred.length || entries.some(e => e.planned?.policy === 'adp'))
+      && (taggedAdpBw(active.adpBw) || Number.isFinite(active.adpBw)) ? { adpBw: active.adpBw } : {}),
+    ...((adpDeferred.length || entries.some(e => e.planned?.policy === 'adp')) && typeof active.adpTargetRirEnabled === 'boolean'
+      ? { adpTargetRirEnabled: active.adpTargetRirEnabled } : {}),
+    ...(adpDeferred.length ? { adpDeferred } : {}),
     entries,
     prs,
     ...(allNoProg ? { excludeFromProgression: true } : {}),

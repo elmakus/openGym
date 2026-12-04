@@ -1,5 +1,10 @@
 // Turkish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "Otoregüle çift ilerleme",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Yükü ilk çalışma seti belirler. Aralığın dışındaki tekrarlar diğer setleri bir kez düzeltir, aralığın üst sınırına ulaşmak sonraki antrenmanı ağırlaştırır.",
+  "No heavier weight is available.": "Daha ağır bir ağırlık mevcut değil.",
+  "No lighter weight is available.": "Daha hafif bir ağırlık mevcut değil.",
+  "No suitable weight is available.": "Uygun bir ağırlık mevcut değil.",
   "Compatible workouts": "Uyumlu antrenmanlar",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Aynı tekrar hedefi, ilerleme ve planlanan sıra (ilk veya sonraki); etkinse hedef RIR da aynı olmalı.",
   "Target RIR": "Hedef RIR",
@@ -2198,6 +2203,10 @@ export default {
   'Before and during': 'Önce ve sırasında',
   'Sessions and timed sets': 'Seanslar ve süreli setler',
   'Buttons on the workout screen': 'Antrenman ekranındaki düğmeler',
+  'Hide suggested reps': 'Önerilen tekrarları gizle',
+  'Workout screen': 'Antrenman ekranı',
+  'Smartwatches': 'Akıllı saatler',
+  'Widgets & Live Activities': 'Araç takımları ve Canlı Etkinlikler',
   'When a rest ends': 'Dinlenme bittiğinde',
   'On Home': 'Ana sayfada',
   'Back up': 'Yedekle',

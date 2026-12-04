@@ -16,10 +16,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./health-sync.js', () => ({ loadHealth: async () => ({ on: false }), onHealthChange: () => () => {} }))
 
-import { startWatchSync, bindWatchActions, bindWatchAppActions, patchSetIn, applyRestStep, watchTickRest, restAtFor, _setWatchPluginForTest, _resetWatchSync } from './watch-sync.js'
+import { buildReady, buildSnapshot, startWatchSync, bindWatchActions, bindWatchAppActions, patchSetIn, applyRestStep, watchTickRest, restAtFor, _setWatchPluginForTest, _resetWatchSync } from './watch-sync.js'
 import { buildCombinedEntries } from './session-merge.js'
-import { GARMIN_MAX_BYTES, GARMIN_ACKED_MAX } from './garmin-snapshot.js'
-import { GarminWatch, BATCH, MAX, HARD } from '../../garmin/test/watch-model.mjs'
+import { garminSnapshot, GARMIN_MAX_BYTES, GARMIN_ACKED_MAX } from './garmin-snapshot.js'
+import { GarminWatch, pack, unpack, BATCH, MAX, HARD } from '../../garmin/test/watch-model.mjs'
+
+import { ensureSetIds } from './workout-model.js'
 
 const clone = v => JSON.parse(JSON.stringify(v))
 const T0 = Date.UTC(2026, 10, 11, 9, 0, 0)   // a Wednesday morning
@@ -169,7 +171,7 @@ function world (S = S0()) {
     discard: () => { w.discards += 1; update(s => { s.active = null }) },
   }
   const appActions = {
-    start: (ids, { id, start }) => { w.starts += 1; update(s => { s.active = { id, start, cur: 0, name: 'Push', entries: clone(buildCombinedEntries(s, ids).entries) } }) },
+    start: (ids, { id, start, adpTargetRirEnabled }) => { w.starts += 1; update(s => { s.active = { id, start, cur: 0, name: 'Push', adpTargetRirEnabled, entries: clone(buildCombinedEntries(s, ids).entries) } }) },
     patchSet: (where, fields, opts = {}) => update(s => { patchSetIn(s, where, fields, null, opts) }),
     openWorkout: () => {},
   }
@@ -218,10 +220,26 @@ describe('pairing: the first hello', () => {
     expect(w.watch.s.rd.today).toMatchObject({ name: 'Push', routineIds: ['r-push'] })
     expect(w.watch.s.rd.today.entries.map(e => e.id)).toEqual(['0025', '0001', '0003'])
     // by name only: the watch asks the phone to start these
-    expect(w.watch.s.rd.others).toEqual([{ routineIds: ['r-pull'], name: 'Pull', entries: [] }])
+    expect(w.watch.s.rd.others).toEqual([{ routineIds: ['r-pull'], name: 'Pull', entries: [], adpTargetRirEnabled: false }])
     // nothing null went over the link, and the hello was never queued for the page
     expect(JSON.stringify(w.toWatch)).not.toContain('null')
     expect(w.queue).toEqual([])
+  })
+
+  it('replays the mode captured at a name-only routine start after an offline setting change', async () => {
+    const w = world({ ...S0(), targetRirEnabled: false })
+    await w.launch()
+    await w.run(2)
+    const routine = w.watch.s.rd.others[0]
+    expect(routine.adpTargetRirEnabled).toBe(false)
+    w.inRange = false
+    w.watch.start(routine)
+    w.update(s => { s.targetRirEnabled = true })
+    await w.run(2)
+    w.reconnect()
+    await w.run(20)
+    expect(w.starts).toBe(1)
+    expect(w.S().active.adpTargetRirEnabled).toBe(false)
   })
 
   it('openGym not running: the hello goes nowhere, and the watch asks again until it is heard', async () => {
@@ -917,4 +935,25 @@ describe('one rest, the two clocks, set ids (protocol 2, docs/WATCH_SYNC.md)', (
     await w.run(3)
     expect(w.watch.ptick).toBe(null)
   })
+})
+
+it.each([['0841', 5, 6], ['0017', 2.5, 12]])('preserves an approved zero on a local offline Garmin start (%s)', (id, weight, r) => {
+  const cfg = { id, prog: 'adp', sets: 1, reps: 12, repsMin: 8, weight, inc: 2.5 }
+  const past = { id, rid: 'r', target: cfg, planned: { ...cfg, policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 } },
+    sets: [{ sid: 'old', w: weight, r, rir: 2, done: true }] }
+  const S = { unit: 'kg', targetRirEnabled: true, week: { 5: 'r' }, routines: [{ id: 'r', name: 'Pull', ex: [cfg] }],
+    workouts: [{ id: 'prior', d: '2026-01-01', routineIds: ['r'], adpBw: { value: 80, unit: 'kg' }, entries: [past] }] }
+  const ready = buildReady(S, '2026-12-04')
+  const watch = new GarminWatch({ radio: { transmit() {} }, now: () => T0 })
+  watch.applySnapshot(JSON.parse(JSON.stringify(garminSnapshot(buildSnapshot(S, { ready })))))
+  const init = watch.start(watch.s.rd.today)
+  expect(watch.s.w.entries[0].sets[0].w).toBe(0)
+  const event = unpack(pack(watch.tick(0, 0, 0, 8)))
+  const { wid, exId, entryIdx, setIdx, w, r: rawReps, unit, zeroEntered, at } = event
+  S.active = { id: wid, start: T0, adpBw: { value: 80, unit: 'kg' }, entries: buildCombinedEntries(S, init.routineIds).entries }
+  ensureSetIds(S.active)
+  expect(S.active.entries[0].sets[0].adpZero).toBe(true)
+  expect(zeroEntered).toBe(true)
+  expect(patchSetIn(S, { wid, exId, entryIdx, setIdx }, { w, r: rawReps, unit, zeroEntered, at, done: true })).toBe(true)
+  expect(S.active.entries[0].sets[0].adpZero).toBe(true)
 })

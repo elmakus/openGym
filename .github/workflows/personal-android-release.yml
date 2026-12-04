@@ -1,0 +1,74 @@
+name: Personal Android release
+
+# Only the owner's fork publishes its own permanently signed Android APK.
+on:
+  workflow_run:
+    workflows: [Tests]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Successful Tests run containing the signed personal APK'
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: personal-android-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.repository == 'elmakus/openGym' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.event != 'pull_request'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Publish verified APK from Tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          repo="$GITHUB_REPOSITORY"
+          run=$(gh api "repos/$repo/actions/runs/$RUN_ID")
+          jq -e --arg repo "$repo" '.path == ".github/workflows/test.yml" and .conclusion == "success" and .head_branch == "main" and .head_repository.full_name == $repo and (.event == "push" or .event == "workflow_dispatch")' <<< "$run" >/dev/null
+          sha=$(jq -r '.head_sha' <<< "$run")
+          number=$(jq -r '.run_number' <<< "$run")
+          [[ "$sha" =~ ^[0-9a-f]{40}$ && "$number" =~ ^[0-9]+$ ]]
+          # A docs-only Tests run may have no Android artifact.
+          count=$(gh api "repos/$repo/actions/runs/$RUN_ID/artifacts" --jq '[.artifacts[] | select(.name == "opengym-personal-apk" and .expired == false)] | length')
+          if [ "$count" = 0 ] && [ "$GITHUB_EVENT_NAME" = workflow_run ]; then exit 0; fi
+          test "$count" = 1
+          tag="personal-$number"
+          newest=$(gh api "repos/$repo/releases?per_page=100" --paginate --jq '.[] | .tag_name | select(test("^personal-[0-9]+$")) | sub("^personal-"; "") | tonumber' | sort -n | tail -1)
+          if [ "$number" -le "${newest:-0}" ]; then
+            echo "Already published this or a newer personal build."
+            exit 0
+          fi
+          # Do not tag a commit outside the current main history.
+          gh api "repos/$repo/compare/$sha...main" --jq '.status' | grep -Ex 'ahead|identical'
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          gh run download "$RUN_ID" -R "$repo" -n opengym-personal-apk -D "$work"
+          cd "$work"
+          test "$(wc -l < SHA256SUMS)" = 1
+          grep -Ex '[0-9a-f]{64}  openGym-Personal.apk' SHA256SUMS
+          sha256sum -c SHA256SUMS
+          gh release create "$tag" openGym-Personal.apk SHA256SUMS -R "$repo" \
+            --target "$sha" --latest --title "openGym Personal $number" \
+            --notes "Personal non-commercial build $number from commit $sha. Verified Tests: https://github.com/$repo/actions/runs/$RUN_ID. Source and third-party notices: https://github.com/$repo/tree/$sha and https://github.com/$repo/blob/$sha/NOTICE.md. Includes only the unmodified 180 px exercise media permitted for non-commercial openGym forks."

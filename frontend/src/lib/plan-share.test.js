@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildPlanBundle, mergePlan, parsePlan } from './plan-share.js'
+import { EXDB } from './exercises.js'
+import { buildSessionEntries } from './session-start.js'
 
 // There was no test file for plan sharing at all, which is how a whole prescription field
 // went missing without anyone noticing.
@@ -109,6 +111,55 @@ describe('what survives a shared plan', () => {
     expect(bundle.routines[0].excludeFromProgression).toBe(true)
     mergePlan(target, bundle)
     expect(target.routines[0].excludeFromProgression).toBe(true)
+  })
+
+  const importState = () => ({ unit: 'kg', targetRirEnabled: true, routines: [], customEx: [], week: {}, workouts: [], exWeights: {}, dayPlan: {} })
+  const startImported = data => {
+    const s = importState()
+    mergePlan(s, parsePlan(data))
+    return buildSessionEntries(s, s.routines[0])[0]
+  }
+
+  it('T45: round-trips ADP policies and Target RIR bounds including zero', () => {
+    const source = { unit: 'kg', week: {}, customEx: [], routines: [{ id: 'r', name: 'ADP', prog: 'adp', ex: [
+      { id: '0025', sets: 3, reps: 12, repsMin: 8, weight: 50, prog: 'adp', rirMin: 0, rirMax: 0 },
+      { id: '0043', sets: 3, reps: 10, repsMin: 6, weight: 60 },
+      { id: '0007', sets: 3, reps: 10, weight: 40, prog: 'linear' },
+    ] }] }
+    const bundle = parsePlan(JSON.stringify(buildPlanBundle(source, 'ADP')))
+    expect(bundle.routines[0].prog).toBe('adp')
+    expect(bundle.routines[0].ex[0]).toMatchObject({ prog: 'adp', rirMin: 0, rirMax: 0 })
+    expect(bundle.routines[0].ex[1]).not.toHaveProperty('rirMin')
+    expect(bundle.routines[0].ex[2]).not.toHaveProperty('rirMin')
+
+    const s = importState()
+    mergePlan(s, bundle)
+    expect(s.routines[0]).toMatchObject({ prog: 'adp' })
+    expect(s.routines[0].ex[0]).toMatchObject({ prog: 'adp', repsMin: 8, reps: 12, rirMin: 0, rirMax: 0 })
+    expect(s.routines[0].ex[1]).not.toHaveProperty('rirMin')
+    const [zero, inherited, linear] = buildSessionEntries(s, s.routines[0])
+    expect(zero.planned).toMatchObject({ policy: 'adp', adpGoal: { rirMin: 0, rirMax: 0 } })
+    expect(inherited.planned).toMatchObject({ policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 } })
+    expect(linear.planned.policy).toBe('linear')
+    expect(linear.planned).not.toHaveProperty('adpGoal')
+  })
+
+  it('still carries existing slot and routine policies through parse, merge and start', () => {
+    const s = importState()
+    mergePlan(s, parsePlan({ opengym_plan: 1, unit: 'kg', week: {}, routines: [{ id: 'r', name: 'Shared', prog: 'greyskull', ex: [
+      { id: '0025', sets: 3, reps: 5, weight: 60, prog: 'double' },
+    ] }] }))
+    expect(s.routines[0].prog).toBe('greyskull')
+    expect(s.routines[0].ex[0].prog).toBe('double')
+    expect(buildSessionEntries(s, s.routines[0])[0].planned.policy).toBe('double')
+  })
+
+  it('preserves other unknown policy values and their native off fallback', () => {
+    const entry = startImported({ opengym_plan: 1, unit: 'kg', week: {}, routines: [{ id: 'r', name: 'Future', ex: [
+      { id: '0025', sets: 3, reps: 8, weight: 50, prog: 'future-policy' },
+    ] }] })
+    expect(entry.target.prog).toBe('future-policy')
+    expect(entry.planned.policy).toBe('off')
   })
 
   // Issue #10: the rest an exercise prescribes is part of the prescription. A shared 5x5 whose
@@ -432,4 +483,9 @@ it('validates Target RIR using the incoming custom exercise before registration'
   expect(cardio).not.toHaveProperty('rirMin')
   expect(cardio).not.toHaveProperty('rirMax')
   expect(reps).toMatchObject({ rirMin: 0, rirMax: 2, mode: 'reps' })
+})
+
+it('round-trips a catalogue cardio exercise explicitly prescribed as reps without Target RIR', () => {
+  const bike = EXDB.find(e => e.bp === 'cardio')
+  expect(roundTrip({ id: bike.id, mode: 'reps', prog: 'linear' })).toMatchObject({ id: bike.id, mode: 'reps', reps: 5, prog: 'linear' })
 })

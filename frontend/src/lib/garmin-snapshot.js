@@ -125,7 +125,8 @@ const slim = (e, ...keys) => { const o = { ...e }; for (const k of keys) delete 
 // A routine's row as the watch reads it: a missing key is null or no, so nulls and noes stay home
 // (the bridges leave nulls out anyway; counted here they cost a long routine its exercises).
 const leanRow = row => Object.fromEntries(Object.entries(row || {}).filter(([, v]) => v != null && v !== false))
-const nameOnly = r => ({ routineIds: r.routineIds || [], name: r.name || '', entries: [] })
+const nameOnly = r => ({ routineIds: r.routineIds || [], name: r.name || '', entries: [],
+  ...(typeof r.adpTargetRirEnabled === 'boolean' ? { adpTargetRirEnabled: r.adpTargetRirEnabled } : {}) })
 // A running workout's exercise as the watch reads it: the same lean rows (a set not done and not a
 // warm-up goes without `done: false`, `warmup: false`, `sec: null`), and the exercise without its
 // nulls and noes, without `mode` when it is reps and without `step` when it is the watch's own
@@ -134,6 +135,28 @@ const leanEntry = (e, unit) => {
   const out = { ...leanRow(e), sets: (e.sets || []).map(r => (r && typeof r === 'object' && !Array.isArray(r) ? leanRow(r) : r)) }
   if (out.mode === 'reps') delete out.mode
   if (out.step === ((e.unit || unit) === 'lb' ? 5 : 2.5)) delete out.step
+  return out
+}
+// For a large ADP exercise, the names of these same row fields cost more
+// than their values. Compact only ordinary rep rows, retaining every fact,
+// SID, side and flag. Empty strings reserve missing numbers: both native
+// bridges remove nulls even inside arrays. Core decodes before using a row.
+const rowFlags = r => (r.done ? 1 : 0) | (r.warmup ? 2 : 0) | (r.hideR ? 4 : 0) | (r.zeroIntent ? 8 : 0)
+const SIDE_FIELDS = ['w', 'r', 'done', 'warmup', 'hideR', 'zeroIntent']
+const ROW_FIELDS = [...SIDE_FIELDS, 'sid', 'at', 'sides']
+const packRow = (r, start) => {
+  if (Object.keys(r).some(k => !ROW_FIELDS.includes(k))) return r
+  const out = [r.sid ?? '', r.w ?? '', r.r ?? '', r.at == null ? '' : r.at - (Number.isFinite(start) ? start : 0), rowFlags(r)]
+  if (r.sides) {
+    const { L, R } = r.sides
+    if (!L || !R || Object.keys(r.sides).some(k => k !== 'L' && k !== 'R')
+      || [L, R].some(v => Object.keys(v).some(k => !SIDE_FIELDS.includes(k)))) return r
+    const left = [L.w ?? '', L.r ?? '', rowFlags(L)]
+    const right = [R.w ?? '', R.r ?? '', rowFlags(R)]
+    // Identical values need only one triple; the watch restores separate sides.
+    out.push(...left)
+    if (left.some((v, i) => v !== right[i])) out.push(...right)
+  }
   return out
 }
 // A name cut for room, at a space, to at most this long (the watch shows two lines of it at the
@@ -182,8 +205,10 @@ export function garminSnapshot (snap, { max = GARMIN_MAX_BYTES } = {}) {
   if (A && Array.isArray(A.entries)) {
     const win = garminWindow(A)
     const { progress, volume } = garminTotals(A)
-    // The Garmin watch has no Muscles page: the muscle weights and names would only cost bytes.
+    // The Garmin watch has no Muscles page and no session-note view (no Overview note
+    // button, no workoutNote event, no workoutNote settings flag): both would only cost bytes.
     const { entries, muscleNames, ...rest } = A
+    delete rest.note
     out.active = { ...rest, count: entries.length, progress, volume, entries: win.map(i => ({ ...leanEntry(slim(entries[i], 'muscles'), A.unit), i })) }
     upNow = garminUpNow(A)
   }
@@ -204,6 +229,19 @@ export function garminSnapshot (snap, { max = GARMIN_MAX_BYTES } = {}) {
     () => { if (out.ready?.today) out.ready.today = nameOnly(out.ready.today) },
     () => { if (out.active) out.active.entries = out.active.entries.map(e => slim(e, 'last')) },
     () => { if (out.ready) out.ready.others = [] },
+    // A hidden-rep row adds a flag per side. As for ready sets, nulls and noes can stay home.
+    () => {
+      if (!out.active?.entries.some(e => e.sets?.some(s => s.hideR || s.sides?.L?.hideR || s.sides?.R?.hideR))) return
+      out.active.entries = out.active.entries.map(e => ({ ...e, sets: (e.sets || []).map(s => ({ ...leanRow(s),
+        ...(s.sides ? { sides: { L: leanRow(s.sides.L), R: leanRow(s.sides.R) } } : {}) })) }))
+    },
+    // Keep the whole exercise and its facts before dropping exercises from the window.
+    () => {
+      if (out.active) out.active.entries = out.active.entries.map(e => e.adp
+        ? { ...e, sets: (e.sets || []).map(r => packRow(r, out.active.start)) } : e)
+    },
+    // Garmin does not consume the health activity classification.
+    () => { if (out.active?.entries.some(e => e.adp)) delete out.active.healthType },
     // the block after the one up now, all of it
     () => { if (out.active && upNow >= 0) out.active.entries = out.active.entries.filter(e => inBlock(e.i)) },
     () => { if (out.active) out.active.entries = out.active.entries.map(shortName) },
@@ -233,5 +271,9 @@ export function garminSnapshot (snap, { max = GARMIN_MAX_BYTES } = {}) {
       out.active.entries = out.active.entries.filter(e => e.i !== drop)
     }
   }
+  // For a single very long ADP exercise, a batch of acknowledgements is
+  // enough: duplicate deliveries are named again, and no row has to be cut.
+  if (bytesOf(out) > max && out.acked && out.active?.entries.some(e => e.adp))
+    out.acked = out.acked.slice(-4)
   return out
 }

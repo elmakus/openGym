@@ -72,14 +72,20 @@ describe('converting the unit while another device logs in the old one', () => {
   })
 
   it('a running workout on the device still in kg comes over in lb with the merge', async () => {
-    const active = { id: 'run', d: TODAY, start: 5, entries: [{ id: '0025', sets: [{ w: 100, r: 5 }] }] }
-    signedIn({ ...clone(KG), active }, 1)
-    const serverLb = { ...convertStateUnit(clone(KG), 'lb'), _ts: 200, unitSet: { at: 200, convert: true }, _rev: 2 }
+    const base = { ...clone(KG), exUnit: { '0017': { unit: 'lb', _ts: 100 } } }
+    const active = { id: 'run', d: TODAY, start: 5, entries: [{ id: '0025', sets: [{ w: 100, r: 5 }] }],
+      adpBw: { value: 80, unit: 'kg' }, adpDeferred: [{ id: '0017', adpUnit: 'kg',
+        planned: { policy: 'adp', weight: 20.4117, inc: 2.5 }, sets: [{ sid: 'later', done: false }] }] }
+    signedIn({ ...base, active }, 1)
+    const serverLb = { ...convertStateUnit(base, 'lb'), _ts: 200, unitSet: { at: 200, convert: true }, _rev: 2 }
     useStore.getState().update(s => { s.restSec = 75 })
     api.mockRejectedValueOnce(conflict(serverLb, 2))
     api.mockResolvedValueOnce({ ok: true, rev: 3 })
     await useStore.getState().pushState()
-    expect(useStore.getState().S.active.entries[0].sets[0].w).toBe(convertWeight(100, 'kg', 'lb'))
+    const carried = useStore.getState().S.active
+    expect(carried.entries[0].sets[0].w).toBe(convertWeight(100, 'kg', 'lb'))
+    expect(carried.adpBw).toEqual({ value: 176.4, unit: 'lb' })
+    expect(carried.adpDeferred[0]).toMatchObject({ adpUnit: 'lb', planned: { weight: 45, inc: 5 } })
   })
 
   it('"Keep the numbers, change the label" relabels the other copy instead of converting it', async () => {
@@ -114,4 +120,100 @@ describe('converting the unit while another device logs in the old one', () => {
     expect(useStore.getState().S.unit).toBe('lb')
     expect(useStore.getState().S.active.entries[0].sets[0].w).toBe(100)
   })
+})
+
+
+describe('ADP live recommendation during inventory sync', () => {
+  it.each(['pull', 'conflict', 'profile'])('settles a newer rack through the real %s sync path', async path => {
+    const active = { id: 'run', d: TODAY, start: 5, adpTargetRirEnabled: true, entries: [{
+      id: '0289', target: { reps: 12, repsMin: 8, inc: 2.5 }, planned: {
+        policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 }, reps: 12, repsMin: 8,
+      }, sets: [
+        { sid: 'a', w: 50, r: 14, rir: 2, done: true, at: 10, adpAnchor: true },
+        { sid: 'b', w: 55, r: 12, done: false, adpWeight: { before: 50, after: 55 } },
+        { sid: 'c', w: 52.5, r: 12, done: false, weightOrigin: 'manual' },
+      ],
+    }] }
+    const rack = { kg: { weights: [50, 55, 60], _ts: 100 } }
+    const local = { ...clone(KG), active, dumbbells: rack }
+    if (path === 'profile') {
+      local.equipProfiles = [{ id: 'home', name: 'Home', equipment: ['dumbbell'], dumbbells: clone(rack) }]
+      local.activeEquipId = local.invGym = 'home'
+    }
+    const remote = { ...clone(local), active: null, _ts: 300, _rev: 2 }
+    if (path === 'profile') remote.equipProfiles[0].dumbbells = { kg: { weights: [50, 60], _ts: 300 } }
+    else remote.dumbbells = { kg: { weights: [50, 60], _ts: 300 } }
+    signedIn(local, 1)
+    if (path === 'conflict') {
+      useStore.getState().update(s => { s.restSec = 75 })
+      api.mockRejectedValueOnce(conflict(remote, 2))
+      api.mockResolvedValueOnce({ ok: true, rev: 3 })
+      await useStore.getState().pushState()
+    } else {
+      api.mockResolvedValueOnce({ state: remote, rev: 2 })
+      await useStore.getState().pullState()
+    }
+    const S = useStore.getState().S
+    expect(S.dumbbells.kg.weights).toEqual([50, 60])
+    expect(S.active.entries[0].sets.map(r => r.w)).toEqual([50, 60, 52.5])
+    expect(S.active.entries[0].sets[0]).toMatchObject({ r: 14, rir: 2, done: true, at: 10 })
+    expect(active.entries[0].sets[1].w).toBe(55)
+  })
+})
+
+
+it('ADP conflict with a simultaneous unit and rack change re-derives the unfinished load', async () => {
+  const active = { id: 'run', d: TODAY, start: 5, adpTargetRirEnabled: true, entries: [{
+    id: '0289', target: { reps: 12, repsMin: 8, inc: 2.5 }, planned: {
+      policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 }, reps: 12, repsMin: 8,
+    }, sets: [
+      { sid: 'a', w: 50, r: 14, rir: 2, done: true, at: 10, adpAnchor: true },
+      { sid: 'b', w: 55, r: 12, done: false, adpWeight: { before: 50, after: 55 } },
+      { sid: 'c', w: 52.5, r: 12, done: false, weightOrigin: 'manual' },
+    ],
+  }] }
+  const local = { ...clone(KG), active, dumbbells: { kg: { weights: [50, 55, 60], _ts: 100 } } }
+  const remote = { ...convertStateUnit(clone(local), 'lb'), active: null, _ts: 300,
+    _rev: 2, unitSet: { at: 300, convert: true },
+    dumbbells: { ...local.dumbbells, lb: { weights: [110, 120, 130], _ts: 300 } } }
+  signedIn(local, 1)
+  useStore.getState().update(s => { s.restSec = 75 })
+  api.mockRejectedValueOnce(conflict(remote, 2))
+  api.mockResolvedValueOnce({ ok: true, rev: 3 })
+  await useStore.getState().pushState()
+  const S = useStore.getState().S
+  expect(S.unit).toBe('lb')
+  expect(S.active.entries[0].sets.map(r => r.w)).toEqual([
+    convertWeight(50, 'kg', 'lb'), 120, convertWeight(52.5, 'kg', 'lb'),
+  ])
+})
+
+it.each([
+  [false, 80, 60, 50, 2.5],
+  [true, 176.4, 132.5, 110, 5],
+])('adopts legacy tagged ADP evidence when the remote unit switch has convert=%s', async (convert, bw, load, plan, inc) => {
+  const { recordedAdpBw } = await import('../lib/bw-load.js')
+  const local = clone(KG)
+  local.workouts[0].adpBw = { value: 80, unit: 'kg' }
+  local.workouts[0].adpDeferred = [{ id: '0025', adpUnit: 'kg',
+    planned: { policy: 'adp', weight: 50, inc: 2.5 }, sets: [{ sid: 'later', done: false }] }]
+  const legacy = { ...workout('untagged', 60), adpBw: 80 }
+  local.workouts.push(legacy)
+  signedIn(local, 1)
+  const remote = { ...clone(local), unit: 'lb', _ts: 200, unitSet: { at: 150, convert }, _rev: 2 }
+  remote.workouts[0].entries[0].sets[0].w = load
+  api.mockResolvedValueOnce({ state: remote, rev: 2 })
+  await useStore.getState().pullState()
+  const S = useStore.getState().S
+  expect(S.unit).toBe('lb')
+  expect(S.workouts[0].entries[0].sets[0].w).toBe(load)
+  expect(recordedAdpBw(S.workouts[0], S.unit)).toBe(bw)
+  expect(S.workouts[0].adpBw).toEqual({ value: bw, unit: 'lb' })
+  expect(S.workouts[0].adpDeferred[0]).toMatchObject({ adpUnit: 'lb', planned: { weight: plan, inc } })
+  expect(S.workouts[1]).toEqual(legacy)
+  // A subsequent read of already-normalized evidence must not convert it twice.
+  api.mockResolvedValueOnce({ state: { ...clone(S), _ts: 300, _rev: 3 }, rev: 3 })
+  await useStore.getState().pullState()
+  expect(useStore.getState().S.workouts).toEqual(S.workouts)
+  expect(remote.workouts[0].adpBw).toEqual({ value: 80, unit: 'kg' })
 })

@@ -84,9 +84,17 @@ describe('bodyweightForAdp: frozen evidence, never a future weigh-in', () => {
     const future = { bodyweight: [{ d: '2026-10-10', w: 82 }] }
     expect(bodyweightForAdp(session('2026-10-05', []), future)).toBe(0)
   })
+  it.each([[10, 80], [40, 90], [50, 90]])('T63: uses the exact legacy weigh-in time against a start at 12:30:%s', (seconds, expected) => {
+    const w = { d: '2026-12-03', start: new Date(2026, 11, 3, 12, 30, seconds).getTime() }
+    const S = { bodyweight: [
+      { d: '2026-12-02', w: 80 },
+      { d: w.d, t: new Date(2026, 11, 3, 12, 30, 40).getTime(), w: 90 },
+    ] }
+    expect(bodyweightForAdp(w, S)).toBe(expected)
+  })
   it('reads several weigh-ins of a day by time, not just the day’s mirror', () => {
     const S = { bodyweight: [{ d: '2026-10-10', w: 81, ins: [
-      { id: 'am', at: '07:00', w: 80.5 }, { id: 'pm', at: '21:00', w: 81 },
+      { id: 'am', at: '07:00', w: 80.5, t: Date.parse('2026-10-10T21:00:00') }, { id: 'pm', at: '21:00', w: 81 },
     ] }] }
     expect(bodyweightForAdp({ start: at('2026-10-10') - 4 * 3600e3 }, S)).toBe(0)   // 06:00, no prior reading
     expect(bodyweightForAdp({ start: Date.parse('2026-10-10T10:00:00') }, S)).toBe(80.5)

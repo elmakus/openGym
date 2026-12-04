@@ -66,7 +66,69 @@ final class SetDoneUnitTests: XCTestCase {
         s = ticked
         s.pending = ["e0:b#0": PendingTick(w: 70, r: 5, at: 1)]
         let lb = SessionCore.applySnapshot(s, snap(workout("lb", [entry()]), unit: "lb"))
-        XCTAssertEqual(lb.workout?.entries[0].sets[0].w, 70, "no unit is no provenance: no guessed conversion")
+        XCTAssertEqual(try XCTUnwrap(lb.workout?.entries[0].sets[0].w), 70.0, "no unit is no provenance: no guessed conversion")
+    }
+
+    func testARepOnlyCorrectionDoesNotLabelALegacyUnitlessPendingLoad() throws {
+        var s = SessionCore.applySnapshot(SessionState(), snap(workout("kg", [entry()])))
+        s.pending = ["e0:b#0": PendingTick(w: 70, r: 5, at: 1)]
+        let lb = SessionCore.applySnapshot(s, snap(workout("lb", [entry()]), unit: "lb"))
+        XCTAssertEqual(try XCTUnwrap(lb.workout?.entries[0].sets[0].w), 70.0, "no unit is no provenance: no guessed conversion")
+        let (next, ev) = SetFix.correct(lb, entry: 0, set: 0, side: nil,
+                                        to: .init(w: 70, r: 6, sec: nil), now: 20, id: "c")
+        XCTAssertNil(ev?["w"], "a rep-only correction sends no load it cannot label")
+        XCTAssertNil(ev?["unit"])
+        XCTAssertEqual(try XCTUnwrap(ev?["r"] as? Double), 6.0)
+        XCTAssertEqual(try XCTUnwrap(next.workout?.entries[0].sets[0].w), 70.0)
+        XCTAssertEqual(try XCTUnwrap(next.pending["e0:b#0"]?.w), 70.0)
+        XCTAssertEqual(try XCTUnwrap(next.pending["e0:b#0"]?.r), 6.0)
+        XCTAssertEqual(try XCTUnwrap(next.pending["e0:b#0"]?.at), 20.0)
+        XCTAssertNil(next.pending["e0:b#0"]?.unit)
+        // The same snapshot, with no unit change, cannot label it either.
+        var same = SessionCore.applySnapshot(SessionState(), snap(workout("kg", [entry()])))
+        same.pending = ["e0:b#0": PendingTick(w: 70, r: 5, at: 1)]
+        same = SessionCore.applySnapshot(same, snap(workout("kg", [entry()])))
+        let (_, sameEv) = SetFix.correct(same, entry: 0, set: 0, side: nil,
+                                         to: .init(w: 70, r: 6, sec: nil), now: 20, id: "s")
+        XCTAssertNil(sameEv?["w"])
+        XCTAssertNil(sameEv?["unit"])
+        // A weight the lifter really changes is a new entry, in the unit on screen.
+        let (changed, typed) = SetFix.correct(next, entry: 0, set: 0, side: nil,
+                                              to: .init(w: 75, r: 6, sec: nil), now: 30, id: "d")
+        XCTAssertEqual(try XCTUnwrap(typed?["w"] as? Double), 75.0)
+        XCTAssertEqual(try XCTUnwrap(typed?["unit"] as? String), "lb")
+        XCTAssertEqual(try XCTUnwrap(changed.workout?.entries[0].sets[0].w), 75.0)
+        XCTAssertEqual(try XCTUnwrap(changed.pending["e0:b#0"]?.unit), "lb")
+    }
+
+    func testARepOnlyCorrectionDoesNotLabelALegacyUnitlessZeroLoad() throws {
+        var s = SessionCore.applySnapshot(SessionState(), snap(workout("kg", [entry()])))
+        s.pending = ["e0:b#0": PendingTick(w: 0, r: 5, at: 1)]
+        let lb = SessionCore.applySnapshot(s, snap(workout("lb", [entry()]), unit: "lb"))
+        XCTAssertEqual(try XCTUnwrap(lb.workout?.entries[0].sets[0].w), 0.0, "no unit is no provenance: no guessed conversion")
+        let (next, ev) = SetFix.correct(lb, entry: 0, set: 0, side: nil,
+                                        to: .init(w: 0, r: 6, sec: nil), now: 20, id: "c")
+        XCTAssertNil(ev?["w"], "a rep-only correction sends no load it cannot label")
+        XCTAssertNil(ev?["unit"])
+        XCTAssertEqual(try XCTUnwrap(ev?["r"] as? Double), 6.0)
+        XCTAssertEqual(try XCTUnwrap(next.workout?.entries[0].sets[0].w), 0.0)
+        XCTAssertEqual(try XCTUnwrap(next.pending["e0:b#0"]?.w), 0.0)
+        XCTAssertEqual(try XCTUnwrap(next.pending["e0:b#0"]?.r), 6.0)
+        XCTAssertEqual(try XCTUnwrap(next.pending["e0:b#0"]?.at), 20.0)
+        XCTAssertNil(next.pending["e0:b#0"]?.unit)
+        XCTAssertNil(ev?["zeroEntered"])
+    }
+
+    func testARepOnlyCorrectionKeepsTheUnitOfAKnownPendingLoad() throws {
+        var s = SessionCore.applySnapshot(SessionState(), snap(workout("kg", [entry()])))
+        s = SessionCore.tick(s, entry: 0, set: 0, w: 100, r: 5, at: 1, id: "t").0
+        s = SessionCore.applySnapshot(s, snap(workout("lb", [entry()]), unit: "lb"))
+        let shown = 100 / 0.45359237
+        XCTAssertEqual(try XCTUnwrap(s.workout?.entries[0].sets[0].w), shown, accuracy: 0.001)
+        let (_, ev) = SetFix.correct(s, entry: 0, set: 0, side: nil,
+                                     to: .init(w: shown, r: 6, sec: nil), now: 20, id: "c")
+        XCTAssertEqual(try XCTUnwrap(ev?["w"] as? Double), shown, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(ev?["unit"] as? String), "lb")
     }
 
     func testTheUnitSurvivesThePersistedOutbox() throws {

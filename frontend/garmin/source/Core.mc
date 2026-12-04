@@ -19,7 +19,7 @@
 //   rd   what can be started (`ready`)      set  the phone's watch settings   u  "kg" or "lb"
 //   rs   rest seconds                       stk  the week streak            sy  heard from the phone
 //   sh   id of a workout started here the phone has not reported back yet
-//   fh   ids of workouts finished here       p    pending ticks → [w, r, at, sec, correction?, zeroEntered?, unit?]
+//   fh   ids of workouts finished here       p    pending ticks → [w, r, at, sec, blankR?, zeroEntered?, unit?, correction?]
 //   pos  the exercise on screen (window position; entries.size() is the end page)
 //   sk   sets passed over here ("exId#si")    rest when the rest ends (ms), or null
 //   ob   events not yet handed to the phone  rec  id of the workout Garmin Connect records
@@ -205,12 +205,32 @@ module Core {
         if (w != null && (w["unit"] instanceof Lang.String)) { return w["unit"]; }
         return s["u"];
     }
+    //! A pending tick value at `i`, null when the released tuple stops short of it.
+    function pAt(t, i) {
+        return (t != null && t.size() > i) ? t[i] : null;
+    }
+    //! Personal22 stored blankR at [4]; upstream stored a correction flag there instead. A blank
+    //! tick is a hidden-reps tick and stores reps 0, while a correction keeps the reps it fixed,
+    //! so the legacy collision is resolved by the stored reps (a zero-rep correction reads as the
+    //! released blank and carries no valid set). New corrections use the appended [7] alone.
+    function pendingCorrection(e, t) {
+        if (isTrue(pAt(t, 7))) { return true; }
+        if (!isTrue(pAt(t, 4))) { return false; }
+        if (e != null && (isTimed(e) || isCardio(e))) { return true; }
+        var r = pAt(t, 1);
+        return isNum(r) && r != 0.0;
+    }
+    //! Released Personal22 and the appended layout: a blank tick is never a timed/cardio set.
+    function pendingBlank(e, t) {
+        return isTrue(pAt(t, 4)) && (e == null || (!isTimed(e) && !isCardio(e))) && !pendingCorrection(e, t);
+    }
     //! Display a pending weight in the incoming snapshot's unit without changing its queued value.
     function pendingWeight(t, unit) {
-        var w = t[0];
+        var w = pAt(t, 0);
         if (w == null || t.size() <= 6) { return w; }
-        if (same(t[6], "kg") && same(unit, "lb")) { return w / 0.45359237; }
-        if (same(t[6], "lb") && same(unit, "kg")) { return w * 0.45359237; }
+        var u = pAt(t, 6);
+        if (same(u, "kg") && same(unit, "lb")) { return w / 0.45359237; }
+        if (same(u, "lb") && same(unit, "kg")) { return w * 0.45359237; }
         return w;
     }
     //! The step the weight moves in: the phone's, else 2.5 kg / 5 lb.
@@ -226,12 +246,14 @@ module Core {
     // a watch with 92 KB about twice the memory, and a workout logged with the phone away can leave
     // dozens there). hr { avg, max } is kept as [avg, max]. Unpacked again only to be sent.
     // (protocol 2's fields last, so an outbox stored by an older app reads the same)
-    const EV_KEYS = ["id", "type", "at", "wid", "exId", "entryIdx", "setIdx", "w", "r", "sec", "side", "hr", "rir", "rpe", "routineIds", "sid", "restEnd", "endsAt", "off", "zeroEntered", "unit"];
+    const EV_KEYS = ["id", "type", "at", "wid", "exId", "entryIdx", "setIdx", "w", "r", "sec", "side", "hr", "rir", "rpe", "routineIds", "sid", "restEnd", "endsAt", "off", "blankR", "zeroEntered", "unit", "adpTargetRirEnabled"];
 
-    //! The first 9 values by their place; from the 10th on (`sec`, `side`, `hr` ... `unit`), those
-    //! an event has, each after its place as a negative number (-9 .. -20). A set without most
-    //! of them stays short: 9 places plus its restEnd, not 19 (memory, Forerunner 55). An outbox
+    //! The first 9 values by their place; from the 10th on (`sec`, `side`, `hr` ... `adpTargetRirEnabled`), those
+    //! an event has, each after its place as a negative number (-9 .. -22). A set without most
+    //! of them stays short: 9 places plus its restEnd, not 23 (memory, Forerunner 55). An outbox
     //! stored by an older app has a value or null at the 10th place, never a negative number: read by place.
+    //! `blankR` keeps the released slot 19; ADP's `zeroEntered`, `unit` and the ready-session mode
+    //! come after it, so a Personal22 outbox's pairs still name the same fields.
     const PLACES = 9;
 
     //! The watches with 128 KB or less ((:small)) keep every value by its place, as before: their
@@ -406,6 +428,42 @@ module Core {
     var rx = false;
     var ptick = null;
 
+    //! Large ADP snapshots pack row values, not facts. The empty string is a
+    //! missing value (the bridges remove nulls from lists). Decode in place
+    //! before comparing pending SIDs, stamps or drawing the workout.
+    function snapshotNumbers(w, r, flags) {
+        var row = {};
+        if (isNum(w)) { row["w"] = w; }
+        if (isNum(r)) { row["r"] = r; }
+        var f = toI(flags, 0);
+        if ((f & 1) != 0) { row["done"] = true; }
+        if ((f & 2) != 0) { row["warmup"] = true; }
+        if ((f & 4) != 0) { row["hideR"] = true; }
+        if ((f & 8) != 0) { row["zeroIntent"] = true; }
+        return row;
+    }
+
+    function unpackSnapshotRows(es, start) {
+        var origin = toMs(start);
+        for (var i = 0; i < es.size(); i += 1) {
+            var e = dictOf(es[i]);
+            if (e == null) { continue; }
+            var sets = arrOf(e["sets"]);
+            for (var j = 0; j < sets.size(); j += 1) {
+                var v = sets[j];
+                if (!(v instanceof Lang.Array) || (v.size() != 5 && v.size() != 8 && v.size() != 11)) { continue; }
+                var row = snapshotNumbers(v[1], v[2], v[4]);
+                if (v[0] instanceof Lang.String && v[0].length() > 0) { row["sid"] = v[0]; }
+                if (isNum(v[3])) { row["at"] = (origin == null ? 0l : origin) + toMs(v[3]); }
+                if (v.size() > 5) {
+                    var right = v.size() == 8 ? 5 : 8;
+                    row["sides"] = { "L" => snapshotNumbers(v[5], v[6], v[7]), "R" => snapshotNumbers(v[right], v[right + 1], v[right + 2]) };
+                }
+                sets[j] = row;
+            }
+        }
+    }
+
     //! A snapshot from the phone, over what the watch has. Returns the summary of a workout the
     //! phone ended (finished there while the watch had it running), else null.
     function applySnapshot(s, snap) {
@@ -455,6 +513,7 @@ module Core {
         if (!sameOne) { refill(s, true); s["of"] = false; s["p"] = {}; s["sk"] = []; s["rest"] = null; s["rh"] = null; s["ra"] = 0; }
 
         var es = arrOf(nx["entries"]);
+        unpackSnapshotRows(es, nx["start"]);
         // A workout logged here with the phone away reaches the phone a few sets at a time, and the
         // phone's window follows what it has applied so far. Until it has every set (none waiting
         // here), a window without the exercise on screen is the phone behind, not moved on: the
@@ -828,6 +887,29 @@ module Core {
         return null;
     }
 
+    //! The reps belong to the side up, never the sum when one side's suggestion is hidden.
+    function repRow(row, side) {
+        var sd = side == null ? null : dictOf(row["sides"]);
+        var one = sd == null ? null : dictOf(sd[side]);
+        return one == null ? row : one;
+    }
+
+    function hidesReps(row) {
+        return !isTrue(row["done"]) && isTrue(row["hideR"]);
+    }
+
+    //! Whether this exact open row/side shows the phone's verified zero (ADP zeroIntent): the
+    //! displayed proof a numeric zero tick carries, never a default or the other side's.
+    function hasZeroIntent(row, side) {
+        if (row == null || isTrue(row["done"])) { return false; }
+        if (side != null) {
+            var sd = dictOf(row["sides"]);
+            var one = sd == null ? null : dictOf(sd[side]);
+            return one != null && !isTrue(one["done"]) && isTrue(one["zeroIntent"]);
+        }
+        return isTrue(row["zeroIntent"]);
+    }
+
     function isSkipped(s, exId, si) {
         return inArr(s["sk"], key(exId, si, null));
     }
@@ -851,7 +933,8 @@ module Core {
     }
 
     //! A tick of a weight the lifter stepped to zero: the same setDone with `zeroEntered` (ADP's
-    //! proof of a deliberate zero load; tickAt still writes it only for a numeric zero).
+    //! proof of a deliberate zero load; tickAt still writes it only for a numeric zero, stepped
+    //! to or shown as the verified zero).
     function tickZero(s, pos, si, side, w, r, sec, hr) {
         return tickAt(s, pos, si, side, w, r, sec, hr, [nowMs(), null, true]);
     }
@@ -861,7 +944,7 @@ module Core {
     function tickAt(s, pos, si, side, w, r, sec, hr, when) {
         var at = when[0];
         var eff = when[1];
-        // only a numeric zero the lifter stepped to has the proof (a default or no-op zero has none)
+        // only a numeric zero the lifter stepped to, or the displayed verified zero, has the proof
         var zeroEntered = when.size() > 2 && isTrue(when[2]) && isNum(w) && w == 0.0;
         var wk = dictOf(s["w"]);
         var e = entryAt(s, pos);
@@ -874,6 +957,16 @@ module Core {
         var unit = unitOf(s, e);
         if (!same(unit, "kg") && !same(unit, "lb")) { unit = null; }
         var oneSide = (side != null && (row["sides"] instanceof Lang.Dictionary)) ? side : null;
+        var blank = r == null && !isTimed(e) && !isCardio(e) && hidesReps(repRow(row, oneSide));
+        if (blank) { r = 0.0; }
+        var pk = pkey(e, pos, si, oneSide);
+        // A load carried from an older unitless tick keeps its number, but a change of reps must not
+        // now name a unit for it; a different weight is a new entry and does.
+        var prior = s["p"][pk];
+        // A displayed verified zero on this exact row/side proves it too (ADP zeroIntent).
+        if (!zeroEntered && isNum(w) && w == 0.0 && hasZeroIntent(row, oneSide)) { zeroEntered = true; }
+        var keep = w != null && w >= 0 && !zeroEntered && prior != null && isNum(pAt(prior, 0)) && pAt(prior, 0) == w
+            && (prior.size() <= 6 || !(pAt(prior, 6) instanceof Lang.String));
         // The set keeps the tick's time on the phone's clock, as the phone will (protocol 2: the
         // event says how far off this watch is, `off`), so the two compare as one clock.
         var o = off(s);
@@ -887,22 +980,27 @@ module Core {
             if (sec != null) { row["sec"] = sec; }
             row["at"] = pat;
         }
-        s["p"][pkey(e, pos, si, oneSide)] = zeroEntered ? [w, r, pat, sec, false, true] : [w, r, pat, sec];
-        if (w != null && unit != null) {
-            var pending = s["p"][pkey(e, pos, si, oneSide)];
+        // Released Personal22's blankR keeps [4]; ADP's fields are appended after it, and a fix
+        // marker waits at [7] so neither old blank nor old correction is reinterpreted.
+        var pending = [w, r, pat, sec];
+        if (blank) { pending.add(true); } else if (zeroEntered) { pending.add(null); }
+        if (zeroEntered) { pending.add(true); }
+        if (w != null && unit != null && !keep) {
             while (pending.size() < 6) { pending.add(null); }
             pending.add(unit);
         }
+        s["p"][pk] = pending;
         var ev = {
             "id" => newId(), "type" => "setDone", "wid" => strOf(wk["id"]), "exId" => strOf(e["id"]),
             "entryIdx" => entryIdx(s, pos), "setIdx" => si, "at" => at
         };
         if (row["sid"] instanceof Lang.String) { ev["sid"] = row["sid"]; }
         if (o != 0) { ev["off"] = o; }
-        if (w != null) { ev["w"] = w; }
+        if (w != null && !keep) { ev["w"] = w; }
         if (r != null) { ev["r"] = r; }
+        if (blank) { ev["blankR"] = true; }
         if (sec != null) { ev["sec"] = sec; }
-        if (w != null && unit != null) { ev["unit"] = unit; }
+        if (w != null && unit != null && !keep) { ev["unit"] = unit; }
         if (oneSide != null) { ev["side"] = oneSide; }
         if (hr != null) { ev["hr"] = { "avg" => hr[0], "max" => hr[1] }; }
         if (eff != null) { ev[eff[0]] = eff[1]; }
@@ -957,12 +1055,13 @@ module Core {
         var k = pkey(e, pos, si, oneSide);
         var had = s["p"][k];
         // a tick the phone has not confirmed yet stays one set; a fix of a confirmed set is none
-        var newTick = had != null && (had.size() == 4 || !isTrue(had[4]));
-        var proved = zeroEntered || (had != null && had.size() > 5 && isTrue(had[5]) && had[0] == 0.0);
+        var newTick = had != null && !pendingCorrection(e, had);
+        var proved = zeroEntered || (isTrue(pAt(had, 5)) && isNum(pAt(had, 0)) && pAt(had, 0) == 0.0);
         var ev = tickAt(s, pos, si, oneSide, w, r, sec, null, [at, eff, proved]);
         if (!newTick) {
             var pending = s["p"][k];
-            if (pending.size() == 4) { pending.add(true); } else { pending[4] = true; }
+            while (pending.size() < 8) { pending.add(null); }
+            pending[7] = true;
         }
         return ev;
     }
@@ -1162,10 +1261,11 @@ module Core {
                     // (a pending tick keeps its time on the phone's clock: the watch's again, with off)
                     var row = dictOf(arrOf(e["sets"])[si]);
                     var ev = { "id" => newId(), "type" => "setDone", "wid" => strOf(w["id"]), "exId" => strOf(e["id"]),
-                        "entryIdx" => entryIdx(s, pos), "setIdx" => si, "at" => t[2] + o, "w" => t[0], "r" => t[1], "sec" => t[3], "side" => sides[j],
+                        "entryIdx" => entryIdx(s, pos), "setIdx" => si, "at" => t[2] + o, "w" => pAt(t, 0), "r" => pAt(t, 1), "sec" => pAt(t, 3), "side" => sides[j],
                         "sid" => row == null ? null : row["sid"], "off" => o == 0 ? null : o,
-                        "zeroEntered" => (t.size() > 5 && isTrue(t[5]) && isNum(t[0]) && t[0] == 0.0) ? true : null,
-                        "unit" => (t.size() > 6 && (t[6] instanceof Lang.String)) ? t[6] : null };
+                        "zeroEntered" => (isTrue(pAt(t, 5)) && isNum(pAt(t, 0)) && pAt(t, 0) == 0.0) ? true : null,
+                        "unit" => (pAt(t, 6) instanceof Lang.String) ? pAt(t, 6) : null,
+                        "blankR" => pendingBlank(e, t) ? true : null };
                     ob.add(pack(ev));
                     n += 1;
                 }
@@ -1326,7 +1426,14 @@ module Core {
         s["sk"] = [];
         s["pos"] = 0;
         s["rest"] = null; s["rh"] = null; s["ra"] = 0;
-        return { "id" => newId(), "type" => "start", "routineIds" => arrOf(session["routineIds"]), "wid" => wid, "at" => at };
+        var ev = { "id" => newId(), "type" => "start", "routineIds" => arrOf(session["routineIds"]), "wid" => wid, "at" => at };
+        // ADP's Target RIR mode comes only from the exact ready session started (sol-offline-contract):
+        // a strict Boolean out (the phone takes no other type), false kept, anything else left out.
+        // The iPhone hands a JSON yes over as the number 1 (isTrue), as for every other yes.
+        var adp = session["adpTargetRirEnabled"];
+        if (isTrue(adp)) { ev["adpTargetRirEnabled"] = true; }
+        else if (isOff(adp)) { ev["adpTargetRirEnabled"] = false; }
+        return ev;
     }
 
     //! The session finished here, or discarded here (the phone drops it unsaved). Returns the event.
@@ -1367,7 +1474,8 @@ module Core {
             var ticks = 0;
             var pv = s["p"].values();
             for (var k = 0; k < pv.size(); k += 1) {
-                if (pv[k].size() == 4 || !isTrue(pv[k][4])) { ticks += 1; }
+                // a released Personal22 blank tick is still one set; a correction (old or new) is not
+                if (!pendingCorrection(null, pv[k])) { ticks += 1; }
             }
             return [toI(pr[0], 0) + ticks, toI(pr[1], all)];
         }

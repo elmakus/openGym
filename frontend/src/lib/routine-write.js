@@ -27,7 +27,7 @@ export const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday',
 
 // The rules whose reps climb a range (`repsMin` .. `reps`), the ones the editor shows "Reps from"
 // and "Reps up to" for (sheets.jsx climbsRange).
-export const RANGE_POLICIES = ['double', 'steady', 'triple']
+export const RANGE_POLICIES = ['double', 'steady', 'triple', 'adp']
 // A rule given as `policy`: one of the app's, or 'default' to take the override away (the slot
 // follows its routine, the routine follows the profile).
 export const POLICY_INPUTS = [...POLICIES_FOR.reps, 'time', 'default']
@@ -110,7 +110,7 @@ function slotOf(S, ex, base, unit, speedUnit, at, problems, routine = null) {
     const policy = policyFor(slot, routine, mode, profileRule(S))
     if (low == null) { /* said above */ }
     else if (mode !== 'reps') problems.push({ field: `${at}.reps_min`, problem: 'a rep range is for an exercise done in reps' })
-    else if (!RANGE_POLICIES.includes(policy)) problems.push({ field: `${at}.reps_min`, problem: `a rep range only climbs under double, steady or triple progression and this exercise follows ${policy}; pass policy (on the exercise or the routine) as well` })
+    else if (!RANGE_POLICIES.includes(policy)) problems.push({ field: `${at}.reps_min`, problem: `a rep range only climbs under double, steady, triple or ADP progression and this exercise follows ${policy}; pass policy (on the exercise or the routine) as well` })
     else if (!(Math.round(low) < (slot.reps || 0))) problems.push({ field: `${at}.reps_min`, problem: 'must be below reps, which is the top of the range' })
     else {
       const range = normalizeRepRange(slot.reps, Math.round(low), slot.side ? 2 : 1)

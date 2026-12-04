@@ -5,7 +5,7 @@
 // either imports this file, so there is no cycle.
 import { buildSets, applyIntensifierPlan, modeOf, barFloor, isBw, isPerSide, lastEntryFor, insertWarmupRow, bandClimbReps } from './history.js'
 import { isWarmupRow, isSideSet, syncSideAggregate } from './workout-model.js'
-import { nextPrescription, applyPrescription, defaultIncrement, weightIncrement, plannedOf, deloadTo, DELOAD_FACTOR, sessionsFor, policyFor, profileRule, compatibleHistoryView, adpGoalNow } from './progression.js'
+import { nextPrescription, applyPrescription, defaultIncrement, weightIncrement, plannedOf, deloadTo, DELOAD_FACTOR, sessionsFor, policyFor, profileRule, compatibleHistoryView, adpGoalNow, adpScopeNow } from './progression.js'
 import { dropGrid } from './plates.js'
 import { backoffStepOf, applyBackoff } from './backoff.js'
 import { dbLoadFor, historyAs, ownedFloor, ownedWeightsFor, rowsOnOwned, withMeaning } from './dumbbells.js'
@@ -104,10 +104,13 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   // What a dumbbell weight means for this exercise today (lib/dumbbells.js): the history it
   // progresses from is read in that meaning, so a switch from "40 total" to per bell opens at
   // 20, not at 40 a hand. Only a switch between the two explicit meanings converts anything.
+  const policy = policyFor(cfg, routine, modeOf(cfg), profileRule(stored))
+  if (policy === 'adp' && cfg.weight != null && (!Number.isFinite(Number(cfg.weight)) || Number(cfg.weight) < 0)) {
+    cfg = { ...cfg, weight: 0 }
+  }
   const meaning = dbLoadFor(stored, cfg)
   const native = historyAs(stored, cfg.id, meaning)
   const planned = plannedOf(cfg)
-  const policy = policyFor(cfg, routine, modeOf(cfg), profileRule(stored))
   if (typeof first === 'boolean') {
     if (modeOf(cfg) === 'reps') planned.policy = policy
     planned.first = first
@@ -115,6 +118,7 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   if (policy === 'adp') {
     planned.policy = policy
     planned.adpGoal = adpGoalNow(stored, cfg)
+    planned.adpScope = adpScopeNow(stored)
   }
   // A running programme's target for this exercise this week (lib/programmes.js) replaces the
   // policy's prescription: the weight from the %1RM, the reps from the routine, so neither the
@@ -126,7 +130,7 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   // `plan` is kept on the entry purely so the workout can explain the number it chose.
   let plan = noProg ? { policy: 'off', kind: 'off' }
     : slot && policy === 'adp' ? { policy, kind: 'first', ...(cfg.weight > 0 ? { weight: cfg.weight } : {}) }
-      : nextPrescription(st, cfg, routine, { compareBorrowedPlan: st !== native, planned })
+      : nextPrescription(policy === 'adp' ? native : st, cfg, routine, { compareBorrowedPlan: st !== native, planned })
   if (policy === 'adp' && !noProg && plan.policy === 'off') {
     planned.policy = 'off'
     delete planned.adpGoal
@@ -175,7 +179,9 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   const climbReps = plan.reps != null ? bandClimbReps(st, rowCfg, buildOpts) : 0
   if (climbReps) plan = { ...plan, reps: climbReps, rowReps: undefined, why: undefined }
   // On the gym's own bells or stack: history or the confirmed weight may hold a load this rack lacks.
-  const owned = modeOf(cfg) === 'reps' ? ownedWeightsFor(st, cfg) : null
+  // ADP's directional solver already chose a legal move or a deliberate hold.
+  const decided = plan.policy === 'adp' && ['up', 'hold'].includes(plan.kind)
+  const owned = modeOf(cfg) === 'reps' && !decided ? ownedWeightsFor(st, cfg) : null
   // With no eligible ADP anchor, another set's load or the global remembered
   // load is not a baseline. Open at the plan's own numbers for manual entry.
   const seed = plan.policy === 'adp' && plan.kind === 'first' && plan.weight == null && !plan.sides

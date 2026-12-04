@@ -549,6 +549,45 @@ jobs:
           path: frontend/android/app/build/outputs/apk/offline/debug/*.apk
           retention-days: 7
           if-no-files-found: error
+      # The personal fork keeps one package and signing identity for every update.
+      - name: Build personal Android release
+        if: github.repository == 'elmakus/openGym' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        working-directory: frontend/android
+        run: ./gradlew --no-daemon assembleSideloadRelease -PpersonalFork -PpersonalVersionCode="$GITHUB_RUN_NUMBER"
+      - name: Sign and verify personal APK
+        if: github.repository == 'elmakus/openGym' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          PERSONAL_KEYSTORE: ${{ secrets.OPENGYM_PERSONAL_KEYSTORE }}
+          PERSONAL_KEY_PASSWORD: ${{ secrets.OPENGYM_PERSONAL_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          printf "%s" "$PERSONAL_KEYSTORE" | base64 --decode > "$work/signing.p12"
+          printf "%s\n%s\n" "$PERSONAL_KEY_PASSWORD" "$PERSONAL_KEY_PASSWORD" > "$work/password"
+          unset PERSONAL_KEYSTORE PERSONAL_KEY_PASSWORD
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          unsigned=frontend/android/app/build/outputs/apk/sideload/release/app-sideload-release-unsigned.apk
+          "$bt/zipalign" -f -P 16 4 "$unsigned" "$work/aligned.apk"
+          mkdir -p personal-apk
+          "$bt/apksigner" sign --ks "$work/signing.p12" --ks-type PKCS12 --ks-key-alias opengym-personal --ks-pass "file:$work/password" --key-pass "file:$work/password" --out personal-apk/openGym-Personal.apk "$work/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs personal-apk/openGym-Personal.apk | tee "$work/certificate.txt"
+          grep -iF "certificate SHA-256 digest: 42817b068ac4116e6a6f378d3db0f9a95baa0662b645c68f538f395d7293ea18" "$work/certificate.txt"
+          "$bt/aapt2" dump badging personal-apk/openGym-Personal.apk > "$work/badging.txt"
+          grep -F "package: name='ch.duartesantos.opengym.personal' versionCode='$GITHUB_RUN_NUMBER'" "$work/badging.txt"
+          grep -F "application-label:'openGym Personal'" "$work/badging.txt"
+          if grep -q "^application-debuggable" "$work/badging.txt"; then exit 1; fi
+          (cd personal-apk && sha256sum openGym-Personal.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: github.repository == 'elmakus/openGym' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: opengym-personal-apk
+          path: |
+            personal-apk/openGym-Personal.apk
+            personal-apk/SHA256SUMS
+          retention-days: 30
+          if-no-files-found: error
       - name: Stats
         if: always()
         working-directory: frontend/android

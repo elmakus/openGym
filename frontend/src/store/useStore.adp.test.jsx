@@ -176,6 +176,23 @@ describe('ADP live weight corrections at the store boundary', () => {
     expect(buildCompletedWorkout(active(), { end: 4000 }).entries[0].sets[1].sides.L).not.toHaveProperty('adpWeight')
   })
 
+  it('recomputes untouched open weights when the exercise unit changes, without moving facts', () => {
+    const id = '0289'
+    update(s => { s.stackWeights = { [id]: { unit: 'lb', weights: [55, 60, 65] } } })
+    start([entry({ id, sets: [row({ w: 25 }), row({ w: 25 }), row({ w: 26, weightOrigin: WEIGHT_ORIGIN_MANUAL })] })])
+    update(s => { Object.assign(s.active.entries[0].sets[0], { done: true, r: 14, rir: 2, at: 2000 }) })
+    const before = structuredClone(active().entries[0].sets[0])
+    update(s => { s.exUnit = { [id]: { unit: 'lb' } } })
+    expect(viewRow(state(), id, active().entries[0].sets[1]).w).toBe(60)
+    expect(active().entries[0].sets[0]).toEqual(before)
+    expect(active().entries[0].sets[2].w).toBe(26)
+    // Removing the explicit rack, then changing the unit alone must also recompute.
+    update(s => { delete s.stackWeights[id] })
+    update(s => { s.exUnit = { [id]: { unit: 'kg' } } })
+    expect(active().entries[0].sets[1].w).toBe(27.5)
+    expect(active().entries[0].sets[0]).toEqual(before)
+  })
+
   it('keeps the original load in the stored unit when the exercise is pinned and the profile unit changes', () => {
     update(s => { s.exUnit = { '0025': { unit: 'lb' } } })
     const S = state(), w = storedWeight(S, '0025', 100)
@@ -229,11 +246,11 @@ describe('ADP live repetition hints', () => {
 
 it('freezes body weight at start, even before the first ADP entry, and saves only ADP history', () => {
   update(s => { s.bodyweight = [{d:'2026-12-02',w:80}]; s.active = { id:'bw-test', d:'2026-12-03', start:Date.parse('2026-12-03T10:00:00'), entries:[entry({planned:{policy:'double'},sets:[row({done:true})]})] } })
-  expect(active().adpBw).toBe(80)
+  expect(active().adpBw).toEqual({ value: 80, unit: 'kg' })
   expect(buildCompletedWorkout(active())).not.toHaveProperty('adpBw')
   update(s => { s.bodyweight.push({d:'2026-12-02',w:90}); s.active.entries.push(entry({sets:[row({done:true})]})) })
-  expect(active().adpBw).toBe(80)
-  expect(buildCompletedWorkout(active()).adpBw).toBe(80)
+  expect(active().adpBw).toEqual({ value: 80, unit: 'kg' })
+  expect(buildCompletedWorkout(active()).adpBw).toEqual({ value: 80, unit: 'kg' })
 })
 
 describe('ADP set identity independent of the watch link', () => {

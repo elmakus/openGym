@@ -1,5 +1,10 @@
 // Persian UI strings. Keys are the English source strings.
 export default {
+  "Autoregulated double progression": "پیشرفت دوگانه خودتنظیم",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "ست کاری اول بار را تعیین می‌کند. تکرارهای خارج از محدوده یک‌بار ست‌های دیگر را اصلاح می‌کنند و رسیدن به سقف محدوده، جلسه بعد را سنگین‌تر می‌کند.",
+  "No heavier weight is available.": "وزنهٔ سنگین‌تری در دسترس نیست.",
+  "No lighter weight is available.": "وزنهٔ سبک‌تری در دسترس نیست.",
+  "No suitable weight is available.": "وزنهٔ مناسبی در دسترس نیست.",
   "Compatible workouts": "تمرین‌های سازگار",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "هدف تکرار، پیشرفت و جایگاه برنامه‌ریزی‌شده یکسان (اول یا بعدتر)، و RIR هدف در صورت فعال بودن.",
   "Target RIR": "هدف RIR",
@@ -2196,6 +2201,10 @@ export default {
   "Before and during": "قبل و حین",
   "Sessions and timed sets": "جلسات و ست‌های زمان بندی شده",
   "Buttons on the workout screen": "دکمه های روی صفحه تمرین",
+  "Hide suggested reps": "پنهان کردن تکرارهای پیشنهادی",
+  "Workout screen": "صفحهٔ تمرین",
+  "Smartwatches": "ساعت‌های هوشمند",
+  "Widgets & Live Activities": "ویجت‌ها و فعالیت‌های زنده",
   "When a rest ends": "وقتی استراحت به پایان می‌رسد",
   "On Home": "در خانه",
   "Back up": "پشتیبان گیری کنید",

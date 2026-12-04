@@ -1,7 +1,8 @@
 import { supersetUnits, unitOf } from './history.js'
+import { deferActiveAdpEntry, hasCompletedWork } from './workout-model.js'
 
 function hasLoggedSet(entry) {
-  return Array.isArray(entry?.sets) && entry.sets.some(set => set?.done === true)
+  return Array.isArray(entry?.sets) && entry.sets.some(hasCompletedWork)
 }
 
 /**
@@ -13,12 +14,14 @@ function hasLoggedSet(entry) {
  */
 export function swapActiveExercise(active, index, replacement, {
   loggedConfirmed = false,
-  groupDisposition
+  groupDisposition,
+  profileUnit
 } = {}) {
   if (!active || !Array.isArray(active.entries) || !replacement || index < 0 || index >= active.entries.length) return null
 
   const current = active.entries[index]
   if (!hasLoggedSet(current)) {
+    deferActiveAdpEntry(active, current, profileUnit)
     const metadata = Object.fromEntries(Object.entries(current).filter(([key]) => (
       !['id', 'target', 'plan', 'planned', 'carried', 'sets', 'sg'].includes(key)
     )))

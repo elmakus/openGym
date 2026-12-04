@@ -6,62 +6,10 @@ import { isSideSet, syncSideAggregate } from './workout-model.js'
 import { workoutVolume } from './history.js'
 import { EXIDX } from './exercises.js'
 import { defaultBarWeight, barTypeWeight } from './bar.js'
-
-const LB_PER_KG = 2.2046226218
-
-export function convertWeight(value, from, to) {
-  if (from === to || value == null || value === '' || !Number.isFinite(Number(value))) return value
-  const v = Number(value)
-  if (to === 'lb') return Math.round(v * LB_PER_KG * 2) / 2
-  return Math.round(v / LB_PER_KG * 4) / 4
-}
-
-// An exercise with a weight unit of its own (#657, lib/ex-unit.js) is shown and typed in that unit
-// while its weights are still stored in the profile's. Those convert exactly, not to a plate grid:
-// 45 lb on a kg profile is stored as 20.4117 kg and reads back as 45 lb. Four places in storage,
-// three on screen (EXACT_VIEW): a number typed in the other unit then comes back exactly as typed.
-export const LB_KG = 0.45359237
-export const EXACT_STORE = 4
-export const EXACT_VIEW = 3
-export function convertExact(value, from, to, places = EXACT_STORE) {
-  if (from === to || value == null || value === '' || !Number.isFinite(Number(value))) return value
-  const v = Number(value)
-  const p = 10 ** places
-  return Math.round((to === 'lb' ? v / LB_KG : v * LB_KG) * p) / p
-}
-// The usual load steps of each unit, pair by pair: a 2.5 kg step is a 5 lb one, not 5.51 lb. A step
-// off this list converts exactly. Both columns are distinct, so the pairing works both ways.
-// The fine ones too (a 0.1 kg microplate step is a 0.25 lb one): a plate grid turned 0.1 kg into 0 lb.
-const STEP_PAIRS = [[0.1, 0.25], [0.25, 0.5], [0.5, 1], [1, 2], [1.25, 2.5], [2.5, 5], [5, 10], [10, 20]]
-/** An increment in the other unit: its usual counterpart (STEP_PAIRS), else converted exactly. */
-export function convertStep(value, from, to, places = EXACT_STORE) {
-  if (from === to || !(Number(value) > 0)) return value
-  const v = Number(value)
-  const pair = STEP_PAIRS.find(p => Math.abs(p[from === 'kg' ? 0 : 1] - v) < 1e-6)
-  return pair ? pair[to === 'kg' ? 0 : 1] : convertExact(v, from, to, places)
-}
-/** The unit an exercise is pinned to (S.exUnit[id] = { unit, _ts }), or null for the profile's. */
-export function exUnitPin(S, exId) {
-  const v = S?.exUnit?.[exId]
-  const u = v && typeof v === 'object' ? v.unit : v
-  return u === 'kg' || u === 'lb' ? u : null
-}
-
-// Convert a stored exercise load exactly as a profile-unit switch does, including pins.
-export function convertStoredLoad(S, id, value, from, to = S.unit || 'kg') {
-  const pin = exUnitPin(S, id)
-  return pin ? convertExact(value, from, to, pin === to ? EXACT_VIEW : EXACT_STORE)
-    : convertWeight(value, from, to)
-}
-
-// Body weight is not loaded on a bar: the weigh-in sheet steps and stores it at 0.1, so plate
-// rounding would move most weigh-ins on a kg → lb → kg round trip (78.6 → 173.5 → 78.75; QA C15).
-// A tenth in either unit is fine enough that kg → lb → kg comes home for every 0.1-kg value.
-export function convertBodyWeight(value, from, to) {
-  if (from === to || value == null || value === '' || !Number.isFinite(Number(value))) return value
-  const v = Number(value)
-  return Math.round((to === 'lb' ? v * LB_PER_KG : v / LB_PER_KG) * 10) / 10
-}
+import { adpEvidenceInUnit, isWeightUnit, taggedAdpBw, convertBodyWeight, convertStoredLoad,
+  convertWeight, mapTargetWeights, storedIncrement, LB_PER_KG } from '../../../api/weight-units.js'
+export { convertBodyWeight, convertStoredLoad, convertWeight, mapTargetWeights,
+  convertExact, convertStep, exUnitPin, LB_KG, EXACT_STORE, EXACT_VIEW } from '../../../api/weight-units.js'
 
 // Every weight in a set, a target or an entry, walked through `c`. The kg ↔ lb switch below
 // passes the plate-grid rounding; a per-exercise unit (lib/ex-unit.js) passes an exact one, and
@@ -82,20 +30,6 @@ export const mapSetWeights = (set, c, prev) => {
     after: c(out.adpWeight.after, p?.adpWeight?.after),
   }
   if (Array.isArray(out.drops)) out.drops = out.drops.map((d, i) => ({ ...d, w: c(d.w, p?.drops?.[i]?.w) }))
-  return out
-}
-export const mapTargetWeights = (cfg, c, prev, cInc = c) => {
-  if (!cfg || typeof cfg !== 'object') return cfg
-  const p = prev && typeof prev === 'object' ? prev : {}
-  const out = { ...cfg }
-  if (out.weight != null) out.weight = c(out.weight, p.weight)
-  // A per-exercise increment is a load too — 2.5 kg is 5 lb, not 2.5 lb.
-  if (out.inc > 0 && (out.mode == null || out.mode === 'reps')) out.inc = cInc(out.inc, p.inc)
-  // The step a session's back-off sets were built with is that same increment.
-  if (out.backoffStep > 0) out.backoffStep = cInc(out.backoffStep, p.backoffStep)
-  if (Array.isArray(out.warmup)) out.warmup = out.warmup.map((w, i) => (w && w.weight != null ? { ...w, weight: c(w.weight, p.warmup?.[i]?.weight) } : w))
-  // A pyramid's own weight per set; 0 ("no plan for this set") stays 0.
-  if (Array.isArray(out.pyramidWeight)) out.pyramidWeight = out.pyramidWeight.map((w, i) => (w > 0 ? c(w, p.pyramidWeight?.[i]) : w))
   return out
 }
 export const mapEntryWeights = (e, c, prev, cInc = c) => {
@@ -132,16 +66,22 @@ const convBarWeights = (bw, from, to, own, convOf = () => v => convertWeight(v, 
 }
 
 /** A new state object with every weight expressed in `to`, and `unit` set to it. */
-export function convertStateUnit(S, to) {
+export function convertStateUnit(S, to, convert = true) {
   const from = S.unit || 'kg'
   if (from === to) return S
+  if (!convert) {
+    const relabel = w => adpEvidenceInUnit(w, S, to, false)
+    return { ...S, unit: to,
+      ...(Array.isArray(S.workouts) ? { workouts: S.workouts.map(relabel) } : {}),
+      ...(S.active ? { active: relabel(S.active) } : {}) }
+  }
   // A pinned exercise (#657) converts exactly, so its own unit still reads the numbers it showed:
   // a 35 kg dumbbell on a profile switched to lb is 77.1618, not 77 (which reads 34.9 kg). One
   // pinned to the unit the profile is switching to lands back on that unit's own numbers.
   const convOf = id => v => convertStoredLoad(S, id, v, from, to)
   // A step is not a load on the bar: its usual counterpart, else exact to the hundredth. The plate
   // grid made a 0.1 kg step 0 lb (and so the default again) and a 2.5 kg one 5.5 lb.
-  const incOf = id => (exUnitPin(S, id) ? v => convertStep(v, from, to) : v => convertStep(v, from, to, 2))
+  const incOf = id => v => storedIncrement(S, id, v, from, to)
   const convEntry = e => mapEntryWeights(e, convOf(e?.id), null, incOf(e?.id))
   const convTarget = cfg => mapTargetWeights(cfg, convOf(cfg?.id), null, incOf(cfg?.id))
   const bw = v => convertBodyWeight(v, from, to)
@@ -150,9 +90,12 @@ export function convertStateUnit(S, to) {
   // sets, so they must move with the sets or show kg totals under an lb label (QA C11). The
   // volume is re-added from the converted sets, so it agrees with the set list to the number.
   const convSession = s => {
-    const out = { ...s, entries: (s.entries || []).map(convEntry) }
+    const out = { ...adpEvidenceInUnit(s, S, to), entries: (s.entries || []).map(convEntry) }
+    if (Array.isArray(out.adpDeferred)) out.adpDeferred = out.adpDeferred.map(e => isWeightUnit(e?.adpUnit) ? e : convEntry(e))
+    if (Array.isArray(s.editBase?.entries)) out.editBase = { ...s.editBase,
+      entries: s.editBase.entries.map(convEntry), bw: s.editBase.bw == null ? s.editBase.bw : bw(s.editBase.bw) }
     if (out.bw != null) out.bw = bw(out.bw)
-    if (out.adpBw != null) out.adpBw = bw(out.adpBw)
+    if (out.adpBw != null && !taggedAdpBw(out.adpBw)) out.adpBw = bw(out.adpBw)
     if (Number.isFinite(out.vol)) out.vol = workoutVolume({ entries: out.entries.filter(e => Array.isArray(e?.sets)) })
     return out
   }

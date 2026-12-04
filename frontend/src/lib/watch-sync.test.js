@@ -5,6 +5,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildSnapshot, buildReady, applyEvents, bindWatchActions, bindWatchAppActions, drainWatchEvents, _setWatchPluginForTest, _resetWatchSync, SNAPSHOT_VERSION, watchExtras } from './watch-sync.js'
 import { readWatchPrefs } from './watch-settings.js'
+import { garminSnapshot } from './garmin-snapshot.js'
+import { buildLiveActivity } from './live-activity.js'
+import { buildLogger } from './widget-logger.js'
+import { hidesSuggestedReps, withEnteredReps } from './workout-controls.js'
 
 const state = (over = {}) => ({
   unit: 'kg', restSec: 90, workouts: [], routines: [],
@@ -22,6 +26,76 @@ beforeEach(() => { localStorage.clear(); _resetWatchSync() })
 afterEach(() => _resetWatchSync())
 
 describe('the snapshot', () => {
+  it('carries exact ADP zero intent for a stable open row, not a default or unrelated zero', () => {
+    const rows = [
+      { sid: 'a', w: 0, r: 8, adpZero: true, done: false },
+      { sid: 'b', w: 0, r: 8, done: false },
+      { sid: 'c', w: 0, r: 8, adpZero: true, done: true },
+      { w: 0, r: 8, adpZero: true, done: false },
+      { sid: 'd', w: 0.00001, r: 8, adpZero: true, done: false },
+    ]
+    const entry = { id: '0841', planned: { policy: 'adp' }, sets: rows }
+    const st = state({ exUnits: { '0841': { unit: 'lb' } }, active: { id: 'w', entries: [entry] } })
+    const e = buildSnapshot(st).active.entries[0]
+    expect(e.adp).toBe(true)
+    expect(e.sets[0]).toMatchObject({ sid: 'a', w: 0, zeroIntent: true })
+    for (const row of e.sets.slice(1)) expect(row).not.toHaveProperty('zeroIntent')
+    const ordinary = buildSnapshot({ ...st, active: { ...st.active, entries: [{ ...entry, planned: { policy: 'double' } }] } }).active.entries[0]
+    expect(ordinary).not.toHaveProperty('adp')
+    expect(ordinary.sets[0]).not.toHaveProperty('zeroIntent')
+  })
+
+  it('keeps captured zero intent separate for the two sides of the same ADP row', () => {
+    const side = { w: 0, r: 4, done: false }
+    const entry = { id: '0841', target: { side: true }, planned: { policy: 'adp' }, sets: [
+      { sid: 'p', w: 0, r: 8, done: false, sides: { L: { ...side, adpZero: true }, R: side } },
+    ] }
+    const row = buildSnapshot(state({ active: { id: 'w', entries: [entry] } })).active.entries[0].sets[0]
+    expect(row).not.toHaveProperty('zeroIntent')
+    expect(row.sides.L).toMatchObject({ w: 0, zeroIntent: true })
+    expect(row.sides.R).not.toHaveProperty('zeroIntent')
+  })
+
+  it.each([
+    [false, false, false], [true, false, false], [false, true, false], [false, false, true],
+    [true, true, false], [true, false, true], [false, true, true], [true, true, true],
+  ])('hides reps only on the selected families (workout %s, watch %s, widgets %s)', (screen, watches, widgets) => {
+    const S = state({ wc: { hideSuggestedReps: screen, hideSuggestedRepsWatches: watches, hideSuggestedRepsWidgets: widgets } })
+    S.active.cur = 0
+    const e = S.active.entries[0]
+    const suggested = e.sets[1]
+    const watchRow = () => buildSnapshot(S).active.entries[0].sets[1]
+    expect(hidesSuggestedReps(S, suggested)).toBe(screen)
+    expect(watchRow()).toMatchObject({ r: 8, ...(watches ? { hideR: true } : {}) })
+    expect(watchRow().hideR).toBe(watches ? true : undefined)
+    expect(buildLiveActivity(S).state.cur.blankR).toEqual(widgets ? ['set'] : undefined)
+    expect(buildLogger(S).sets[0]).toMatchObject({ r: { v: 8 } })
+    expect(buildLogger(S).sets[0].blankR).toEqual(widgets ? ['set'] : undefined)
+    expect(suggested).toEqual({ w: 60, r: 8, done: false })
+
+    // Explicitly typing the same number matters even when the workout screen preference is off.
+    e.sets[1] = withEnteredReps(suggested)
+    expect(hidesSuggestedReps(S, e.sets[1])).toBe(false)
+    expect(watchRow()).not.toHaveProperty('hideR')
+    expect(buildLiveActivity(S).state.cur).toMatchObject({ target: expect.stringContaining('8') })
+    expect(buildLogger(S).sets[0]).not.toHaveProperty('blankR')
+  })
+
+  it('keeps numbers and optional side metadata in the Garmin window; warmups and cluster totals stay visible', () => {
+    const S = state({ wc: { hideSuggestedRepsWatches: true } })
+    S.active.cur = 0
+    S.active.entries[0].sets[1] = {
+      w: 60, r: 13, done: false,
+      sides: { L: { w: 60, r: 5, done: true }, R: { w: 60, r: 8, done: false } },
+    }
+    S.active.entries[0].sets.push({ w: 60, r: 12, type: 'restpause', cluster: true, done: false })
+    const snap = garminSnapshot(buildSnapshot(S))
+    const [, partial, cluster] = snap.active.entries[0].sets
+    expect(partial.sides).toEqual({ L: { w: 60, r: 5, done: true }, R: { w: 60, r: 8, done: false, hideR: true } })
+    expect(cluster).toMatchObject({ r: 12 })
+    expect(cluster).not.toHaveProperty('hideR')
+    expect(snap.active.entries[1].sets[0]).not.toHaveProperty('hideR')
+  })
   it('carries what the watch needs to run the session, and nothing else', () => {
     const snap = buildSnapshot(state(), { timer: { endsAt: 1760000000000 } })
     expect(snap.v).toBe(SNAPSHOT_VERSION)
@@ -69,6 +143,16 @@ describe('the snapshot', () => {
 describe('the events from the watch', () => {
   const ev = (id, over = {}) => ({ id, type: 'setDone', wid: 'w-1', exId: '0025', entryIdx: 0, setIdx: 1, w: 62.5, r: 7, at: 1, ...over })
 
+  it('logs a blank side as zero unless that side already has an actual entry', () => {
+    const S = state()
+    const row = { sides: { L: { r: 8, done: false }, R: { r: 5, done: false } }, repEntered: { R: true } }
+    S.active.entries[0].sets[1] = row
+    const setDone = vi.fn()
+    bindWatchActions({ setDone })
+    applyEvents([ev('l', { side: 'L', r: 0, blankR: true }), ev('r', { side: 'R', r: 0, blankR: true })], () => ({ S }))
+    expect(setDone).toHaveBeenNthCalledWith(1, 0, 1, expect.objectContaining({ side: 'L', r: 0 }))
+    expect(setDone).toHaveBeenNthCalledWith(2, 0, 1, expect.objectContaining({ side: 'R', r: null }))
+  })
   it('go through the workout screen\'s own action, once each', () => {
     const S = state()
     const setDone = vi.fn()
@@ -159,7 +243,7 @@ describe('starting and finishing on the watch', () => {
   it('the phone keeps today\'s session and the other routines ready, built as Start builds them', () => {
     const S = { unit: 'kg', workouts: [], routines, week: { 2: 'r-push' }, dayPlan: {} }
     const ready = buildReady(S, '2026-10-13')   // a Tuesday
-    expect(ready.today).toMatchObject({ routineIds: ['r-push'], name: 'Push' })
+    expect(ready.today).toMatchObject({ routineIds: ['r-push'], name: 'Push', adpTargetRirEnabled: false })
     expect(ready.today.entries[0].sets).toHaveLength(3)
     expect(ready.others.map(o => o.routineIds)).toEqual([['r-pull']])
     const snap = buildSnapshot(S, { ready })
@@ -227,6 +311,14 @@ describe('starting and finishing on the watch', () => {
     S.active = null
     expect(applyEvents([ev], () => ({ S }))).toEqual(['s2'])
     expect(start).toHaveBeenCalledWith(['r'], expect.objectContaining({ id: 'watch-2', start: 1 }))
+  })
+
+  it.each([null, 'false', 0, 1, { enabled: true }])('ignores malformed ready mode %j without discarding the start', adpTargetRirEnabled => {
+    const start = vi.fn()
+    bindWatchAppActions({ start })
+    const ev = { id: 's1', type: 'start', wid: 'watch-1', at: 1, routineIds: ['r-push'], adpTargetRirEnabled }
+    expect(applyEvents([ev], () => ({ S: { active: null } }))).toEqual(['s1'])
+    expect(start).toHaveBeenCalledWith(['r-push'], { id: 'watch-1', start: 1 })
   })
 })
 

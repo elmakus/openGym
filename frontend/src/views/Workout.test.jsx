@@ -7,7 +7,7 @@ import { api, beacon } from '../lib/api.js'
 import { nextPrescription } from '../lib/progression.js'
 import { buildCombinedEntries } from '../lib/session-merge.js'
 import { buildCompletedWorkout } from '../lib/finish-workout.js'
-import { isWarmupRow } from '../lib/workout-model.js'
+import { isWarmupRow, WEIGHT_ORIGIN_MANUAL } from '../lib/workout-model.js'
 import { discardedFor } from '../lib/watch-sync.js'
 import { finishWorkout, finishWorkoutSheet } from '../sheets.jsx'
 import { menuItemsOf } from '../lib/menu-items.js'
@@ -1125,6 +1125,19 @@ describe('progression guidance', () => {
       .toContain('Linear progression · Every rep last time. 2.5 kg more.')
   })
 
+  it.each([null, { rirMin: 0, rirMax: 2 }])('shows the frozen ADP goal and limit reason (%j)', async goal => {
+    await mount([exercise('plain-bench', [false], {
+      target: { mode: 'reps', sets: 1, reps: 10, rirMin: 1, rirMax: 4 },
+      planned: { sets: 1, reps: 10, policy: 'adp', adpGoal: goal },
+      plan: { policy: 'adp', kind: 'hold', why: ['No heavier weight is available.'] },
+    })], 0, { targetRirEnabled: goal == null })
+    // A single open row is the first work set: upper aim, not the whole range.
+    expect(container.textContent.includes('Target RIR 2')).toBe(goal != null)
+    expect(container.textContent).not.toContain('Target RIR 0–2')
+    expect(container.textContent).not.toContain('Target RIR 1–4')
+    expect(container.querySelector('.progline').textContent).toContain('No heavier weight is available.')
+  })
+
   it('is a keyboard-accessible button that opens settings for the pressed grouped entry', async () => {
     const plan = {
       policy: 'linear', kind: 'up', weight: 62.5,
@@ -1339,6 +1352,65 @@ describe('progression settings rebuild the rows like a session start', () => {
   })
 })
 
+// A config save rebuilds the prescription, but a load or reps typed on an open work row is the
+// user's exception to it (AR-07). Keep those rows while the new set count still has their place;
+// completed rows keep their existing handling.
+describe('progression settings keep manual open work rows', () => {
+  const ADP = { mode: 'reps', sets: 3, reps: 12, repsMin: 8, weight: 50, prog: 'adp' }
+  const adpEntry = sets => exercise('0025', [], {
+    target: ADP,
+    planned: { policy: 'adp', reps: 12, repsMin: 8, weight: 50, adpGoal: null, first: true },
+    plan: { policy: 'adp', kind: 'hold', weight: 50, why: ['Hold'] },
+    sets,
+  })
+  const anchor = () => ({ w: 50, r: 14, done: true, rir: 2, at: 1, adpAnchor: true })
+  const manual = () => ({ w: 52.5, r: 7, done: false, weightOrigin: WEIGHT_ORIGIN_MANUAL, adpReps: { manual: true } })
+  const save = async cfg => {
+    await click(container.querySelector('button[aria-label="More"]'))
+    const settings = menuItemsOf(mocks.menuSheet.mock.calls.at(-1)[0]).find(item => item.label === 'Exercise settings')
+    expect(settings).toBeTruthy()
+    await act(async () => { settings.onClick() })
+    const saveCb = mocks.exConfigSheet.mock.calls.at(-1)[2]
+    await act(async () => { saveCb(cfg) })
+    return mocks.S.active.entries[0]
+  }
+
+  it('keeps the manual row and a completed warm-up when the count grows', async () => {
+    const typed = manual()
+    await mount([adpEntry([
+      { w: 30, r: 5, done: true, phase: 'warmup' },
+      anchor(),
+      typed,
+      { w: 55, r: 9, done: false, adpWeight: { before: 50, after: 55 }, adpReps: { before: 9 } },
+    ])])
+    const saved = await save({ ...ADP, sets: 4 })
+    expect(saved.sets).toHaveLength(5)
+    expect(saved.sets[0]).toMatchObject({ w: 30, r: 5, done: true, phase: 'warmup' })
+    expect(saved.sets[2]).toEqual(typed)
+  })
+
+  it('keeps a manual limb load and reps while rebuilding its partner', async () => {
+    const typed = { w: 22.5, r: 18, done: false, sides: {
+      L: { w: 22.5, r: 10, done: false, weightOrigin: WEIGHT_ORIGIN_MANUAL, adpReps: { manual: true } },
+      R: { w: 20, r: 8, done: false },
+    } }
+    await mount([exercise('0190', [], {
+      target: { mode: 'reps', sets: 2, reps: 24, repsMin: 16, weight: 20, side: true, prog: 'adp' },
+      planned: { policy: 'adp', reps: 24, repsMin: 16, weight: 20, adpGoal: null, first: true },
+      plan: { policy: 'adp', kind: 'hold', weight: 20, why: ['Hold'] },
+      sets: [
+        { w: 20, r: 26, done: true, adpAnchor: true, sides: { L: { w: 20, r: 14, done: true }, R: { w: 20, r: 12, done: true } } },
+        typed,
+      ],
+    })])
+    const saved = await save({ mode: 'reps', sets: 3, reps: 24, repsMin: 16, weight: 20, side: true, prog: 'adp' })
+    expect(saved.sets).toHaveLength(3)
+    expect(saved.sets[1].sides.L).toEqual(typed.sides.L)
+    expect(saved.sets[1].sides.R).toEqual({ w: 20, r: 12, done: false })
+    expect(saved.sets[1]).toMatchObject({ w: 22.5, r: 22 })
+  })
+})
+
 // The settings sheet edits the plan, so it opens at the plan's sets and reps, not at today's
 // prescription. Opened at today's numbers, a save that changed nothing stamped a double
 // progression's raised session, or a bodyweight climb, as the plan: "Plan changed", the raise
@@ -1537,6 +1609,17 @@ describe('effort cell (colour-coded RIR/RPE quick picker)', () => {
     expect(effCells()[0].textContent).toBe('8')
     // RPE 8 == RIR 2 == yellow: the colour is the effort, independent of the scale shown
     expect(effCellList()[0].getAttribute('style')).toContain('--yellow')
+  })
+
+  it('explicitly replacing an old RIR with RPE removes only the old rating', async () => {
+    await mountEffort([0], 'rpe')
+    const row = mocks.S.active.entries[0].sets[0]
+    expect(row.rir).toBe(0) // switching the profile setting alone never rewrites the facts
+    await click(effCells()[0])
+    const onPick = mocks.effortPickerSheet.mock.calls.at(-1)[2]
+    await act(async () => { onPick(8) })
+    expect(mocks.S.active.entries[0].sets[0]).toMatchObject({ rpe: 8, done: true })
+    expect(mocks.S.active.entries[0].sets[0]).not.toHaveProperty('rir')
   })
 
   it('opens the picker for the set on tap, passing scale, current value and a writer', async () => {
@@ -3412,6 +3495,26 @@ describe('effort rating auto-ends the set', () => {
 })
 
 describe('per-side effort completion', () => {
+  it('replaces the selected limb rating without touching its partner', async () => {
+    await mount([exercise('0190', [false], {
+      target: { mode: 'reps', side: true, reps: 16, weight: 20, bodyweight: false, prog: 'adp' },
+      planned: { policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 } },
+      sets: [{ w: 20, r: 16, done: false, sides: {
+        L: { w: 20, r: 8, done: true, rir: 0 },
+        R: { w: 20, r: 8, done: false, rir: 1 },
+      } }],
+    })], 0, { effort: 'rpe' })
+    const right = structuredClone(mocks.S.active.entries[0].sets[0].sides.R)
+    const cells = container.querySelectorAll('.side-rows .effcell.is-empty')
+    await click(cells[0])
+    const onPick = mocks.effortPickerSheet.mock.calls.at(-1)[2]
+    await act(async () => { onPick(8) })
+    const row = mocks.S.active.entries[0].sets[0]
+    expect(row.sides.L).toMatchObject({ rpe: 8, done: true })
+    expect(row.sides.L).not.toHaveProperty('rir')
+    expect(row.sides.R).toEqual(right)
+  })
+
   it.each(['rir', 'rpe'])('completes only the rated side for %s and keeps undo explicit', async scale => {
     const side = () => ({ w: 20, r: 8, done: false })
     await mount([exercise('plain-bench', [false], {
@@ -4132,6 +4235,39 @@ describe('a set\'s own form video (v1.4.4)', () => {
   })
 })
 
+
+
+describe('Hide suggested reps — native tick handling', () => {
+  const pref = { wc: { hideSuggestedReps: true } }
+  it('logs an untouched blank like a cleared native input, with no new warning', async () => {
+    await mount([exercise('0025', [false, false])], 0, pref)
+    await toggleSet(0)
+    expect(mocks.S.active.entries[0].sets[0]).toMatchObject({ r: 0, done: true })
+    expect(mocks.confirmSheet).not.toHaveBeenCalled()
+  })
+  it('keeps the upstream typo warning and its existing override', async () => {
+    const prev = exercise('0025', [true, true], { sets: [{ w: 60, r: 12, done: true }, { w: 60, r: 12, done: true }] })
+    await mount([exercise('0025', [false, false])], 0, { ...pref, workouts: [{ id: 'previous', d: '2026-01-01', entries: [prev] }] })
+    await toggleSet(0)
+    expect(mocks.S.active.entries[0].sets[0]).toMatchObject({ r: 5, done: false })
+    const warning = mocks.confirmSheet.mock.calls.at(-1)?.[0]
+    expect(warning?.title).toBe('Is that right?')
+    expect(warning?.cancelText).toBe('Log as typed')
+    await act(async () => { warning.onCancel() })
+    expect(mocks.S.active.entries[0].sets[0]).toMatchObject({ r: 0, done: true })
+  })
+  it('does not change a native external tick', async () => {
+    await mount([exercise('0025', [false, false])], 0, pref)
+    await act(async () => { mocks.live.setDone(0, 0, { at: Date.now() }) })
+    expect(mocks.S.active.entries[0].sets[0]).toMatchObject({ r: 5, done: true })
+  })
+  it('logs zero for a blank Live Activity tick even when the workout screen shows the suggestion', async () => {
+    await mount([exercise('0025', [false, false])], 0, { wc: { hideSuggestedRepsWidgets: true } })
+    await act(async () => { mocks.live.setDone(0, 0, { at: Date.now(), blankR: ['set'] }) })
+    expect(mocks.S.active.entries[0].sets[0]).toMatchObject({ r: 0, done: true })
+    expect(mocks.S.active.entries[0].sets[1]).toMatchObject({ r: 5, done: false })
+  })
+})
 
 // #1347: the Start screen's other routines sit under their folders, as on Plan.
 describe('Start workout: other routines by folder', () => {

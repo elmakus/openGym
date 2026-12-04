@@ -1,5 +1,10 @@
 // Hungarian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "Autoregulált dupla progresszió",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "A terhelést az első munkasorozat határozza meg. A tartományon kívüli ismétlések egyszer korrigálják a többi sorozatot, a tartomány tetején pedig a következő edzés emelkedik.",
+  "No heavier weight is available.": "Nincs elérhető nehezebb súly.",
+  "No lighter weight is available.": "Nincs elérhető könnyebb súly.",
+  "No suitable weight is available.": "Nincs elérhető megfelelő súly.",
   "Compatible workouts": "Kompatibilis edzések",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Azonos ismétlési cél, progresszió és tervezett hely (első vagy későbbi), valamint cél-RIR, ha be van kapcsolva.",
   "Target RIR": "Cél: RIR",
@@ -2201,6 +2206,10 @@ export default {
   'Before and during': 'Előtte és közben',
   'Sessions and timed sets': 'Edzések és időre menő sorozatok',
   'Buttons on the workout screen': 'Gombok az edzés képernyőn',
+  'Hide suggested reps': 'Javasolt ismétlések elrejtése',
+  'Workout screen': 'Edzésképernyő',
+  'Smartwatches': 'Okosórák',
+  'Widgets & Live Activities': 'Widgetek és élő tevékenységek',
   'When a rest ends': 'Amikor a pihenő véget ér',
   'On Home': 'A Kezdőlapon',
   'Back up': 'Mentés',

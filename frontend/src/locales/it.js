@@ -2,6 +2,11 @@
 export const metadata = { description: 'Diario personale di allenamento e peso corporeo' }
 
 export default {
+  "Autoregulated double progression": "Doppia progressione autoregolata",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "La prima serie di lavoro determina il carico. Le ripetizioni fuori intervallo correggono una volta le altre serie, e il limite superiore alza la sessione successiva.",
+  "No heavier weight is available.": "Non è disponibile un peso maggiore.",
+  "No lighter weight is available.": "Non è disponibile un peso minore.",
+  "No suitable weight is available.": "Non è disponibile un peso adatto.",
   "Compatible workouts": "Allenamenti compatibili",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Stesso obiettivo di ripetizioni, progressione e posizione prevista (prima o successiva), e RIR obiettivo se attivo.",
   "Target RIR": "Obiettivo RIR",
@@ -2202,6 +2207,10 @@ export default {
   'Before and during': 'Prima e durante',
   'Sessions and timed sets': 'Sessioni e serie a tempo',
   'Buttons on the workout screen': 'Pulsanti nella schermata di allenamento',
+  'Hide suggested reps': 'Nascondi le ripetizioni suggerite',
+  'Workout screen': 'Schermata di allenamento',
+  'Smartwatches': 'Smartwatch',
+  'Widgets & Live Activities': 'Widget e attività in tempo reale',
   'When a rest ends': 'Quando finisce il recupero',
   'On Home': 'Nella Home',
   'Back up': 'Backup',

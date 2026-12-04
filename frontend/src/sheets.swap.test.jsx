@@ -66,6 +66,18 @@ afterEach(() => {
 })
 
 describe('active exercise swap sheet flow', () => {
+  it('confirms a partial limb swap and leaves the completed limb with its original exercise', () => {
+    const S = useStore.getState().S
+    S.active.entries[0].sets = [{ w: 40, r: 5, done: false, sides: { L: { w: 40, r: 5, done: true }, R: { w: 40, r: 5, done: false } } }]
+    submitSwap(0, EXDB[2], { mode: 'reps', sets: 1, reps: 8, weight: 30, prog: 'linear' })
+    const confirm = useUI.getState().sheets.at(-1)
+    expect(confirm?.render(confirm.close).props.onConfirm).toBeTypeOf('function')
+    act(() => confirm.render(confirm.close).props.onConfirm())
+    const entries = useStore.getState().S.active.entries
+    expect(entries.map(e => e.id)).toEqual([ids[0], ids[2], ids[0], ids[1]])
+    expect(entries[0].sets[0].sides.L.done).toBe(true)
+  })
+
   it('preserves the planned position of a reordered slot', () => {
     const S = useStore.getState().S
     S.routines = [{ id: 'r', ex: [] }]

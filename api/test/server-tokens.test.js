@@ -152,6 +152,120 @@ test('reads only its categories, writes only its keys, over the exact revision, 
   assert.ok(log.some(e => e.ev === 'access' && e.actor.kind === 'token' && e.cat === 'workouts'));
 });
 
+test('current workout token edits preserve the deferred occurrence and actual RIR zero', async t => {
+  const h = await startServer(t);
+  const before = { id: '0025', sets: [{ sid: 'before', w: 25, r: 8, done: true }] };
+  const later = { id: '0025', sets: [{ sid: 'later', w: 50, r: 6, rir: 0, done: true }] };
+  const deferred = { id: '0025', position: 1, planned: { policy: 'adp', adpGoal: null },
+    sets: [{ sid: 'omitted', w: null, r: null, done: false }] };
+  const state = STATE('u_t_1');
+  Object.assign(state.workouts[0], { entries: [before, later], adpDeferred: [deferred] });
+  const seed = await h.call('PUT', '/api/data', { headers: page('u_t_1'),
+    body: { state, baseRev: 3, stamped: true } });
+  assert.equal(seed.status, 200);
+  const made = await h.call('POST', '/api/tokens', { headers: page('u_t_1'), body: { scopes: { workouts: 'apply' } } });
+  assert.equal(made.status, 200);
+  const headers = bearer(made.body.token);
+  const read = await h.call('GET', '/api/token/data', { headers });
+  assert.equal(read.status, 200);
+  const w = structuredClone(read.body.state.workouts[0]);
+  w.entries.shift();
+  const write = await h.call('PUT', '/api/token/data', { headers,
+    body: { state: { workouts: [w] }, baseRev: read.body.rev, baseWid: read.body.wid } });
+  assert.equal(write.status, 200);
+  const result = (await h.call('GET', '/api/token/data', { headers })).body.state.workouts[0];
+  assert.deepEqual(result.entries, [later]);
+  assert.deepEqual(result.adpDeferred, [{ ...deferred, position: 0 }]);
+  assert.equal(result._f.entries, result._f.adpDeferred);
+  const stale = await h.call('PUT', '/api/token/data', { headers,
+    body: { state: { workouts: [w] }, baseRev: read.body.rev, baseWid: read.body.wid } });
+  assert.equal(stale.status, 409);
+});
+
+test('a current workout token cannot transfer ADP evidence to another SID on reorder', async t => {
+  const h = await startServer(t);
+  const first = { sid: 'zero', w: 0, r: 8, done: true, adpZero: true, adpAnchor: true };
+  const second = { sid: 'positive', w: 20, r: 8, done: true };
+  const state = STATE('u_t_1');
+  state.workouts[0].entries = [{ id: '0017', planned: { policy: 'adp' }, sets: [first, second] }];
+  const seed = await h.call('PUT', '/api/data', { headers: page('u_t_1'),
+    body: { state, baseRev: 3, stamped: true } });
+  assert.equal(seed.status, 200);
+  const made = await h.call('POST', '/api/tokens', { headers: page('u_t_1'), body: { scopes: { workouts: 'apply' } } });
+  assert.equal(made.status, 200);
+  const headers = bearer(made.body.token);
+  const read = await h.call('GET', '/api/token/data', { headers });
+  const w = structuredClone(read.body.state.workouts[0]);
+  w.entries[0].sets.reverse();
+  const write = await h.call('PUT', '/api/token/data', { headers,
+    body: { state: { workouts: [w] }, baseRev: read.body.rev, baseWid: read.body.wid } });
+  assert.equal(write.status, 200);
+  const result = (await h.call('GET', '/api/token/data', { headers })).body.state.workouts[0];
+  assert.deepEqual(result.entries[0].sets, [second, first]);
+});
+
+test('an unstamped workout token never carries zero proof through a changed load', async t => {
+  const h = await startServer(t);
+  const state = STATE('u_t_1');
+  const bare = { sid: 'z', w: 0, r: 8, done: true };
+  const other = { sid: 'a', w: 20, r: 8, done: true };
+  state.workouts[0].entries = [{ id: '0841', planned: { policy: 'adp', adpGoal: null },
+    sets: [other, { ...bare, adpZero: true }] }];
+  assert.equal((await h.call('PUT', '/api/data', { headers: page('u_t_1'),
+    body: { state, baseRev: 3, stamped: true } })).status, 200);
+  const made = await h.call('POST', '/api/tokens', { headers: page('u_t_1'), body: { scopes: { workouts: 'apply' } } });
+  assert.equal(made.status, 200);
+  const headers = bearer(made.body.token);
+  const edit = async row => {
+    const read = await h.call('GET', '/api/token/data', { headers });
+    const w = structuredClone(read.body.state.workouts[0]);
+    w.entries[0].sets = [row, other];
+    const write = await h.call('PUT', '/api/token/data', { headers,
+      body: { state: { workouts: [w] }, baseRev: read.body.rev, baseWid: read.body.wid } });
+    assert.equal(write.status, 200);
+    return (await h.call('GET', '/api/token/data', { headers })).body.state.workouts[0].entries[0].sets[0];
+  };
+  assert.equal((await edit(bare)).adpZero, true, 'unchanged zero survives reorder');
+  assert.equal((await edit({ ...bare, w: 25 })).adpZero, undefined);
+  assert.equal((await edit(bare)).adpZero, undefined, 'new zero has no captured proof');
+  assert.equal((await edit({ ...bare, adpZero: true })).adpZero, true, 'explicit new proof');
+  assert.equal((await edit({ ...bare, w: 25, adpZero: true })).adpZero, undefined, 'positive load cannot carry zero proof');
+});
+
+test('an unstamped workout token clears stale zero proof independently for each changed side', async t => {
+  const h = await startServer(t);
+  const state = STATE('u_t_1');
+  const side = { w: 0, r: 8, done: true, adpZero: true };
+  state.workouts[0].entries = [{ id: '0841', target: { side: true }, planned: { policy: 'adp', adpGoal: null },
+    sets: [{ sid: 'z', w: 0, r: 16, done: true, sides: { L: { ...side }, R: { ...side } } }] }];
+  assert.equal((await h.call('PUT', '/api/data', { headers: page('u_t_1'),
+    body: { state, baseRev: 3, stamped: true } })).status, 200);
+  const made = await h.call('POST', '/api/tokens', { headers: page('u_t_1'), body: { scopes: { workouts: 'apply' } } });
+  const headers = bearer(made.body.token);
+  const edit = async (key, weight, proof) => {
+    const read = await h.call('GET', '/api/token/data', { headers });
+    const w = structuredClone(read.body.state.workouts[0]);
+    const row = w.entries[0].sets[0];
+    row.sides[key].w = weight;
+    if (proof) row.sides[key].adpZero = true;
+    row.w = Math.max(row.sides.L.w, row.sides.R.w);
+    assert.equal((await h.call('PUT', '/api/token/data', { headers,
+      body: { state: { workouts: [w] }, baseRev: read.body.rev, baseWid: read.body.wid } })).status, 200);
+    return (await h.call('GET', '/api/token/data', { headers })).body.state.workouts[0].entries[0].sets[0].sides;
+  };
+  for (const [key, other] of [['L', 'R'], ['R', 'L']]) {
+    let sides = await edit(key, 2.5);
+    assert.equal(sides[key].adpZero, undefined);
+    assert.deepEqual(sides[other], side);
+    sides = await edit(key, 0);
+    assert.equal(sides[key].adpZero, undefined);
+    assert.deepEqual(sides[other], side);
+    sides = await edit(key, 0, true);
+    assert.equal(sides[key].adpZero, true);
+    assert.deepEqual(sides[other], side);
+  }
+});
+
 test('revoke, sign out everywhere, a disabled and a deleted account all end a token', async t => {
   const h = await startServer(t);
   const mk = async uid => (await h.call('POST', '/api/tokens', { headers: page(uid), body: { scopes: { workouts: 'view' } } })).body;

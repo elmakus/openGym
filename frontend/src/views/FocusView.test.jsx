@@ -16,13 +16,13 @@ const SQUAT = '0043'
 
 let root, container, sheetRoot, sheetContainer
 
-function mount(entry, over = {}) {
+function mount(entry, over = {}, view = 'focus') {
   const S = clone(DEF)
   S.unit = 'lb'
   Object.assign(S, over)
   S.active = {
     id: 'focus-test', d: '2026-09-28', start: Date.now(), routineId: null,
-    name: 'Focus', bw: null, cur: 0, workoutView: 'focus', entries: [entry],
+    name: 'Focus', bw: null, cur: 0, workoutView: view, entries: [entry],
   }
   useStore.setState({ S, user: null })
   container = document.createElement('div')
@@ -68,6 +68,18 @@ describe('Focus workout view', () => {
     expect(container.querySelector('.focus-prescription').textContent).not.toContain('Target RPE')
     expect(useStore.getState().S.active.entries[0].sets[0].rir).toBe(0)
     expect(useStore.getState().S.active.entries[0].planned.rirMax).toBe(2)
+  })
+
+  it.each([null, { rirMin: 0, rirMax: 2 }])('shows the frozen ADP goal and limit reason (%j)', goal => {
+    mount({ id: SQUAT, target: { mode: 'reps', sets: 1, reps: 10, rirMin: 1, rirMax: 4 },
+      planned: { sets: 1, reps: 10, policy: 'adp', adpGoal: goal },
+      plan: { policy: 'adp', kind: 'hold', why: ['No heavier weight is available.'] },
+      sets: [{ w: 50, r: 10, done: false }] }, { targetRirEnabled: goal == null, effort: 'none' })
+    // A single open row is the first work set: upper aim, not the whole range.
+    expect(container.querySelector('.focus-prescription').textContent.includes('Target RIR 2')).toBe(goal != null)
+    expect(container.querySelector('.focus-prescription').textContent).not.toContain('Target RIR 0–2')
+    expect(container.querySelector('.focus-prescription').textContent).not.toContain('Target RIR 1–4')
+    expect(container.querySelector('.focus-guidance').textContent).toContain('No heavier weight is available.')
   })
 
   // TestFlight 11-08: the band chips were on the set list only.
@@ -273,5 +285,100 @@ describe('ADP load input evidence', () => {
     expect(row().w).toBeGreaterThan(0)
     act(() => container.querySelector('button[aria-label="Decrease load"]').click())
     expect(row()).toMatchObject({ w: 0, adpZero: true })
+  })
+})
+
+describe('Hide suggested reps — workout layouts', () => {
+  const entry = () => ({
+    id: SQUAT, target: { mode: 'reps', sets: 2, reps: 10, repsMin: 6 },
+    sets: [{ w: 95, r: 8, done: false }, { w: 95, r: 8, done: false }],
+  })
+  const reps = () => [...container.querySelectorAll('input')].find(input => /(?:^|: )reps(?:,|$)/i.test(input.getAttribute('aria-label') || ''))
+  const row = () => useStore.getState().S.active.entries[0].sets[0]
+  const type = (input, value) => act(() => {
+    Object.getOwnPropertyDescriptor(input.constructor.prototype, 'value').set.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const pref = { wc: { hideSuggestedReps: true } }
+
+  it('is off by default', () => {
+    mount(entry(), {}, 'cards')
+    expect(reps().value).toBe('8')
+    type(reps(), '13')
+    expect(row()).toMatchObject({ w: 95, r: 13, done: false })
+    expect(reps().value).toBe('13')
+  })
+
+  it.each(['cards', 'list', 'compact', 'focus'])('keeps reps entered before enabling hiding in %s', view => {
+    mount(entry(), {}, view)
+    type(reps(), '13')
+    act(() => useStore.getState().update(s => { s.wc = { ...s.wc, hideSuggestedReps: true } }))
+    expect(reps().value).toBe('13')
+    expect(row()).toMatchObject({ r: 13, repEntered: { set: true } })
+    act(() => container.querySelector('[data-tour="tick"]').click())
+    expect(row()).toMatchObject({ r: 13, done: true })
+  })
+
+  it('recognises a replacement with the same visible suggestion as explicit reps', () => {
+    mount(entry(), { wc: { hideSuggestedRepsWatches: true } })
+    expect(reps().value).toBe('8')
+    act(() => reps().dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: '8' })))
+    expect(row()).toMatchObject({ r: 8, repEntered: { set: true } })
+  })
+
+  it.each(['cards', 'list', 'compact', 'focus'])('starts empty in %s and keeps actual input', view => {
+    mount(entry(), pref, view)
+    expect(reps().value).toBe('')
+    expect(row().r).toBe(8) // preserve the prescription until phone input
+    type(reps(), '13')
+    expect(row().r).toBe(13)
+    expect(reps().value).toBe('13')
+    act(() => container.querySelector('[data-tour="tick"]').click())
+    expect(row().done).toBe(true)
+    expect(row().r).toBe(13)
+    expect(useStore.getState().S.active.entries[0].target.reps).toBe(10)
+  })
+
+  it.each(['cards', 'list', 'compact', 'focus'].flatMap(view => ['Increase', 'Decrease'].map(dir => [view, dir])))('reveals the stored prescription in %s on the first %s', (view, dir) => {
+    mount(entry(), pref, view)
+    const bump = direction => act(() => [...reps().closest('.stp').querySelectorAll('button')].find(b => b.getAttribute('aria-label').includes(direction)).click())
+    bump(dir)
+    expect(reps().value).toBe('8')
+    expect(row()).toMatchObject({ r: 8, repEntered: { set: true } })
+    bump(dir)
+    expect(row().r).toBe(dir === 'Increase' ? 9 : 7)
+  })
+
+  it('reveals each side independently and keeps zero a real entered count', () => {
+    const e = entry()
+    e.target.side = true
+    e.sets = [{ w: 20, r: 8, done: false, sides: { L: { w: 20, r: 0, done: false }, R: { w: 20, r: 8, done: false } } }]
+    mount(e, pref, 'cards')
+    const inputs = [...container.querySelectorAll('input')].filter(input => /Reps/i.test(input.getAttribute('aria-label') || ''))
+    const tap = (input, dir) => act(() => [...input.closest('.stp').querySelectorAll('button')].find(b => b.getAttribute('aria-label').includes(dir)).click())
+    tap(inputs[0], 'Decrease')
+    expect(inputs[0].value).toBe('0')
+    expect(inputs[1].value).toBe('')
+    tap(inputs[1], 'Increase')
+    expect(inputs[1].value).toBe('8')
+    tap(inputs[1], 'Increase')
+    expect(row()).toMatchObject({ r: 9, repEntered: { L: true, R: true } })
+  })
+
+  it('preserves the warm-up count and independent L/R inputs', () => {
+    const e = entry()
+    e.target.side = true
+    const side = () => ({ w: 20, r: 5, done: false })
+    const sides = () => ({ w: 20, r: 10, done: false, sides: { L: side(), R: side() } })
+    e.sets = [{ ...sides(), phase: 'warmup' }, sides()]
+    mount(e, pref, 'cards')
+    const inputs = [...container.querySelectorAll('input')].filter(input => /Reps/i.test(input.getAttribute('aria-label') || ''))
+    expect(inputs.map(input => input.value)).toEqual(['5', '5', '', ''])
+    type(inputs[2], '12')
+    const work = useStore.getState().S.active.entries[0].sets[1]
+    expect(work.sides.L.r).toBe(12)
+    expect(work.sides.R.r).toBe(5)
+    expect(inputs[2].value).toBe('12')
+    expect(inputs[3].value).toBe('')
   })
 })

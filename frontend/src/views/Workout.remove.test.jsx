@@ -7,6 +7,9 @@ import Workout, { removeActiveExercise } from './Workout.jsx'
 import { DEF, useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { LANGS, DERIVED_LOCALES } from '../lib/i18n-core.js'
+import { ensureWatchSet, patchSetIn } from '../lib/watch-sync.js'
+import { buildCompletedWorkout } from '../lib/finish-workout.js'
+import { makeSideSet, syncSideAggregate } from '../lib/workout-model.js'
 
 vi.mock('../lib/sound.js', () => ({ prepareAudio: vi.fn(), beep: vi.fn(), vibrate: vi.fn(), alertBuzz: vi.fn(), unlock: vi.fn() }))
 vi.mock('../lib/api.js', () => ({ api: vi.fn(() => Promise.resolve({})) }))
@@ -245,6 +248,29 @@ describe('remove-exercise edge cases', () => {
     const A = useStore.getState().S.active
     expect(A.entries.map(e => e.id)).toEqual(['b', 'c'])
     expect(A.entries[A.cur].id).toBe('c')
+  })
+
+  it('records an explicit ADP removal so a delayed limb cannot rebuild it', () => {
+    const cfg = { id: '0025', prog: 'adp', sets: 3, reps: 12, repsMin: 8, weight: 50, inc: 2.5, mode: 'reps' }
+    const pair = syncSideAggregate(makeSideSet({ sid: 'pair', w: 50, r: 24 }))
+    pair.sides.L = { w: 50, r: 12, done: true, at: 20 }
+    pair.sides.R = { w: 50, r: 12, done: false }
+    setActive([{ id: cfg.id, rid: 'r', target: { ...cfg }, planned: { ...cfg, policy: 'adp', adpGoal: null }, sets: [pair] }])
+
+    act(() => { removeActiveExercise(0) })
+
+    const active = useStore.getState().S.active
+    expect(active.entries).toHaveLength(0)
+    expect(active.adpDeferred).toMatchObject([{ id: cfg.id, removed: true }])
+    expect(ensureWatchSet({ active }, { exId: cfg.id, sid: 'pair', entryIdx: 0, setIdx: 0, side: 'R' }, null,
+      { w: 50, r: 12, unit: 'kg', done: true, at: 30 })).toBe(false)
+    expect(active.entries).toHaveLength(0)
+
+    const w = buildCompletedWorkout({ ...active, d: '2026-12-01', start: 1 }, { end: 40 })
+    expect(w.adpDeferred).toMatchObject([{ id: cfg.id, removed: true }])
+    expect(patchSetIn({ unit: 'kg', workouts: [w] }, { wid: w.id, exId: cfg.id, sid: 'pair', entryIdx: 0, setIdx: 0, side: 'R' },
+      { w: 50, r: 12, unit: 'kg', done: true, at: 30 })).toBe(false)
+    expect(w.entries).toHaveLength(0)
   })
 
   it('persists the shortened active session for reload without changing completed history', () => {

@@ -3,7 +3,13 @@
 // "more" button per exercise; each flag brings one of the old always-visible groups back.
 // Lives in its own module so views can read it without the store — the store's DEF only
 // references it.
+import { isWarmupRow, isRestPauseSet, isSideSet, setSideField } from './workout-model.js'
+import { numberInputValue } from './number-input.js'
+
 export const WC_DEFAULT = Object.freeze({
+  hideSuggestedReps: false,
+  hideSuggestedRepsWatches: false,
+  hideSuggestedRepsWidgets: false,
   steppers: true,         // +/- buttons on every weight/reps/effort field
   setShortcuts: false,    // "+ Drop" / "+ Burst" chips on every set and the warm-up/remove/add row
   pairButtons: false,     // "Make superset with previous/next" in the exercise header
@@ -18,4 +24,41 @@ export const WC_DEFAULT = Object.freeze({
 
 export function workoutControls(S) {
   return { ...WC_DEFAULT, ...((S && S.wc) || {}) }
+}
+
+// A rest-pause or cluster row's reps are a total across its bursts, not a suggestion.
+export function hasSuggestedReps(row, side) {
+  const value = side ? row?.sides?.[side] : row
+  return !!(value && !value.done && !isWarmupRow(row) && !isRestPauseSet(value)
+    && !row.repEntered?.[side || 'set'])
+}
+
+export function hidesSuggestedReps(S, row, side, preference = 'hideSuggestedReps') {
+  return !!(S?.wc?.[preference] && !S.active?.editingWorkoutId && !S.active?.backfill && hasSuggestedReps(row, side))
+}
+
+// Keep actual entries distinct even if a surface is enabled later in the session.
+export function tracksRepEntry(S) {
+  return !!S?.active && !S.active.editingWorkoutId && !S.active.backfill
+}
+
+export function blankRepKeys(S, row, preference) {
+  return (isSideSet(row) ? ['L', 'R'] : ['set'])
+    .filter(key => hidesSuggestedReps(S, row, key === 'set' ? null : key, preference))
+}
+
+export function withEnteredReps(row, side) {
+  return { ...row, repEntered: { ...row.repEntered, [side || 'set']: true } }
+}
+
+// A queued blank tick must not erase reps entered on another surface in the meantime.
+export function withBlankReps(row, keys) {
+  if (!Array.isArray(keys)) return row
+  for (const key of keys) {
+    const side = key === 'set' && !isSideSet(row) ? null : key === 'L' || key === 'R' ? key : undefined
+    if (side === undefined || !hasSuggestedReps(row, side)) continue
+    const r = numberInputValue('')
+    row = withEnteredReps(side ? setSideField(row, side, 'r', r) : { ...row, r }, side)
+  }
+  return row
 }

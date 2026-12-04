@@ -2258,7 +2258,7 @@ export function swapActiveWorkoutExercise(index, { askCoach } = {}) {
   const asBackup = ex => {
     const cur = S().active?.entries?.[index]
     return cur && (cur.target?.subs || []).includes(ex.id)
-      ? backupSlotConfig({ ...plannedConfigOf(cur), id: cur.id }, ex.id, S(), cur.rid, id => !!EXIDX[id], cur.sets.some(s => s.done === true) ? false : cur.planned?.first)
+      ? backupSlotConfig({ ...plannedConfigOf(cur), id: cur.id }, ex.id, S(), cur.rid, id => !!EXIDX[id], cur.sets.some(hasCompletedWork) ? false : cur.planned?.first)
       : null
   }
   const picker = exercisePicker((ex, quick) => quick ? swapTo(ex, asBackup(ex) || pickedExerciseConfig(ex.id, undefined, S())) : exConfigSheet(ex, null, cfg => swapTo(ex, cfg), null, null, asBackup(ex), null, t('Use in this workout'), { freestyle: (S().routines || []).some(r => r.id === active.entries[index].rid) ? false : 'add' }), { title: t('Swap exercise'), like: active.entries[index].id, backups: active.entries[index].target?.subs, askCoach })
@@ -2279,7 +2279,7 @@ export function swapActiveWorkoutToBackup(index, backupId) {
   const current = st.active?.entries?.[index]
   const ex = EXIDX[backupId]
   if (!current || !ex || backupId === current.id) return
-  const cfg = backupSlotConfig({ ...plannedConfigOf(current), id: current.id }, backupId, st, current.rid, id => !!EXIDX[id], current.sets.some(s => s.done === true) ? false : current.planned?.first)
+  const cfg = backupSlotConfig({ ...plannedConfigOf(current), id: current.id }, backupId, st, current.rid, id => !!EXIDX[id], current.sets.some(hasCompletedWork) ? false : current.planned?.first)
   commitActiveSwap(index, ex, cfg)
 }
 
@@ -2292,7 +2292,7 @@ function commitActiveSwap(index, ex, cfg) {
   // session-wide one). A slot with no `rid` is freestyle.
   const slotRoutine = current.rid ? st.routines.find(r => r.id === current.rid) : null
   // Same rows the add flow builds (buildSessionEntry).
-  const logged = (current.sets || []).some(set => set.done === true)
+  const logged = (current.sets || []).some(hasCompletedWork)
   const built = buildSessionEntry(st, ex.id, cfg, slotRoutine, current, logged ? false : current.planned?.first)
   const replacement = {
     id: ex.id,
@@ -2311,7 +2311,7 @@ function commitActiveSwap(index, ex, cfg) {
     // occurrence can be replaced or a new entry shifts those indexes.
     ui().stopWork()
     let swapped = null
-    update(state => { swapped = swapActiveExercise(state.active, index, replacement, options) }, true)
+    update(state => { swapped = swapActiveExercise(state.active, index, replacement, { ...options, profileUnit: state.unit || 'kg' }) }, true)
     // The rest keeps running through a swap (Discord, tharun_01: the countdown and Skip went
     // away until the next set). Only its pointer follows the entries: an insert shifts the
     // ones after it, and a rest whose own set was just replaced in place no longer has that row.
@@ -2442,9 +2442,9 @@ const weightlessOf = (c, mode, bw) => mode === 'reps' && bw && !(Number(c.weight
 const backoffOffered = (c, mode, ex, bw) => mode === 'reps' && !bw && !isAssisted({ ...c, id: ex.id })
   && !(Array.isArray(c.pyramid) && c.pyramid.length) && c.intensifier?.type !== 'restpause'
 
-// Double and triple progression both climb a rep range (`repsMin`..`reps`), so the sheet keeps it
-// normalised for either.
-const climbsRange = policy => policy === 'double' || policy === 'steady' || policy === 'triple'
+// Double, triple and ADP progression all climb a rep range (`repsMin`..`reps`), so the sheet
+// keeps it normalised for each.
+const climbsRange = policy => policy === 'double' || policy === 'steady' || policy === 'triple' || policy === 'adp'
 // Triple progression's set ceiling while it is being edited: never below the starting sets.
 const setsMaxOf = c => Math.max(Math.max(1, Math.round(c.sets) || 1), Math.min(MAX_TRIPLE_SETS, Math.round(c.setsMax) || 0))
 
@@ -2453,7 +2453,7 @@ function ProgressionFields({ ex, mode, c, setC, routine, unit, perSide, bw, fall
   // reps and then sets on its own (the rep ceiling below), and has no load to finish the cycle
   // with, so it is not offered there.
   // Undulating days and shorter rests move a load too, so the same holds for them.
-  const LOADED_ONLY = ['triple', 'undulating', 'density']
+  const LOADED_ONLY = ['triple', 'adp', 'undulating', 'density']
   const options = (POLICIES_FOR[mode] || ['off']).filter(p => !LOADED_ONLY.includes(p) || !bw || c.weight > 0 || c.prog === p)
   if (options.length < 2) return null
   const inherited = policyFor({ id: ex.id }, routine, mode, fallback)
@@ -2464,7 +2464,7 @@ function ProgressionFields({ ex, mode, c, setC, routine, unit, perSide, bw, fall
   // (Workout.jsx openProgressionSettings). It said "Follow the routine (Linear progression)".
   const active = freestyle === 'add' || (freestyle && !c.prog) ? 'off' : policyFor({ ...c, id: ex.id }, routine, mode, fallback)
   const inc = progressionStepOf(c, mode, ex, unit)
-  const canBackoff = backoffOffered(c, mode, ex, bw)
+  const canBackoff = active !== 'adp' && backoffOffered(c, mode, ex, bw)
   const backoff = canBackoff && c.backoff === true
   const weightless = weightlessOf(c, mode, bw)
   const invalid = !progressionStepIsValid(inc, active, backoff, weightless)
@@ -2474,7 +2474,7 @@ function ProgressionFields({ ex, mode, c, setC, routine, unit, perSide, bw, fall
     : ''
   const stride = mode === 'reps' && perSide ? 2 : 1
   const range = climbsRange(active) ? normalizeRepRange(c.reps, c.repsMin, stride) : null
-  const epleyEligible = mode === 'reps' && !isBw({ ...c, id: ex.id }) && (active === 'linear' || climbsRange(active))
+  const epleyEligible = mode === 'reps' && active !== 'adp' && !isBw({ ...c, id: ex.id }) && (active === 'linear' || climbsRange(active))
   // What is typed is shown as typed, 0 for an emptied field included: shown as the default 90
   // instead, the field could not be emptied to type a new percentage.
   const deloadPercent = Math.round((c.deloadFactor != null && Number.isFinite(Number(c.deloadFactor)) ? Number(c.deloadFactor) : 0.9) * 100)
@@ -2748,7 +2748,7 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
     if (c.inc > 0) prog.inc = c.inc
     // Epley deloading is configurable per occurrence, but the default stays omitted so older
     // plans retain their compact shape and keep the existing 90% behaviour.
-    if (mode === 'reps' && !bw && (activePolicy === 'linear' || climbsRange(activePolicy))) {
+    if (mode === 'reps' && activePolicy !== 'adp' && !bw && (activePolicy === 'linear' || climbsRange(activePolicy))) {
       const deloadFactor = Math.max(0.5, Math.min(0.95, Number(c.deloadFactor) || 0.9))
       if (deloadFactor !== 0.9) prog.deloadFactor = deloadFactor
     }
@@ -2848,7 +2848,7 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
       // decided here, in the plan, not re-decided live each time you train it.
       if (!list.length && c.intensifier && c.intensifier.type) out.intensifier = intensifierToSave(c.intensifier)
       // Back-off sets: written only when on, and only where the sheet offered them.
-      if (c.backoff === true && backoffOffered(out, 'reps', ex, bw) && isBackoff({ ...out, backoff: true })) out.backoff = true
+      if (activePolicy !== 'adp' && c.backoff === true && backoffOffered(out, 'reps', ex, bw) && isBackoff({ ...out, backoff: true })) out.backoff = true
       // A pyramid has its own Max set for this, so the flag is not offered (or kept) there.
       if (!list.length) Object.assign(out, withFailure)
       saveAs(out)
@@ -4145,8 +4145,10 @@ function dailyCheckinSheet(routineIds, opts) {
 }
 // `opts` from the Apple Watch (lib/watch-sync.js): a session started there keeps the watch's id,
 // so the sets ticked on it find it, and its start time, however late the phone hears of it.
-export function beginWorkout(routineIds, bw, { id = null, start = null, lead = null, lighter = null } = {}) {
-  const st = S()
+export function beginWorkout(routineIds, bw, { id = null, start = null, lead = null, lighter = null, adpTargetRirEnabled } = {}) {
+  const current = S()
+  const captured = typeof adpTargetRirEnabled === 'boolean'
+  const st = captured ? { ...current, targetRirEnabled: adpTargetRirEnabled } : current
   // The leftovers keep their own routine's `rid`, so the history reads them back per routine;
   // the session stays today's (routineIds), so the plan and the queue count today only.
   const first = leadEntries(st, lead)
@@ -4162,6 +4164,7 @@ export function beginWorkout(routineIds, bw, { id = null, start = null, lead = n
       routineIds: rids,
       name: routines.length ? deriveSessionName(routines.map(r => r.name)) : first.length ? deriveSessionName(lead.routines.map(r => r.name)) : t('Freestyle'),
       bw: bw || null, cur: 0, entries,
+      ...(captured ? { adpTargetRirEnabled } : {}),
       // Snapshot the layout at start so the header ⋮ can change it for this session only —
       // changing the saved default (Settings → Workout view) mid-session leaves it alone.
       workoutView: st.workoutView || 'cards',
@@ -4904,6 +4907,7 @@ function doFinishWorkout({ end: endAt, auto, kcal } = {}) {
   const lastTick = Math.max(0, ...(A.entries || []).flatMap(e => e.sets || []).map(x => (x && x.done && Number.isFinite(x.at) ? x.at : 0)))
   const tappedAt = !past && !auto && Number(endAt) > 0 ? Math.max(Number(A.start) || 0, lastTick, Math.min(Date.now(), Number(endAt))) : null
   const w = buildCompletedWorkout(A, {
+    unit: st.unit || 'kg',
     end: past ? backfillEnd(A) : autoEnd || (tappedAt ? sessionEnd(A, tappedAt) : sessionEnd(A)),
     prs,
     snapshotFor: e => isCustomEx(EXIDX[e.id]) ? exerciseMuscleSnapshot(EXIDX[e.id]) : null,

@@ -11,6 +11,7 @@ import { barTypeWeight } from './bar.js'
 import { mergeStates, stampChange } from './sync-merge.js'
 import { buildCompletedWorkout } from './finish-workout.js'
 import { buildSnapshot } from './watch-sync.js'
+import { applyAdpLiveWeights, stampAdpAnchor } from './progression.js'
 import * as coachPayload from '../../../api/coach/core/payload.js'
 
 const BENCH = EXDB.find(e => e.eq === 'barbell' && /bench press/.test(e.n)).id
@@ -294,4 +295,31 @@ describe('workoutGymLabel', () => {
     expect(workoutGymLabel(S, at({ id: 'g1', name: 'Home' }))).toBe('Garage')
     expect(workoutGymLabel(S, at({ id: 'g9', name: 'Hotel gym' }))).toBe('Hotel gym')
   })
+})
+
+
+it('ADP gym switch preserves manual weight and re-evaluates from the factual anchor', () => {
+  const S = before()
+  S.dumbbells = { kg: { weights: [50, 55] } }
+  S.active = { id: 'a', entries: [{
+    id: CURL,
+    target: { reps: 12, repsMin: 8, weight: 50, dbLoad: 'each' },
+    planned: { policy: 'adp', reps: 12, repsMin: 8, adpGoal: null },
+    sets: [{ w: 50, r: 14, done: true }, { w: 50, r: 12, done: false }, { w: 55, r: 12, done: false, weightOrigin: 'manual' }],
+  }] }
+  const e = S.active.entries[0]
+  stampAdpAnchor(e)
+  applyAdpLiveWeights(S)
+  expect(e.sets.map(r => r.w)).toEqual([50, 55, 55])
+  S.dumbbells = { kg: { weights: [50, 57.5, 62.5] } }
+  reRoundOpenSets(S)
+  applyAdpLiveWeights(S)
+  const rows = S.active.entries[0].sets
+  expect(rows.map(r => r.w)).toEqual([50, 57.5, 55])
+  expect(rows[1]).not.toHaveProperty('weightOrigin')
+  expect(rows[2].weightOrigin).toBe('manual')
+  rows[0].done = false
+  stampAdpAnchor(S.active.entries[0])
+  applyAdpLiveWeights(S)
+  expect(S.active.entries[0].sets.map(r => r.w)).toEqual([50, 50, 55])
 })

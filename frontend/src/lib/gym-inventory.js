@@ -33,6 +33,7 @@ import { t } from './i18n-core.js'
 import { dropGrid } from './plates.js'
 import { exConverted } from './ex-unit.js'
 import { modeOf } from './history.js'
+import { WEIGHT_ORIGIN_MANUAL, syncSideAggregate } from './workout-model.js'
 
 export const INV_KEYS = ['plates', 'dumbbells', 'barDefaults', 'stackWeights']
 // The fields whose entries carry their own `_ts` (per unit, per exercise).
@@ -235,17 +236,23 @@ export function reRoundOpenSets(S) {
       const n = tidy(Number(grid(v)))
       return Number.isFinite(n) && n > 0 ? n : w
     }
+    // ADP's store pass recomputes its own recommendations on the new grid.
+    const protectedLoad = row => e.planned?.policy === 'adp' && (row.adpWeight || row.weightOrigin === WEIGHT_ORIGIN_MANUAL)
     let touched = false
     const sets = e.sets.map(s => {
       if (!isMap(s)) return s
       if (s.sides && isMap(s.sides.L) && isMap(s.sides.R)) {
         if (s.sides.L.done || s.sides.R.done || s.done) return s
-        const L = snap(s.sides.L.w), R = snap(s.sides.R.w), w = snap(s.w)
+        const keepL = protectedLoad(s.sides.L), keepR = protectedLoad(s.sides.R)
+        const L = keepL ? s.sides.L.w : snap(s.sides.L.w)
+        const R = keepR ? s.sides.R.w : snap(s.sides.R.w)
+        const w = keepL || keepR ? s.w : snap(s.w)
         if (L === s.sides.L.w && R === s.sides.R.w && w === s.w) return s
         touched = true; moved++
-        return { ...s, w, sides: { ...s.sides, L: { ...s.sides.L, w: L }, R: { ...s.sides.R, w: R } } }
+        const next = { ...s, w, sides: { ...s.sides, L: { ...s.sides.L, w: L }, R: { ...s.sides.R, w: R } } }
+        return keepL || keepR ? syncSideAggregate(next) : next
       }
-      if (s.done === true) return s
+      if (s.done === true || protectedLoad(s)) return s
       const w = snap(s.w)
       if (w === s.w) return s
       touched = true; moved++

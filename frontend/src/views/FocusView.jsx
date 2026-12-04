@@ -2,12 +2,13 @@ import { TempoTag, tempoGuideSheet } from '../components/Tempo.jsx'
 import { tempoOf, guideReps } from '../lib/tempo.js'
 import { useEffect, useState } from 'react'
 import { useStore } from '../store/useStore.js'
+import { hasSuggestedReps, tracksRepEntry, hidesSuggestedReps, withEnteredReps } from '../lib/workout-controls.js'
 import { useUI } from '../store/useUI.js'
 import { exOr } from '../lib/exercises.js'
 import { clampIncline, INCLINE_MAX, INCLINE_STEP, clampLevel, LEVEL_MAX, cardioCol } from '../lib/incline.js'
 import { exerciseNameClass, exerciseNameFor, t } from '../lib/i18n.js'
 import { fmtDate, fmtNum, fmtPlate, exerciseNameText } from '../lib/format.js'
-import { targetRirLabel } from '../lib/target-rir.ts'
+import { targetRirLabel, adpRirCueLabel } from '../lib/target-rir.ts'
 import { EFFORT, effortOf, warmupEffortOn, modeOf } from '../lib/history.js'
 import { pinnedNoteFor, setsRepsOf } from '../lib/history.js'
 import { sessionHistory } from '../lib/backfill.js'
@@ -153,7 +154,15 @@ export default function FocusView({
   const locked = !set.done && setIdx > firstOpenSet
   const readOnly = set.done || locked
   const mode = modeOf({ ...(entry.target || {}), id: entry.id })
-  const rirGoal = S.targetRirEnabled === true && mode === 'reps' ? targetRirLabel(entry.planned || entry.target, effortOf(S)) : ''
+  // ADP follows the set on screen: silent on warm-ups, upper aim on the first work row, lower after.
+  const rirGoal = (() => {
+    if (mode !== 'reps') return ''
+    if (entry.planned?.policy !== 'adp')
+      return S.targetRirEnabled === true ? targetRirLabel(entry.planned || entry.target, effortOf(S)) : ''
+    if (isWarmupRow(set)) return ''
+    const anchor = entry.sets.findIndex(s => s.done && s.adpAnchor === true)
+    return adpRirCueLabel(entry.planned.adpGoal, effortOf(S), anchor < 0 || setIdx === anchor)
+  })()
   const effort = effortOf(S)
   const effortField = EFFORT[effort]?.f
   const effortValue = effortField ? set[effortField] ?? null : null
@@ -206,7 +215,8 @@ export default function FocusView({
         stampAdpZero(next.sides[side], prev, true, meta?.blank === true ? false : meta?.blank === false || (value === 0 && prev > 0) ? true : undefined)
         return syncSideAggregate(next)
       }
-      return field === 'r' && entry.planned?.policy === 'adp' && !isWarmupRow(row) ? markAdpRepEdited(next, side) : next
+      const edited = field === 'r' && entry.planned?.policy === 'adp' && !isWarmupRow(row) ? markAdpRepEdited(next, side) : next
+      return field === 'r' && !readOnly && tracksRepEntry(S) && hasSuggestedReps(row, side) ? withEnteredReps(edited, side) : edited
     })
     const sideDrops = dropsOf(sideSet).length ? dropsOf(sideSet) : Array.isArray(sideSet.drops) ? sideSet.drops : []
     const sideBursts = clustersOf(sideSet).length ? clustersOf(sideSet) : Array.isArray(sideSet.clusters) ? sideSet.clusters : []
@@ -220,7 +230,8 @@ export default function FocusView({
       </div>
       <Stepper label={t('Load ({0})', S.unit)} ariaLabel="load" value={sideSet.w || 0} step={loadStep} onStep={stepLoad} disabled={readOnly || sideSet.done}
         reportInput onChange={(value, meta) => change('w', value, meta)} />
-      <Stepper label={t('Reps')} ariaLabel="reps" value={sideSet.r || 0} step={1} decimal={false} disabled={readOnly || sideSet.done}
+      <Stepper label={t('Reps')} ariaLabel="reps" value={hidesSuggestedReps(S, set, side) ? '' : (sideSet.r || 0)} onStep={hidesSuggestedReps(S, set, side) ? () => sideSet.r || 0 : undefined} step={1} decimal={false} disabled={readOnly || sideSet.done}
+        commitSame={!readOnly && tracksRepEntry(S) && hasSuggestedReps(set, side)}
         onChange={value => change('r', value)} />
       <div className="focus-extras">
         {sideDrops.map((drop, index) => <div className="focus-extra" key={`drop-${index}`}>
@@ -351,7 +362,7 @@ export default function FocusView({
         {pinnedNote && <div className="focus-note pinned"><Icon name="flag" />{t('From {0}:', fmtDate(pinnedNote.d, true))} {pinnedNote.note}</div>}
         {entry.note && <div className="focus-note">{entry.note}</div>}
         {last && <div className="focus-last">{t('Last time')} · {fmtDate(last.d)}</div>}
-        {guidance && <button className="focus-guidance" onClick={onProgressionSettings}><Icon name="lightbulb" />{t(guidance.policyLabel)}</button>}
+        {guidance && <button className="focus-guidance" onClick={onProgressionSettings}><Icon name="lightbulb" />{t(guidance.policyLabel)}{entry.plan?.policy === 'adp' && <> · {t(...guidance.why)}</>}</button>}
       </div>
       <Prescription entry={entry} setIdx={setIdx} unit={S.unit} fallbackRest={S.restSec}>
         {rirGoal && <span className="focus-badge">{t('Target {0}', rirGoal)}</span>}
@@ -385,7 +396,8 @@ export default function FocusView({
               onClick={() => onStartTimed(setIdx, onProgress)}>{t('Start')}</Button>
           </div> : mode === 'distance' ? <Stepper label={t('Metres')} ariaLabel="metres" value={set.m || 0} step={5} decimal={false} disabled={readOnly}
             onChange={value => onField(setIdx, 'm', value)} />
-            : <Stepper label={t('Reps')} ariaLabel="reps" value={set.r || 0} step={1} decimal={false} disabled={readOnly}
+            : <Stepper label={t('Reps')} ariaLabel="reps" value={hidesSuggestedReps(S, set) ? '' : (set.r || 0)} onStep={hidesSuggestedReps(S, set) ? () => set.r || 0 : undefined} step={1} decimal={false} disabled={readOnly}
+              commitSame={!readOnly && tracksRepEntry(S) && hasSuggestedReps(set)}
             onChange={value => onField(setIdx, 'r', value)} />}</>}
         </>}
         <div className="focus-extras">

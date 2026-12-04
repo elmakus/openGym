@@ -88,7 +88,7 @@ module CoreTest {
         var ev = Core.tick(s, 0, 1, null, 100.0, 5.0, null, null);
         Test.assert(Core.same(ev["unit"], "lb"));
         var packed = Core.pack(ev);
-        Test.assert(Core.same(Core.evField(packed, 20), "lb"));
+        Test.assert(Core.same(Core.evField(packed, 21), "lb"));
         Test.assert(Core.same(Core.unpack(packed)["unit"], "lb"));
         // a hold has no weight, so no unit
         var hold = Core.emptyState();
@@ -113,6 +113,7 @@ module CoreTest {
         later["active"]["unit"] = "lb";
         Core.applySnapshot(s, later);
         Test.assertEqual(s["p"].size(), 1);
+        Test.assert(Core.toF(coreRow(s, 0, 1)["w"]) > 220.45 && Core.toF(coreRow(s, 0, 1)["w"]) < 220.48);
         Core.refill(s, true);
         Test.assertEqual(s["ob"].size(), 1);
         var sent = Core.unpack(s["ob"][0]);
@@ -130,7 +131,7 @@ module CoreTest {
     }
 
     //! A correction is in the current shown unit after the pending load is converted.
-    (:test)
+    (:test, :fixui)
     function aCorrectionUsesTheConvertedUnit(logger as Test.Logger) as Boolean {
         var s = Core.emptyState();
         var snap = coreSnap();
@@ -148,6 +149,73 @@ module CoreTest {
         return true;
     }
 
+    //! A rep-only correction of a legacy unitless pending load keeps its number unlabelled in the
+    //! event and the pending tick; a weight the lifter changes is a new entry in the shown unit.
+    (:test, :fixui)
+    function aRepOnlyCorrectionDoesNotLabelALegacyUnitlessPendingLoad(logger as Test.Logger) as Boolean {
+        var s = Core.emptyState();
+        Core.applySnapshot(s, coreSnap());
+        s["p"]["e0:0025#1"] = [70.0, 5.0, Core.nowMs(), null];
+        var lb = coreSnap();
+        lb["unit"] = "lb";
+        lb["active"]["unit"] = "lb";
+        Core.applySnapshot(s, lb);
+        Test.assertEqual(Core.toF(coreRow(s, 0, 1)["w"]), 70.0);
+        var ev = Core.fix(s, 0, 1, null, 70.0, 6.0, null, null);
+        Test.assert(!ev.hasKey("w"));
+        Test.assert(!ev.hasKey("unit"));
+        Test.assertEqual(ev["r"], 6.0);
+        var pending = s["p"]["e0:0025#1"];
+        Test.assertEqual(Core.toF(pending[0]), 70.0);
+        Test.assert(pending.size() <= 6 || pending[6] == null);
+        // the same snapshot, with no unit change, cannot label it either
+        var same = Core.emptyState();
+        Core.applySnapshot(same, coreSnap());
+        same["p"]["e0:0025#1"] = [70.0, 5.0, Core.nowMs(), null];
+        Core.applySnapshot(same, coreSnap());
+        Test.assert(!Core.fix(same, 0, 1, null, 70.0, 6.0, null, null).hasKey("w"));
+        var typed = Core.fix(s, 0, 1, null, 75.0, 6.0, null, null);
+        Test.assertEqual(typed["w"], 75.0);
+        Test.assert(Core.same(typed["unit"], "lb"));
+        Test.assert(Core.same(s["p"]["e0:0025#1"][6], "lb"));
+        return true;
+    }
+
+    (:test, :fixui)
+    function aRepOnlyCorrectionDoesNotLabelALegacyUnitlessZeroLoad(logger as Test.Logger) as Boolean {
+        var s = Core.emptyState();
+        Core.applySnapshot(s, coreSnap());
+        s["p"]["e0:0025#1"] = [0.0, 5.0, Core.nowMs(), null];
+        Core.applySnapshot(s, coreSnap());
+        var ev = Core.fix(s, 0, 1, null, 0.0, 6.0, null, null);
+        Test.assert(!ev.hasKey("w"));
+        Test.assert(!ev.hasKey("unit"));
+        Test.assert(!ev.hasKey("zeroEntered"));
+        Test.assertEqual(ev["r"], 6.0);
+        var pending = s["p"]["e0:0025#1"];
+        Test.assertEqual(Core.toF(pending[0]), 0.0);
+        Test.assert(pending.size() <= 6 || pending[6] == null);
+        return true;
+    }
+
+    //! A rep-only correction of a known pending load stays in the unit it now shows.
+    (:test, :fixui)
+    function aRepOnlyCorrectionKeepsTheUnitOfAKnownPendingLoad(logger as Test.Logger) as Boolean {
+        var s = Core.emptyState();
+        Core.applySnapshot(s, coreSnap());
+        Core.tick(s, 0, 1, null, 100.0, 5.0, null, null);
+        var lb = coreSnap();
+        lb["unit"] = "lb";
+        lb["active"]["unit"] = "lb";
+        Core.applySnapshot(s, lb);
+        var w = Core.toF(coreRow(s, 0, 1)["w"]);
+        Test.assert(w > 220.46 && w < 220.47);
+        var ev = Core.fix(s, 0, 1, null, w, 6.0, null, null);
+        Test.assertEqual(ev["w"], w);
+        Test.assert(Core.same(ev["unit"], "lb"));
+        return true;
+    }
+
     //! A zero the lifter stepped to goes out with zeroEntered (ADP); an ordinary tick of a zero
     //! (the snapshot's default) and a positive weight never carry the proof, and the outbox keeps
     //! it until the phone has the event.
@@ -159,8 +227,10 @@ module CoreTest {
         Test.assert(Core.isTrue(ev["zeroEntered"]));
         Test.assertEqual(ev["w"], 0.0);
         var packed = Core.pack(ev);
-        Test.assert(Core.isTrue(Core.evField(packed, 19)));
+        Test.assert(Core.isTrue(Core.evField(packed, 20)));
         Test.assert(Core.isTrue(Core.unpack(packed)["zeroEntered"]));
+        var pending = s["p"]["e0:0025#1"];
+        Test.assert(pending[4] == null && Core.isTrue(pending[5]) && Core.same(pending[6], "kg"));
 
         var plain = Core.emptyState();
         Core.applySnapshot(plain, coreSnap());
@@ -173,6 +243,106 @@ module CoreTest {
         var blank = Core.emptyState();
         Core.applySnapshot(blank, coreSnap());
         Test.assert(!Core.tickZero(blank, 0, 1, null, null, 8.0, null, null).hasKey("zeroEntered"));
+        return true;
+    }
+
+    //! A tick of the phone's verified displayed zero goes out with zeroEntered too (ADP
+    //! zeroIntent); another row's proof, a positive weight, a done row, or the other side's
+    //! never does.
+    (:test)
+    function zeroEnteredForTheDisplayedVerifiedZero(logger as Test.Logger) as Boolean {
+        var s = Core.emptyState();
+        var snap = coreSnap();
+        snap["active"]["entries"][0]["sets"][1]["zeroIntent"] = true;
+        Core.applySnapshot(s, snap);
+        var ev = Core.tick(s, 0, 1, null, 0.0, 8.0, null, null);
+        Test.assert(Core.isTrue(ev["zeroEntered"]));
+        Test.assertEqual(ev["w"], 0.0);
+
+        var other = Core.emptyState();
+        var ago = coreSnap();
+        ago["active"]["entries"][1]["sets"][0]["zeroIntent"] = true;
+        Core.applySnapshot(other, ago);
+        Test.assert(!Core.tick(other, 0, 1, null, 0.0, 8.0, null, null).hasKey("zeroEntered"));
+
+        var heavy = Core.emptyState();
+        var hsnap = coreSnap();
+        hsnap["active"]["entries"][0]["sets"][1]["zeroIntent"] = true;
+        Core.applySnapshot(heavy, hsnap);
+        Test.assert(!Core.tick(heavy, 0, 1, null, 2.5, 8.0, null, null).hasKey("zeroEntered"));
+
+        var done = Core.emptyState();
+        var dsnap = coreSnap();
+        dsnap["active"]["entries"][0]["sets"][0]["zeroIntent"] = true;
+        Core.applySnapshot(done, dsnap);
+        Test.assert(!Core.hasZeroIntent(coreRow(done, 0, 0), null));
+
+        var ps = Core.emptyState();
+        Core.applySnapshot(ps, coreSnap());
+        coreRow(ps, 0, 1)["sides"] = {
+            "L" => { "w" => 0.0, "r" => 8, "done" => false, "zeroIntent" => true },
+            "R" => { "w" => 0.0, "r" => 8, "done" => false }
+        };
+        Test.assert(Core.isTrue(Core.tick(ps, 0, 1, "L", 0.0, 8.0, null, null)["zeroEntered"]));
+        Test.assert(!Core.tick(ps, 0, 1, "R", 0.0, 8.0, null, null).hasKey("zeroEntered"));
+        return true;
+    }
+
+    (:test)
+    function packedAdpSnapshotPreservesNumbersAndSideProof(logger as Test.Logger) as Boolean {
+        var s = Core.emptyState();
+        var snap = coreSnap();
+        var e = snap["active"]["entries"][0];
+        e["adp"] = true;
+        // A completed weighted set, a bilateral row with proof only for L,
+        // and an open row with no captured weight or count.
+        e["sets"] = [
+            ["done", 60.5, 8, 100000, 1],
+            ["pair", 0, 16, "", 0, 0, 8, 12, 0, 8, 4],
+            ["missing", "", "", "", 6],
+            ["equal", 0, 16, "", 0, 0, 8, 12]
+        ];
+        Core.applySnapshot(s, snap);
+        Test.assertEqual(coreRow(s, 0, 0)["at"], 1761742900000l);
+        Test.assertEqual(coreRow(s, 0, 0)["w"], 60.5);
+        Test.assert(Core.isTrue(coreRow(s, 0, 0)["done"]));
+        Test.assertEqual(coreRow(s, 0, 1)["sid"], "pair");
+        Test.assert(Core.hidesReps(Core.repRow(coreRow(s, 0, 1), "L")));
+        Test.assert(Core.hasZeroIntent(coreRow(s, 0, 1), "L"));
+        Test.assert(!Core.hasZeroIntent(coreRow(s, 0, 1), "R"));
+        Test.assert(coreRow(s, 0, 2)["w"] == null);
+        Test.assert(coreRow(s, 0, 2)["r"] == null);
+        Test.assert(Core.isTrue(coreRow(s, 0, 2)["warmup"]));
+        var left = Core.tick(s, 0, 1, "L", 0.0, 8.0, null, null);
+        Test.assert(Core.isTrue(left["zeroEntered"]));
+        Test.assertEqual(left["sid"], "pair");
+        var right = Core.tick(s, 0, 1, "R", 0.0, null, null, null);
+        Test.assert(!Core.isTrue(right["zeroEntered"]));
+        Test.assert(Core.isTrue(right["blankR"]));
+        Test.assertEqual(right["sid"], "pair");
+        Test.assert(Core.hasZeroIntent(coreRow(s, 0, 3), "L"));
+        Test.assert(Core.hasZeroIntent(coreRow(s, 0, 3), "R"));
+        var equalLeft = Core.tick(s, 0, 3, "L", 0.0, 7.0, null, null);
+        Test.assert(Core.isTrue(equalLeft["zeroEntered"]));
+        Test.assertEqual(equalLeft["sid"], "equal");
+        Test.assertEqual(Core.repRow(coreRow(s, 0, 3), "R")["r"], 8);
+        Test.assert(!Core.isTrue(Core.repRow(coreRow(s, 0, 3), "R")["done"]));
+        return true;
+    }
+
+    //! A snapshot from before the tick does not undo it; one that shows it done clears it.
+    (:test)
+    function hiddenRepTickSurvivesThePackedQueue(logger as Test.Logger) as Boolean {
+        var s = Core.emptyState();
+        Core.applySnapshot(s, coreSnap());
+        var row = coreRow(s, 0, 1);
+        row["hideR"] = true;
+        Test.assert(Core.hidesReps(row));
+        var ev = Core.unpack(Core.pack(Core.tick(s, 0, 1, null, 60.0, null, null, null)));
+        Test.assertEqual(ev["r"], 0.0);
+        Test.assert(Core.isTrue(ev["blankR"]));
+        Test.assert(!Core.hidesReps(row));
+        Test.assert(Core.isTrue(s["p"]["e0:0025#1"][4]));
         return true;
     }
 
@@ -237,6 +407,30 @@ module CoreTest {
         Core.applySnapshot(s, back);
         Test.assert(s["sh"] == null);
         Test.assertEqual(Core.entries(s).size(), 2);
+        return true;
+    }
+
+    //! Started here from a ready session with ADP's Target RIR mode: the start carries it
+    //! unchanged (false too), queued and sent again; without it, the start says nothing.
+    (:test)
+    function startCarriesReadyAdpMode(logger as Test.Logger) as Boolean {
+        var s = Core.emptyState();
+        var on = Core.start(s, { "routineIds" => ["r"], "name" => "R", "entries" => [], "adpTargetRirEnabled" => true });
+        Test.assertEqual(on["adpTargetRirEnabled"], true);
+        var off = Core.start(s, { "routineIds" => ["r"], "name" => "R", "entries" => [], "adpTargetRirEnabled" => false });
+        Test.assert(off.hasKey("adpTargetRirEnabled"));
+        Test.assertEqual(off["adpTargetRirEnabled"], false);
+        var back = Core.unpack(Core.pack(off));
+        Test.assertEqual(back["adpTargetRirEnabled"], false);
+        var legacy = Core.start(s, { "routineIds" => ["r"], "name" => "R", "entries" => [] });
+        Test.assert(!legacy.hasKey("adpTargetRirEnabled"));
+        // the iPhone's number for a JSON yes (isTrue): a strict Boolean out
+        var num = Core.start(s, { "routineIds" => ["r"], "name" => "R", "entries" => [], "adpTargetRirEnabled" => 1 });
+        Test.assert(num["adpTargetRirEnabled"] instanceof Lang.Boolean);
+        Test.assertEqual(num["adpTargetRirEnabled"], true);
+        var no = Core.start(s, { "routineIds" => ["r"], "name" => "R", "entries" => [], "adpTargetRirEnabled" => 0 });
+        Test.assert(no.hasKey("adpTargetRirEnabled"));
+        Test.assertEqual(no["adpTargetRirEnabled"], false);
         return true;
     }
 
@@ -1251,6 +1445,67 @@ module CoreTest {
         Test.assertEqual(Core.unpack(old)["hr"]["avg"], 100);
         return true;
     }
+    //! Released Personal22 kept blankR at 19; upstream stopped at `off` (18). Neither moved when
+    //! ADP appended zeroEntered/unit, and the sparse form names the same places.
+    (:test)
+    function oldPackedOutboxesKeepTheirPlaces(logger as Test.Logger) as Boolean {
+        var byPlace = ["d", "setDone", 7l, "w", "x", 0, 1, 50.0, 5.0, null, null, null, null,
+            null, null, null, null, null, null, true];
+        var personal = Core.unpack(byPlace);
+        Test.assert(Core.isTrue(personal["blankR"]));
+        Test.assert(!personal.hasKey("zeroEntered"));
+        var upstream = Core.unpack(byPlace.slice(0, 19));
+        Test.assert(!upstream.hasKey("blankR"));
+        Test.assert(Core.same(upstream["exId"], "x"));
+        return true;
+    }
+    (:test, :big)
+    function oldSparseOutboxesKeepTheirPlaces(logger as Test.Logger) as Boolean {
+        var old = ["d", "setDone", 7l, "w", "x", 0, 1, 50.0, 5.0, -19, true];
+        var blank = Core.unpack(old);
+        Test.assert(Core.isTrue(blank["blankR"]));
+        Test.assert(!blank.hasKey("zeroEntered"));
+        var newer = ["d", "setDone", 7l, "w", "x", 0, 1, 50.0, 5.0, -19, true, -20, true, -21, "kg", -22, true];
+        var ev = Core.unpack(newer);
+        Test.assert(Core.isTrue(ev["blankR"]));
+        Test.assert(Core.isTrue(ev["zeroEntered"]));
+        Test.assert(Core.same(ev["unit"], "kg"));
+        Test.assert(Core.isTrue(Core.evField(newer, 19)));
+        Test.assert(Core.isTrue(Core.evField(newer, 20)));
+        Test.assert(Core.same(Core.evField(newer, 21), "kg"));
+        Test.assert(Core.isTrue(Core.evField(newer, 22)));
+        return true;
+    }
+    //! Old pending tuples: Personal22's blank at [4] is one set and refills blankR; upstream's
+    //! correction at [4] with reps is not a blank and was already counted by the phone.
+    (:test, :small)
+    function oldPendingTuplesKeepTheirMeaning(logger as Test.Logger) as Boolean {
+        var s = Core.emptyState();
+        Core.applySnapshot(s, coreSnap());
+        s["p"]["e0:0025#1"] = [60.0, 0.0, Core.nowMs(), null, true];
+        Test.assertEqual(Core.progress(s)[0], 2);
+        // a snapshot from before the tick neither clears it nor drops its count
+        Core.applySnapshot(s, coreSnap());
+        Test.assertEqual(s["p"].size(), 1);
+        Test.assertEqual(Core.progress(s)[0], 2);
+        s["of"] = true;
+        Core.refill(s, true);
+        var blank = Core.unpack(s["ob"][0]);
+        Test.assert(Core.isTrue(blank["blankR"]));
+        Test.assert(!blank.hasKey("zeroEntered"));
+
+        var c = Core.emptyState();
+        Core.applySnapshot(c, coreSnap());
+        c["p"]["e0:0025#1"] = [70.0, 6.0, Core.nowMs(), null, true];
+        Test.assertEqual(Core.progress(c)[0], 1);
+        c["of"] = true;
+        Core.refill(c, true);
+        var fixed = Core.unpack(c["ob"][0]);
+        Test.assert(!fixed.hasKey("blankR"));
+        Test.assert(!fixed.hasKey("zeroEntered"));
+        return true;
+    }
+
     //! A watch with 128 KB or less holds a new set back only when its memory runs short (the
     //! Instinct 2 family always past 6); a fix is never held back.
     (:test, :small)

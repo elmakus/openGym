@@ -1,5 +1,10 @@
 // Lithuanian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "Autoreguliuojama dviguba progresija",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Pirmasis darbinis setas nustato svorį. Pakartojimai už diapazono ribų vieną kartą pakoreguoja kitus setus, o pasiekus diapazono viršų kitas treniruotės svoris didėja.",
+  "No heavier weight is available.": "Nėra didesnio svorio.",
+  "No lighter weight is available.": "Nėra mažesnio svorio.",
+  "No suitable weight is available.": "Nėra tinkamo svorio.",
   "Compatible workouts": "Suderinamos treniruotės",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Tas pats pakartojimų tikslas, progresija ir planuota vieta (pirmas pratimas ar vėlesnis), taip pat tikslinis RIR, jei įjungtas.",
   "Target RIR": "Tikslas RIR",
@@ -2169,6 +2174,10 @@ export default {
   "Before and during": "Prieš ir per",
   "Sessions and timed sets": "Sesijos ir laiko serijos",
   "Buttons on the workout screen": "Mygtukai treniruotės ekrane",
+  "Hide suggested reps": "Slėpti siūlomus pakartojimus",
+  "Workout screen": "Treniruotės ekranas",
+  "Smartwatches": "Išmanieji laikrodžiai",
+  "Widgets & Live Activities": "Valdikliai ir tiesioginė veikla",
   "When a rest ends": "Kai poilsis baigiasi",
   "On Home": "Pradžios ekrane",
   "Back up": "Atsarginė kopija",

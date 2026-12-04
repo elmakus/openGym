@@ -1,5 +1,10 @@
 // Thai UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "การเพิ่มน้ำหนักสองชั้นแบบปรับเอง",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "เซ็ตทำงานแรกเป็นตัวกำหนดน้ำหนัก หากจำนวนครั้งอยู่นอกช่วงจะแก้ไขเซ็ตที่เหลือหนึ่งครั้ง และเมื่อถึงขอบบนของช่วงจะเพิ่มน้ำหนักในเซสชันถัดไป",
+  "No heavier weight is available.": "ไม่มีน้ำหนักที่หนักกว่านี้ให้ใช้",
+  "No lighter weight is available.": "ไม่มีน้ำหนักที่เบากว่านี้ให้ใช้",
+  "No suitable weight is available.": "ไม่มีน้ำหนักที่เหมาะสมให้ใช้",
   "Compatible workouts": "การฝึกที่เข้ากันได้",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "เป้าหมายจำนวนครั้ง การเพิ่มความก้าวหน้า และตำแหน่งตามแผนเหมือนกัน (ท่าแรกหรือท่าถัดไป) รวมถึง RIR เป้าหมายเมื่อเปิดใช้งาน",
   "Target RIR": "เป้า RIR",
@@ -2209,6 +2214,10 @@ export default {
   'Before and during': 'ก่อนและระหว่างฝึก',
   'Sessions and timed sets': 'เซสชันและเซ็ตจับเวลา',
   'Buttons on the workout screen': 'ปุ่มบนหน้าจอการฝึก',
+  'Hide suggested reps': 'ซ่อนจำนวนครั้งที่แนะนำ',
+  'Workout screen': 'หน้าจอการฝึก',
+  'Smartwatches': 'สมาร์ตวอตช์',
+  'Widgets & Live Activities': 'วิดเจ็ตและกิจกรรมสด',
   'When a rest ends': 'เมื่อพักครบเวลา',
   'On Home': 'บนหน้าหลัก',
   'Back up': 'สำรองข้อมูล',

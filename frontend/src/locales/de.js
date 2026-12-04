@@ -1,5 +1,10 @@
 // German UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "Autoregulierte Doppelprogression",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Der erste Arbeitssatz bestimmt die Last. Wiederholungen außerhalb des Bereichs korrigieren die übrigen Sätze einmal, und die Obergrenze hebt die nächste Einheit an.",
+  "No heavier weight is available.": "Es ist kein höheres Gewicht verfügbar.",
+  "No lighter weight is available.": "Es ist kein niedrigeres Gewicht verfügbar.",
+  "No suitable weight is available.": "Es ist kein passendes Gewicht verfügbar.",
   "Compatible workouts": "Kompatible Trainings",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Gleiches Wiederholungsziel, gleiche Progression und geplante Position (erste Übung oder später) sowie Ziel-RIR, falls aktiviert.",
   "Target RIR": "Ziel RIR",
@@ -2218,6 +2223,10 @@ export default {
   'Before and during': 'Davor und währenddessen',
   'Sessions and timed sets': 'Einheiten und Zeitsätze',
   'Buttons on the workout screen': 'Knöpfe im Trainingsbildschirm',
+  'Hide suggested reps': 'Vorgeschlagene Wiederholungen ausblenden',
+  'Workout screen': 'Trainingsbildschirm',
+  'Smartwatches': 'Smartwatches',
+  'Widgets & Live Activities': 'Widgets und Live-Aktivitäten',
   'When a rest ends': 'Wenn eine Pause endet',
   'On Home': 'Auf Start',
   'Back up': 'Sichern',

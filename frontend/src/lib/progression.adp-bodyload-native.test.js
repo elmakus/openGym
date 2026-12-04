@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { applyAdpLiveWeights, applyPrescription, nextAdpPrescription, stampAdpAnchor } from './progression.js'
+import { applyAdpLiveWeights, applyPrescription, nextAdpPrescription, stampAdpAnchor, stampAdpExposure } from './progression.js'
 import { bodyLoadOf } from './bw-load.js'
 import { buildSessionEntries } from './session-start.js'
 import { buildCompletedWorkout } from './finish-workout.js'
 import { EXDB } from './exercises.js'
 import { storedWeight, viewRow } from './ex-unit.js'
 import { convertStateUnit } from './units.js'
+import { editCompletedSession, saveWorkoutEdit } from './session-edit.js'
 
 const assisted = '0017'
 const weighted = '0841'
@@ -47,6 +48,61 @@ describe('ADP body-load native integration', () => {
     apply(active(e, 0))
     expect(e.sets[1].w).toBe(32.5)
     expect(next(e, undefined)?.weight).toBe(32.5)
+  })
+
+  it.each([[assisted, 30, 35, 32.5], [weighted, 5, 0, 2.5]])(
+    'uses recorded legacy BW for %s but preserves explicitly unknown frozen evidence',
+    (id, weight, expected, fallback) => {
+      const e = entry(id, [row(weight, 6, { rir: 2 })], { weight })
+      const c = config(id, { weight })
+      const w = { id: 'legacy', d: '2026-12-02', start: 1, end: 2, bw: 80, entries: [e] }
+      const S = { unit: 'kg', targetRirEnabled: true, workouts: [w], bodyweight: [{ d: '2026-12-01', w: 200 }] }
+      expect(nextAdpPrescription(S, c, null)?.weight).toBe(expected)
+      expect(w).not.toHaveProperty('adpBw')
+      for (const unknown of [0, null]) {
+        w.adpBw = unknown
+        expect(nextAdpPrescription(S, c, null)?.weight).toBe(fallback)
+      }
+      delete w.adpBw
+      delete w.bw
+      expect(nextAdpPrescription(S, c, null)?.weight).toBe(fallback)
+    })
+  it('does not reinterpret a legacy ADP exposure when its editable BW changes', () => {
+    const e = entry(assisted, [row(30, 6, { rir: 2 })])
+    const w = { id: 'legacy-edit', d: '2026-12-02', start: 1, end: 2, bw: 80, entries: [e] }
+    const S = { unit: 'kg', targetRirEnabled: true, workouts: [w] }
+    expect(nextAdpPrescription(S, config(), null)?.weight).toBe(35)
+    editCompletedSession(S, w.id)
+    S.active.bw = 200
+    const saved = saveWorkoutEdit(S, 40)
+    expect(saved.bw).toBe(200)
+    expect(saved.adpBw).toEqual({ value: 80, unit: 'kg' })
+    expect(nextAdpPrescription(S, config(), null)?.weight).toBe(35)
+  })
+
+  it('selects a saved-edit anchor against the original legacy check-in', () => {
+    const e = entry(assisted, [row(90, 12, { rir: 2 }), row(30, 6, { rir: 2 })])
+    const w = { id: 'legacy-anchor', d: '2026-12-02', start: 1, end: 2, bw: 80, entries: [e] }
+    const S = { unit: 'kg', targetRirEnabled: true, workouts: [w] }
+    editCompletedSession(S, w.id)
+    S.active.bw = 200
+    stampAdpExposure(S.active, null, true, S)
+    expect(S.active.entries[0].sets.map(r => r.adpAnchor === true)).toEqual([false, true])
+    const saved = saveWorkoutEdit(S, 40)
+    expect(saved.adpBw).toEqual({ value: 80, unit: 'kg' })
+    expect(nextAdpPrescription(S, config(), null)?.weight).toBe(35)
+  })
+
+  it('retains frozen unknown when a legacy check-in is added during a saved edit', () => {
+    const e = entry(assisted, [row(30, 6, { rir: 2 })])
+    const w = { id: 'legacy-unknown', d: '2026-12-02', start: 1, end: 2, bw: null, entries: [e] }
+    const S = { unit: 'kg', targetRirEnabled: true, workouts: [w] }
+    editCompletedSession(S, w.id)
+    S.active.bw = 80
+    const saved = saveWorkoutEdit(S, 40)
+    expect(saved.bw).toBe(80)
+    expect(saved.adpBw).toEqual({ value: 0, unit: 'kg' })
+    expect(nextAdpPrescription(S, config(), null)?.weight).toBe(32.5)
   })
 
   it('T54: a native assisted movement without a full-body model uses one step in live and history', () => {
@@ -355,4 +411,32 @@ it('a completed row with unknown native numbers is not an anchor, even with posi
   expect(next(e, 80)).toMatchObject({ kind: 'first', weight: 30 })
   const saved = buildCompletedWorkout({ ...s.active, d: '2026-12-03', start: 1 })
   expect(saved.entries[0].sets[0].adpUnverified).toBe(true)
+})
+
+describe('known assisted resistance validity', () => {
+  it.each([80, 85])('skips invalid help %s before selecting or prescribing from an anchor', w => {
+    const bad = entry(assisted, [row(w, 12)])
+    expect(next(bad, 80)).toMatchObject({ kind: 'first', weight: 30 })
+    const e = entry(assisted, [row(w, 12), row(30, 14), open(30)])
+    const s = active(e, 80)
+    stampAdpAnchor(e, 80)
+    applyAdpLiveWeights(s)
+    expect(e.sets[0]).not.toHaveProperty('adpAnchor')
+    expect(e.sets[1]).toMatchObject({ adpAnchor: true })
+    expect(e.sets[2].w).toBe(25)
+    expect(next(e, 80).weight).toBe(25)
+  })
+  it('keeps an originally valid marked anchor when an edit makes its resistance invalid', () => {
+    const e = entry(assisted, [row(30, 14), row(30, 12), open(30)])
+    const s = active(e, 80)
+    stampAdpAnchor(e, 80)
+    applyAdpLiveWeights(s)
+    expect(e.sets[2].w).toBe(25)
+    e.sets[0].w = 80
+    stampAdpAnchor(e, 80)
+    applyAdpLiveWeights(s)
+    expect(e.sets[0].adpAnchor).toBe(true)
+    expect(e.sets[2].w).toBe(30)
+    expect(next(e, 80).weight).toBe(30)
+  })
 })

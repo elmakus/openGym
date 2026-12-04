@@ -1,6 +1,11 @@
 // Danish UI strings. Keys are the English source strings (see lib/i18n.js).
 // Started by @jonasdkgit (#1039); the strings the app learnt since were filled in by the maintainer.
 export default {
+  "Autoregulated double progression": "Autoreguleret dobbelt progression",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Den første arbejdssæt fastsætter vægten. Gentagelser uden for intervallet retter de øvrige sæt én gang, og toppen af intervallet hæver næste træning.",
+  "No heavier weight is available.": "Der er ingen tungere vægt til rådighed.",
+  "No lighter weight is available.": "Der er ingen lettere vægt til rådighed.",
+  "No suitable weight is available.": "Der er ingen egnet vægt til rådighed.",
   "Compatible workouts": "Kompatible træninger",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Samme gentagelsesmål, progression og planlagte placering (først eller senere) samt mål-RIR, når det er aktiveret.",
   "Target RIR": "Mål RIR",
@@ -2226,6 +2231,10 @@ export default {
   "Before and during": "Før og under",
   "Sessions and timed sets": "Træninger og tidsbestemte sæt",
   "Buttons on the workout screen": "Knapper på træningsskærmen",
+  "Hide suggested reps": "Skjul foreslåede gentagelser",
+  "Workout screen": "Træningsskærm",
+  "Smartwatches": "Smarture",
+  "Widgets & Live Activities": "Widgets og liveaktiviteter",
   "When a rest ends": "Når en pause slutter",
   "On Home": "På Hjem",
   "Back up": "Tag backup",

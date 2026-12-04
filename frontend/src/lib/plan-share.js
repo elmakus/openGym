@@ -106,11 +106,10 @@ function cleanEx(e) {
     if (e.m != null) o.m = e.m
     if (e.weight) o.weight = e.weight
   } else {
-    const goal = targetRirOf(e)
-    // Keep an explicit reps mode only when needed to carry a valid Target RIR.
-    if (goal && isCardio(e.id)) o.mode = 'reps'
+    // A cardio movement can be prescribed as reps, rather than minutes.
+    if (isCardio(e.id)) o.mode = 'reps'
     if (e.reps != null) o.reps = e.reps
-    Object.assign(o, goal)
+    Object.assign(o, targetRirOf(e))
     if (e.weight) o.weight = e.weight
     // Pyramid sets are the prescription itself; without them a "12 · 8 · 6 · Max · 12" arrives as 5 × 12.
     if (isPyramid(e)) {

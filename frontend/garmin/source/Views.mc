@@ -19,10 +19,13 @@ import Toybox.WatchUi;
 //! outlined one, BACK picks the other.
 module Ed {
     var key = null;
+    var stableKey = null;
     var w = null;
     var r = null;
     //! The unit the weight was shown in when the page loaded: a later snapshot does not relabel it.
     var unit = null;
+    var blankR = false;
+    var repsEdited = false;
     var focus = :r;
     //! The weight on this page was stepped down to zero (ADP's zeroEntered proof); a default or
     //! a clamped no-op zero is not proof, and a new row or side starts without it.
@@ -58,7 +61,18 @@ module Ed {
             if (Core.toF(one["w"]) != null) { ww = Core.toF(one["w"]); }
             if (Core.toF(one["r"]) != null) { rr = Core.toF(one["r"]); }
         }
-        load(Core.strOf(s["w"]["id"]) + ":" + Core.pkey(e, pos, si, side), e, ww, rr);
+        var hideReps = !Core.isTimed(e) && Core.hidesReps(Core.repRow(row, side));
+        var widPrefix = Core.strOf(s["w"]["id"]) + ":";
+        var legacy = widPrefix + Core.placeKey(e, pos, si, side);
+        var sid = row["sid"];
+        var stable = (sid instanceof Lang.String) ? widPrefix + "s:" + sid + (side != null ? "#" + side : "") : null;
+        var id = stable != null ? stable : legacy;
+        // The first hidden snapshot must not make the same set look new to the editor.
+        if (hideReps && stable != null && key != null && (stable.equals(stableKey) || (stableKey == null && legacy.equals(key)))) {
+            key = stable;
+        }
+        load(id, e, ww, rr, hideReps);
+        stableKey = stable;
         return [pos, si, e, row, side, false];
     }
 
@@ -78,18 +92,25 @@ module Ed {
             return null;
         }
         var fe = Core.entryAt(s, p);
-        load("f" + Core.strOf(s["w"]["id"]) + ":" + Core.pkey(fe, p, f[1], f[2]), fe, n[0], Core.isTimed(fe) ? n[2] : n[1]);
+        load("f" + Core.strOf(s["w"]["id"]) + ":" + Core.pkey(fe, p, f[1], f[2]), fe, n[0], Core.isTimed(fe) ? n[2] : n[1], false);
         return [p, f[1], fe, Core.dictOf(Core.arrOf(fe["sets"])[f[1]]), f[2], true];
     }
 
     //! A new set on screen: its own numbers, and the focus where the phone's settings put it.
-    function load(k, e, ww, rr) {
+    function load(k, e, ww, rr, hideReps) {
         if (k.equals(key) && Core.same(unit, Core.unitOf(G.state, e))) {
+            if (!repsEdited && !Core.isTimed(e) && (hideReps || blankR)) {
+                r = hideReps && rr == null ? 0.0 : rr;
+                blankR = hideReps;
+            }
             return;
         }
         key = k;
+        stableKey = null;
         w = ww;
-        r = rr;
+        r = hideReps && rr == null ? 0.0 : rr;
+        blankR = hideReps;
+        repsEdited = false;
         zeroEntered = false;
         unit = Core.unitOf(G.state, e);
         var st = Core.dictOf(G.state["set"]);
@@ -126,7 +147,9 @@ module Ed {
             if (next != w) { zeroEntered = w != null && w > 0 && next != null && next == 0.0; }
             w = next;
         } else {
-            r = Core.stepReps(r, Core.isTimed(e) ? steps * 5 : steps);
+            if (!blankR) { r = Core.stepReps(r, Core.isTimed(e) ? steps * 5 : steps); }
+            if (!Core.isTimed(e)) { repsEdited = true; }
+            blankR = false;
         }
         WatchUi.requestUpdate();
     }
@@ -173,7 +196,7 @@ module Ed {
             Actions.holdCount();
             return;
         }
-        Actions.tick(c[0], c[1], c[4], w, r, null, Core.toF(e["restSec"]), zeroEntered && w != null && w == 0.0);
+        Actions.tick(c[0], c[1], c[4], w, blankR ? null : r, null, Core.toF(e["restSec"]), zeroEntered && w != null && w == 0.0);
     }
 }
 
@@ -532,7 +555,7 @@ class SessionView extends WatchUi.View {
         var timed = Core.isTimed(e);
         var label2 = Ui.t(timed ? Rez.Strings.hold : Rez.Strings.reps);
         // number fonts have digits, ":" and "." only: a hold shows as 0:45
-        var v2 = timed ? Ui.clock(Ed.r == null ? 0 : Ed.r.toNumber()) : Ui.fmtN(Ed.r);
+        var v2 = timed ? Ui.clock(Ed.r == null ? 0 : Ed.r.toNumber()) : Ed.blankR ? "" : Ui.fmtN(Ed.r);
         var v1 = Ui.fmtW(Ed.w);
         var st = Core.dictOf(s["set"]);
         var show = st == null ? null : Core.dictOf(st["show"]);
@@ -741,13 +764,16 @@ class SessionView extends WatchUi.View {
             if (e != null && si != null) {
                 next = Lang.format(Ui.t(Rez.Strings.up_next_set), [Core.strOf(e["name"]), Core.place(e, si)[0]]);
                 var row = Core.dictOf(Core.arrOf(e["sets"])[si]);
+                var sd = Core.sideUp(row);
                 if (Core.isTimed(e)) {
                     nums = Ui.clock(Core.toI(row["sec"], 0));
+                } else if (Core.hidesReps(Core.repRow(row, sd))) {
+                    var ww = Core.toF(Core.repRow(row, sd)["w"]);
+                    if (ww != null && ww > 0) { nums = Ui.fmtW(ww) + " " + Core.unitOf(s, e); }
                 } else if (Core.toF(row["r"]) != null) {
                     var ww = Core.toF(row["w"]);
                     nums = (ww != null && ww > 0 ? Ui.fmtW(ww) + " " + Core.unitOf(s, e) + " × " : "") + Ui.fmtN(row["r"]) + " " + Ui.t(Rez.Strings.reps);
                 }
-                var sd = Core.sideUp(row);
                 if (sd != null) {
                     nums = (nums == null ? "" : nums + " · ") + Ui.t(sd.equals("L") ? Rez.Strings.left : Rez.Strings.right);
                 }

@@ -269,6 +269,24 @@ enum SessionCore {
         return kept
     }
 
+    /// The exact open ADP row/side whose displayed zero the phone marked as intended (lead's
+    /// `zeroIntent`): only that same stable row's actual numeric zero may carry zero evidence to a
+    /// tick. A per-side row never takes it from the other limb or from a row-level value.
+    static func displayedZeroIntent(_ s: SessionState, entry ei: Int, set si: Int, side: String?, w: Double?) -> Bool {
+        guard let w = w, w == 0, let workout = s.workout,
+              workout.entries.indices.contains(ei) else { return false }
+        let e = workout.entries[ei]
+        guard e.adp == true, e.sets.indices.contains(si) else { return false }
+        let row = e.sets[si]
+        guard !row.done, let sid = row.sid, !sid.isEmpty else { return false }
+        if let side = side {
+            guard side == "L" || side == "R", let sides = row.sides else { return false }
+            let one = side == "L" ? sides.L : sides.R
+            return !one.done && one.zeroIntent == true
+        }
+        return row.sides == nil && row.zeroIntent == true
+    }
+
     /// A set ticked here: the state with it done, and the event for the phone. `side` ticks one
     /// side of a per-side set; `sec` is a hold's seconds; a cardio tick carries no numbers.
     /// Protocol 2: `off` is the watch's clock minus the phone's, `restEnd` the end of the rest this
@@ -281,35 +299,45 @@ enum SessionCore {
         let e = workout.entries[ei]
         let sid = e.sets[si].sid
         let oneSide = side.flatMap { e.sets[si].sides != nil ? $0 : nil }
+        var zeroEntered = zeroEntered
+        if displayedZeroIntent(s0, entry: ei, set: si, side: oneSide, w: w) { zeroEntered = true }
+        let blank = r == nil && !e.isTimed && !e.isCardio && e.sets[si].hidesReps(oneSide)
+        let reps: Double? = blank ? 0 : r
         // The row keeps the phone's clock, as a snapshot's rows do.
         let rowAt = at - off
         if let side = oneSide {
-            workout.entries[ei].sets[si] = markSide(e.sets[si], side, w: w, r: r, at: rowAt)
+            workout.entries[ei].sets[si] = markSide(e.sets[si], side, w: w, r: reps, at: rowAt)
         } else {
             workout.entries[ei].sets[si].done = true
             if let w = w { workout.entries[ei].sets[si].w = w }
-            if let r = r { workout.entries[ei].sets[si].r = r }
+            if let r = reps { workout.entries[ei].sets[si].r = r }
             if let sec = sec { workout.entries[ei].sets[si].sec = sec }
             workout.entries[ei].sets[si].at = rowAt
         }
         s.workout = workout
         let shownUnit = ["kg", "lb"].contains(e.weightUnit(workout.unit)) ? e.weightUnit(workout.unit) : nil
+        // A load carried from an older unitless tick keeps its number, but a change of reps must not
+        // now name a unit for it; a different weight is a new entry and does.
+        let oldKey = pendingKey(s, sid: sid, entry: ei, exId: e.id, set: si, side: oneSide)
+        let prior = oldKey.flatMap { s.pending[$0] }
+        let keep = w != nil && (w ?? 0) >= 0 && !zeroEntered && prior?.w == w && prior?.unit == nil
         // One pending tick per set: an older key of the same set (a 1.4.4 build's) gives way.
-        if let old = pendingKey(s, sid: sid, entry: ei, exId: e.id, set: si, side: oneSide) { s.pending[old] = nil }
+        if let old = oldKey { s.pending[old] = nil }
         s.pending[rowKey(sid: sid, entry: ei, exId: e.id, set: si, side: oneSide)] = PendingTick(
-            w: w, r: r, at: at, sec: sec, id: id, off: off, unit: w == nil ? nil : shownUnit)
+            w: w, r: reps, at: at, sec: sec, id: id, off: off, unit: w == nil || keep ? nil : shownUnit)
         var event: Event = [
             "id": id, "type": "setDone", "wid": workout.id ?? "", "exId": e.id,
             "entryIdx": ei, "setIdx": si, "at": at, "off": off,
         ]
         if let sid = sid, !sid.isEmpty { event["sid"] = sid }
         if let restEnd = restEnd { event["restEnd"] = restEnd }
-        if let w = w {
+        if let w = w, !keep {
             event["w"] = w
             if let unit = shownUnit { event["unit"] = unit }
         }
         if let w = w, w == 0, zeroEntered { event["zeroEntered"] = true }
-        if let r = r { event["r"] = r }
+        if let r = reps { event["r"] = r }
+        if blank { event["blankR"] = true }
         if let sec = sec { event["sec"] = sec }
         if let side = oneSide { event["side"] = side }
         if let hr = hr { event["hr"] = hr }
@@ -491,6 +519,8 @@ enum SessionCore {
         s.restFrom = nil
         var event: Event = ["id": id, "type": "start", "routineIds": session.routineIds, "wid": wid, "at": at]
         if let bw = bw, bw > 0 { event["bw"] = (bw * 10).rounded() / 10 }
+        // false is a captured simplified mode, not absent: the phone must freeze exactly this.
+        if let enabled = session.adpTargetRirEnabled { event["adpTargetRirEnabled"] = enabled }
         return (s, event)
     }
 

@@ -3,6 +3,8 @@
 // page offers it, and the rating rides along on the setDone event into the set.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyEvents, bindWatchActions, bindWatchAppActions, effortFrom, ensureWatchSet, patchSetIn, watchExtras, _resetWatchSync } from './watch-sync.js'
+import { stampAdpAnchor } from './progression.js'
+import { buildCompletedWorkout } from './finish-workout.js'
 
 beforeEach(() => { localStorage.clear(); _resetWatchSync() })
 afterEach(() => _resetWatchSync())
@@ -192,6 +194,105 @@ describe('ADP direct watch tick evidence', () => {
   })
 })
 
+describe('ADP displayed-zero intention saved with the workout', () => {
+  const where = (id, sid = 'z') => ({ wid: 'w', exId: id, entryIdx: 0, setIdx: 0, sid })
+  const state = (id, row) => ({ workouts: [{ id: 'w', entries: [{ id, planned: { policy: 'adp', adpGoal: null }, sets: [row] }] }] })
+  const read = s => s.workouts[0].entries[0].sets[0]
+  it('promotes only on an exact captured numeric tick, once, including duplicate delivery', () => {
+    const s = state('0841', { sid: 'z', w: 0, r: 8, done: false, adpZeroIntent: true })
+    patchSetIn(s, where('0841'), { done: true, r: 8 })
+    expect(read(s)).toMatchObject({ done: true, w: 0, r: 8, adpUnverified: true })
+    expect(read(s)).not.toHaveProperty('adpZero')
+    expect(read(s)).not.toHaveProperty('adpZeroIntent')
+    // The same displayed row after an undo is open again with its intention, not a fact.
+    s.workouts[0].entries[0].sets[0] = buildCompletedWorkout({ id: 'a', d: '2026-12-03', start: 1, entries: [{
+      id: '0841', planned: { policy: 'adp', adpGoal: null },
+      sets: [{ sid: 'anchor', w: 10, r: 8, done: true }, { sid: 'z', w: 0, r: 8, done: false, adpZero: true }],
+    }] }, { end: 2 }).entries[0].sets[1]
+    expect(read(s)).toMatchObject({ adpZeroIntent: true })
+    const fields = { done: true, w: 0, r: 8, unit: 'kg', zeroEntered: true, at: 10 }
+    expect(patchSetIn(s, where('0841'), fields)).toBe(true)
+    expect(read(s)).toMatchObject({ done: true, w: 0, r: 8, adpZero: true })
+    expect(read(s)).not.toHaveProperty('adpZeroIntent')
+    patchSetIn(s, where('0841'), fields)
+    expect(read(s)).toMatchObject({ done: true, w: 0, r: 8, adpZero: true })
+  })
+  it.each(['adpZero', 'adpZeroIntent'])('requires captured zero evidence instead of a newer phone suggestion (%s)', flag => {
+    const row = { sid: 'z', w: 0, r: 8, done: false, [flag]: true }
+    const active = { id: 'w', entries: [{ id: '0841', planned: { policy: 'adp', adpGoal: null }, sets: [row] }] }
+    const fields = { done: true, w: 0, r: 8, unit: 'kg', at: 10 }
+    patchSetIn({ active }, where('0841'), fields)
+    expect(row).toMatchObject({ done: true, w: 0, r: 8 })
+    expect(row).not.toHaveProperty('adpZero')
+    expect(row).not.toHaveProperty('adpAnchor')
+  })
+  it('does not promote an unproved zero on a late tick into a saved intention', () => {
+    const s = state('0841', { sid: 'z', w: 0, r: 8, done: false, adpZeroIntent: true })
+    patchSetIn(s, where('0841'), { done: true, w: 0, r: 8, unit: 'kg', at: 10 })
+    expect(read(s)).toMatchObject({ done: true, w: 0, r: 8 })
+    expect(read(s)).not.toHaveProperty('adpZero')
+    expect(read(s)).not.toHaveProperty('adpZeroIntent')
+  })
+  it('does not promote an old saved open zero that carries no displayed intention', () => {
+    const s = state('0841', { sid: 'z', w: 0, r: 8, done: false, adpZero: true })
+    patchSetIn(s, where('0841'), { done: true, w: 0, r: 8, unit: 'kg', at: 10 })
+    expect(read(s)).toEqual({ sid: 'z', w: 0, r: 8, done: true, at: 10 })
+  })
+  it('keeps each limb intention independent for assistance and weighted work', () => {
+    for (const id of ['0017', '0841']) {
+      const s = state(id, { sid: 'p', w: 0, r: 16, done: false, sides: {
+        L: { w: 0, r: 8, done: false, adpZeroIntent: true },
+        R: { w: 0, r: 8, done: false, adpZeroIntent: true },
+      } })
+      patchSetIn(s, { ...where(id, 'p'), side: 'L' }, { done: true, w: 0, r: 8, unit: 'kg', zeroEntered: true, at: 1 })
+      expect(read(s).sides.L).toMatchObject({ w: 0, adpZero: true })
+      expect(read(s).sides.R).toMatchObject({ w: 0, adpZeroIntent: true })
+      expect(read(s)).not.toHaveProperty('adpZero')
+      patchSetIn(s, { ...where(id, 'p'), side: 'R' }, { done: true, w: 0, r: 8, unit: 'kg', zeroEntered: true, at: 2 })
+      expect(read(s).sides.R).toMatchObject({ w: 0, adpZero: true })
+      expect(read(s)).toMatchObject({ done: true, w: 0, adpZero: true })
+      expect(read(s).sides.L).not.toHaveProperty('adpZeroIntent')
+      expect(read(s).sides.R).not.toHaveProperty('adpZeroIntent')
+    }
+  })
+  it('does not turn a positional event or a noncompletion into exact zero evidence', () => {
+    const fields = { w: 0, r: 8, unit: 'kg', at: 10 }
+    const s = state('0841', { sid: 'z', w: 0, r: 8, done: false, adpZeroIntent: true })
+    patchSetIn(s, { ...where('0841'), sid: null }, { ...fields, done: true })
+    expect(read(s)).not.toHaveProperty('adpZero')
+    const u = state('0841', { sid: 'z', w: 0, r: 8, done: false, adpZeroIntent: true })
+    patchSetIn(u, where('0841'), fields)
+    expect(read(u)).not.toHaveProperty('adpZero')
+  })
+  it.each(['0017', '0841'])('keeps exact zero intention when Finish omits an entire %s occurrence', id => {
+    const open = { w: 0, r: 8, done: false, adpZero: true }
+    const w = buildCompletedWorkout({ id: 'w', d: '2026-12-03', start: 1, entries: [
+      { id, planned: { policy: 'adp', adpGoal: null }, sets: [
+        { ...open, sid: 'z' }, { ...open, sid: 'p', sides: { L: { ...open }, R: { ...open } } },
+      ] },
+      { id: '0025', sets: [{ w: 20, r: 8, done: true }] },
+    ] }, { end: 2 })
+    const s = { workouts: [w] }
+    expect(w.entries).toHaveLength(1)
+    expect(w.adpDeferred[0].sets[0]).toMatchObject({ w: null, r: null, done: false, adpZeroIntent: true })
+    expect(w.adpDeferred[0].sets[0]).not.toHaveProperty('adpZero')
+    const fields = { done: true, w: 0, r: 8, unit: 'kg', zeroEntered: true, at: 10 }
+    expect(patchSetIn(s, where(id), fields)).toBe(true)
+    expect(read(s)).toMatchObject({ done: true, w: 0, adpZero: true })
+    const loc = { ...where(id, 'p'), setIdx: 1 }
+    expect(patchSetIn(s, { ...loc, side: 'L' }, fields)).toBe(true)
+    const pair = () => w.entries[0].sets[1]
+    expect(pair().sides.L).toMatchObject({ done: true, adpZero: true })
+    expect(pair().sides.R).toMatchObject({ done: false, adpZeroIntent: true })
+    expect(patchSetIn(s, { ...loc, side: 'R' }, { ...fields, at: 11 })).toBe(true)
+    expect(pair()).toMatchObject({ done: true, adpZero: true })
+    const before = structuredClone(w)
+    patchSetIn(s, { ...loc, side: 'R' }, { ...fields, at: 11 })
+    expect(w).toEqual(before)
+  })
+
+})
+
 it('a late native tick with a removed sid never consumes another row zero intent', () => {
   const e = { id: '0841', planned: { policy: 'adp', adpGoal: null }, sets: [
     { sid: 'replacement', w: 0, r: 12, done: false, adpZero: true },
@@ -284,5 +385,99 @@ describe('ADP delayed watch replay', () => {
     const s = state([{ sid: 'keep', w: 20, r: 8, done: true, at: 1000 }])
     expect(patchSetIn(s, { ...where, setIdx: 1 }, { done: true, w: 30, r: 6, at: 2000, unit: 'kg' }, null, { ifNewer: 2000 })).toBe(true)
     expect(s.workouts[0].entries[0].sets[1]).toMatchObject({ w: 30, r: 6, done: true })
+  })
+})
+
+describe('ADP per-limb completion times in a saved workout', () => {
+  const limb = () => ({ w: 20, r: 8, done: false })
+  const pair = () => ({ w: 20, r: 16, done: false, sides: { L: limb(), R: limb() } })
+  const entry = sets => ({
+    id: '0190', target: { side: true, reps: 24, repsMin: 16, weight: 20 },
+    planned: { policy: 'adp', reps: 24, repsMin: 16, weight: 20, adpGoal: null }, sets,
+  })
+  const saved = sets => ({ workouts: [{ id: 'w', entries: [entry(sets)] }] })
+  const tick = (w, setIdx, side, at, extra = {}) => patchSetIn(w,
+    { wid: 'w', exId: '0190', entryIdx: 0, setIdx, side },
+    { done: true, w: 20, r: 8, at, unit: 'kg', ...extra }, null, { ifNewer: at })
+  const row = w => w.workouts[0].entries[0].sets[0]
+
+  it('keeps each limb time and judges a correction against that limb', () => {
+    const w = saved([pair()])
+    tick(w, 0, 'L', 30)
+    tick(w, 0, 'R', 10)
+    expect(row(w).sides.L.at).toBe(30)
+    expect(row(w).sides.R.at).toBe(10)
+    // The partner finished last, but this older L correction is still stale for L.
+    tick(w, 0, 'L', 20, { r: 7 })
+    expect(row(w).sides.L).toMatchObject({ r: 8, at: 30 })
+    // A newer L correction lands; the later R correction is fresh against R's own 10, not L's 40.
+    tick(w, 0, 'L', 40, { r: 7 })
+    expect(row(w).sides.L).toMatchObject({ r: 7, at: 40 })
+    tick(w, 0, 'R', 15, { r: 9 })
+    expect(row(w).sides.R).toMatchObject({ r: 9, at: 15 })
+    // A phone edit still wins over an older correction, and a newer one can replace it.
+    row(w).eat = 50
+    tick(w, 0, 'L', 45, { r: 6 })
+    expect(row(w).sides.L).toMatchObject({ r: 7, at: 40 })
+    tick(w, 0, 'L', 55, { r: 6 })
+    expect(row(w).sides.L).toMatchObject({ r: 6, at: 55 })
+  })
+
+  it('preserves the legacy row stamp when a limb time is missing', () => {
+    const w = saved([pair()])
+    const set = row(w)
+    set.sides.L.done = true
+    set.at = 30
+    set.eat = 10
+    tick(w, 0, 'L', 20, { r: 7 })
+    expect(row(w).sides.L.r).toBe(8)
+  })
+
+  it('keeps a legacy shared row stamp for the limb a partner correction did not change', () => {
+    const w = saved([pair()])
+    const set = row(w)
+    set.at = 20
+    set.done = true
+    set.sides.L.done = true
+    set.sides.R.done = true
+    expect(tick(w, 0, 'R', 40, { r: 10 })).toBe(true)
+    expect(row(w).sides.R).toMatchObject({ r: 10, at: 40 })
+    expect(row(w).at).toBe(20)
+    expect(tick(w, 0, 'L', 30, { r: 9 })).toBe(true)
+    expect(row(w).sides.L).toMatchObject({ r: 9, at: 30 })
+    expect(row(w).r).toBe(19)
+    expect(tick(w, 0, 'L', 30, { r: 9 })).toBe(true)
+    expect(row(w).sides.L).toMatchObject({ r: 9, at: 30 })
+    expect(tick(w, 0, 'L', 10, { r: 7 })).toBe(false)
+    expect(row(w).sides.L).toMatchObject({ r: 9, at: 30 })
+  })
+
+  it('uses the later limb completion for a replacement anchor, in either arrival order', () => {
+    for (const order of [['L', 'R'], ['R', 'L']]) {
+      const w = saved([pair(), pair(), pair()])
+      tick(w, 0, 'L', 1); tick(w, 0, 'R', 2)
+      const A = { L: 30, R: 10 }, B = { L: 20, R: 25 }
+      tick(w, 1, order[0], A[order[0]])
+      tick(w, 1, order[1], A[order[1]])
+      tick(w, 2, order[0], B[order[0]])
+      tick(w, 2, order[1], B[order[1]])
+      expect(w.workouts[0].entries[0].sets[0].adpAnchor).toBe(true)
+      w.workouts[0].entries[0].sets.splice(0, 1)
+      stampAdpAnchor(w.workouts[0].entries[0])
+      expect(w.workouts[0].entries[0].sets[1].adpAnchor).toBe(true)
+    }
+  })
+
+  it('falls back to stored row order when one limb time is missing', () => {
+    const w = saved([pair(), pair(), pair()])
+    tick(w, 0, 'L', 1); tick(w, 0, 'R', 2)
+    tick(w, 1, 'L', 30)
+    const a = w.workouts[0].entries[0].sets[1]
+    a.sides.R.done = true
+    a.done = true
+    tick(w, 2, 'L', 20); tick(w, 2, 'R', 25)
+    w.workouts[0].entries[0].sets.splice(0, 1)
+    stampAdpAnchor(w.workouts[0].entries[0])
+    expect(w.workouts[0].entries[0].sets[0].adpAnchor).toBe(true)
   })
 })

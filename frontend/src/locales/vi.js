@@ -1,5 +1,10 @@
 // Vietnamese UI strings. Generated for openGym.
 export default {
+  "Autoregulated double progression": "Tăng tiến kép tự điều chỉnh",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Hiệp làm việc đầu tiên quyết định mức tạ. Số lần ngoài khoảng sẽ chỉnh các hiệp còn lại một lần, và chạm đỉnh khoảng sẽ tăng tạ cho buổi sau.",
+  "No heavier weight is available.": "Không có mức tạ nặng hơn.",
+  "No lighter weight is available.": "Không có mức tạ nhẹ hơn.",
+  "No suitable weight is available.": "Không có mức tạ phù hợp.",
   "Compatible workouts": "Buổi tập tương thích",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Cùng mục tiêu số lần lặp, tiến trình và vị trí theo kế hoạch (đầu tiên hoặc sau đó), cùng RIR mục tiêu nếu được bật.",
   "Target RIR": "Mục tiêu RIR",
@@ -2168,6 +2173,10 @@ export default {
   'Before and during': 'Trước và trong khi tập',
   'Sessions and timed sets': 'Buổi tập và hiệp tính giờ',
   'Buttons on the workout screen': 'Các nút trên màn hình buổi tập',
+  'Hide suggested reps': 'Ẩn số lần lặp được đề xuất',
+  'Workout screen': 'Màn hình buổi tập',
+  'Smartwatches': 'Đồng hồ thông minh',
+  'Widgets & Live Activities': 'Tiện ích và Hoạt động trực tiếp',
   'When a rest ends': 'Khi hết giờ nghỉ',
   'On Home': 'Trên Trang chủ',
   'Back up': 'Sao lưu',

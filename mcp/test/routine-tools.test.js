@@ -52,6 +52,11 @@ describe('rep range, policy, supersets and bands in the routine schema (#1257, #
     expect(z.object(createRoutineTool.schema).safeParse({ name: 'X', exercises: [{ exercise: 'squat', policy: 'sometimes' }] }).success).toBe(false)
     expect(z.object(createRoutineTool.schema).safeParse({ name: 'X', policy: 'time', exercises: [{ exercise: 'squat' }] }).success).toBe(false)
   })
+  test('ADP is a rep-range routine and slot policy', () => {
+    const exercises = [{ exercise: 'bench press', reps_min: 8, reps: 12, policy: 'adp', rir_min: 0, rir_max: 0 }]
+    expect(z.object(createRoutineTool.schema).parse({ name: 'ADP', policy: 'adp', exercises })).toMatchObject({ policy: 'adp', exercises })
+    expect(z.object(updateRoutineTool.schema).parse({ routine_id: 'r1', exercises })).toMatchObject({ exercises })
+  })
   test('update_routine with only a policy is a change', async () => {
     // No api configured: anything past the "nothing to change" guard fails on the missing token.
     await expect(updateRoutineTool.handler({ routine_id: 'r1', policy: 'double' }, { env: {} })).rejects.toThrow()

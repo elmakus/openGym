@@ -25,6 +25,45 @@ class ZeroEvidenceTest {
         assertNull("a hold without weight is not a zero", proof(SessionCore.tick(s, 0, 0, null, null, null, 30.0, 1.0, "h", zeroEntered = true).second))
     }
 
+    @Test fun aCapturedZeroOnTheExactOpenRowKeepsItsSid() {
+        val s = started(Entry("press", "Press", adp = true, sets = listOf(
+            SetRow(w = 0.0, r = 8.0, sid = "set-1", zeroIntent = true))))
+        val (_, ev) = SessionCore.tick(s, 0, 0, null, 0.0, 8.0, null, 1.0, "z")
+        assertEquals("set-1", (ev!!["sid"] as JsonPrimitive).content)
+        assertTrue(proof(ev)!!)
+        val out = OutboxCore.add(Outbox(), ev)!!.first
+        val back = WireJson.decodeFromString(Outbox.serializer(), WireJson.encodeToString(Outbox.serializer(), out))
+        assertTrue((WireJson.parseToJsonElement(back.items.single().json).jsonObject["zeroEntered"] as JsonPrimitive).boolean)
+    }
+
+    @Test fun capturedZeroNeedsAdpTheOpenRowAndAnExactSid() {
+        fun event(e: Entry, w: Double = 0.0, side: String? = null, rowDone: Boolean = false) = SessionCore.tick(
+            started(e.copy(sets = e.sets.map { it.copy(done = rowDone) })), 0, 0, side, w, 8.0, null, 1.0, "z").second
+        val exact = Entry("press", "Press", adp = true, sets = listOf(SetRow(w = 0.0, r = 8.0, sid = "s", zeroIntent = true)))
+        assertTrue(proof(event(exact))!!)
+        assertNull("no captured ADP mode", proof(event(exact.copy(adp = null))))
+        assertNull("not the planned mode", proof(event(exact.copy(adp = false))))
+        assertNull("no stable row id", proof(event(exact.copy(sets = listOf(SetRow(w = 0.0, r = 8.0, zeroIntent = true))))))
+        assertNull("a done row is not open", proof(event(exact, rowDone = true)))
+        assertNull("another row's intent", proof(event(exact.copy(sets = listOf(
+            SetRow(w = 0.0, r = 8.0, sid = "s"), SetRow(w = 0.0, r = 8.0, sid = "t", zeroIntent = true))))))
+        assertNull("a positive load is not a zero", proof(event(exact, w = 5.0)))
+        assertNull("an exact row cannot claim a side", proof(event(exact.copy(sets = listOf(exact.sets[0].copy(
+            sides = Sides(L = SideRow(0.0, 8.0), R = SideRow(0.0, 8.0))))), side = "L")))
+    }
+
+    @Test fun aPerSideCapturedZeroBelongsToItsOwnOpenSideOnly() {
+        fun set(l: Boolean?, r: Boolean?) = Entry("split", "Split squat", perSide = true, adp = true, sets = listOf(
+            SetRow(w = 0.0, r = 8.0, sid = "pair", sides = Sides(
+                L = SideRow(0.0, 8.0, zeroIntent = l), R = SideRow(0.0, 8.0, zeroIntent = r)))))
+        val left = SessionCore.tick(started(set(true, null)), 0, 0, "L", 0.0, 8.0, null, 1.0, "l").second
+        assertTrue(proof(left)!!)
+        assertEquals("pair", (left!!["sid"] as JsonPrimitive).content)
+        assertNull("the right side did not capture a zero", proof(SessionCore.tick(started(set(true, null)), 0, 0, "R", 0.0, 8.0, null, 1.0, "r").second))
+        assertNull("a done side is not open", proof(SessionCore.tick(started(set(true, null).copy(sets = listOf(
+            set(true, null).sets[0].copy(sides = Sides(L = SideRow(0.0, 8.0, done = true, zeroIntent = true), R = SideRow()))))), 0, 0, "L", 0.0, 8.0, null, 1.0, "l").second))
+    }
+
     @Test fun aPerSideTickKeepsTheProofOnItsSide() {
         val s = started(Entry("split", "Split squat", perSide = true, sets = listOf(SetRow(w = 20.0, r = 16.0,
             sides = Sides(L = SideRow(20.0, 8.0), R = SideRow(20.0, 8.0))))))

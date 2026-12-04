@@ -86,3 +86,8 @@ export function canonicalNumber(raw, { bulk = false, locale } = {}) {
   if (i !== -1) s = s.slice(0, i + 1) + s.slice(i + 1).replace(/\./g, '')
   return s
 }
+
+// Value committed by NumberField, including its existing empty-field behavior.
+export function numberInputValue(whole, nullable = false) {
+  return whole === '' || whole === '.' ? (nullable ? null : 0) : Math.max(0, parseFloat(whole))
+}

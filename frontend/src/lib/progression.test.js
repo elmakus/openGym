@@ -1288,8 +1288,8 @@ describe('Autoregulated Double Progression: first working set', () => {
   it('respects coarse racks, limits, directional ties and the bar floor', () => {
     expect(calc({ w: 50, r: 12, rir: 2 }, { owned: [40, 50, 60] })).toMatchObject({ remaining: 50, next: 60 })
     expect(calc({ w: 50, r: 13, rir: 2 }, { owned: [40, 50, 60] })).toMatchObject({ remaining: 60, next: 60 })
-    expect(calc({ w: 50, r: 12, rir: 2 }, { owned: [40, 50] })).toMatchObject({ remaining: 50, next: 50, limited: true })
-    expect(calc({ w: 50, r: 6, rir: 2 }, { owned: [50, 60] })).toMatchObject({ remaining: 50, next: 50, limited: true })
+    expect(calc({ w: 50, r: 12, rir: 2 }, { owned: [40, 50] })).toMatchObject({ remaining: 50, next: 50, limited: true, why: ['No heavier weight is available.'] })
+    expect(calc({ w: 50, r: 6, rir: 2 }, { owned: [50, 60] })).toMatchObject({ remaining: 50, next: 50, limited: true, why: ['No lighter weight is available.'] })
     expect(calc({ w: 100, r: 14, rir: 2 }, { owned: [100, 106, 110] })).toMatchObject({ remaining: 106, next: 106 })
     expect(calc({ w: 50, r: 14, rir: 2 }, { step: 4 })).toMatchObject({ remaining: 54, next: 54 })
     expect(calc({ w: 20, r: 6, rir: 2 }, { floor: 20 })).toMatchObject({ remaining: 20, next: 20, limited: true })
@@ -1363,7 +1363,7 @@ describe('ADP with native exercise equipment', () => {
     const S = { unit: 'kg', barWeights: { [id]: 20 }, plates: { kg: { 20: 1, 5: 1, 2.5: 1 } } }
     expect(decide(S)).toEqual({ remaining: 60, next: 65, limited: false })
     expect(decide(S, cfg, { ...set, r: 6 })).toEqual({ remaining: 35, next: 35, limited: false })
-    expect(decide(S, cfg, { ...set, w: 75 })).toEqual({ remaining: 75, next: 75, limited: true })
+    expect(decide(S, cfg, { ...set, w: 75 })).toMatchObject({ remaining: 75, next: 75, limited: true })
   })
 
   it('walks a machine stack instead of fabricating an intermediate weight', () => {
@@ -1418,7 +1418,7 @@ describe('ADP with native exercise equipment', () => {
     const c = { id: '0017', reps: 12, repsMin: 8, inc: 2.5 }
     const calc = (w, r, bw, confirmed = false) => adpForSet({ unit: 'kg' }, c, { done: true, w, r, ...(confirmed ? { adpZero: true } : {}) }, null, false, bw)
     expect(calc(2.5, 12, 80)).toEqual({ remaining: 2.5, next: 0, limited: false })
-    expect(calc(77.5, 6, 80)).toEqual({ remaining: 77.5, next: 77.5, limited: true })
+    expect(calc(77.5, 6, 80)).toMatchObject({ remaining: 77.5, next: 77.5, limited: true })
     expect(calc(0, 12, 80)).toBeNull()
     expect(calc(0, 12, 80, true)).toEqual({ remaining: 0, next: 0, limited: false })
     expect(calc(0, 6, 80, true)).toEqual({ remaining: 7.5, next: 7.5, limited: false })
@@ -1437,7 +1437,7 @@ describe('ADP with native exercise equipment', () => {
     expect(calc(20, 12)).toEqual({ remaining: 20, next: 25, limited: false })
     expect(calc(20, 12, null)).toEqual({ remaining: 20, next: 22.5, limited: false })
     expect(calc(5, 6)).toEqual({ remaining: 0, next: 0, limited: false })
-    expect(calc(0, 6, 80, true)).toEqual({ remaining: 0, next: 0, limited: true })
+    expect(calc(0, 6, 80, true)).toMatchObject({ remaining: 0, next: 0, limited: true })
     expect(calc(0, 8, 80, true)).toEqual({ remaining: 0, next: 0, limited: false })
     expect(calc(0, 10, 80, true)).toEqual({ remaining: 0, next: 0, limited: false })
     expect(calc(0, 12, 80, true)).toEqual({ remaining: 0, next: 2.5, limited: false })

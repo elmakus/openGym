@@ -32,6 +32,8 @@
 // The phone apps only. Without a paired watch with the app on it, nothing is sent and nothing
 // arrives: the phone behaves exactly as before.
 import { stripBidi } from './bidi.js'
+import { recordedAdpBw } from './bw-load.js'
+import { deferredInUnit } from '../../../api/weight-units.js'
 import { groupRoutines, folderOf, isArchive } from './routine-folders.js'
 import { setBandsOf, bandText } from './bands.js'
 import { isOn } from './modules.js'
@@ -42,10 +44,12 @@ import { getState as animPacks } from './anim-packs.js'
 import { getLang, baseLang, onLangChange, t } from './i18n.js'
 import { loadOf, MUSCLES, MUSCLE_NAME } from './muscles.js'
 import { modeOf, setLabel, effectiveRoutineIds, isBw, isPerSide, EFFORT, effortOf } from './history.js'
-import { isWarmupRow, isSideSet, syncSideAggregate, stampAdpZero, stampAdpUnverified, sidOk, needsSetIds, ensureSetIds, rowBySid } from './workout-model.js'
+import { isWarmupRow, isSideSet, syncSideAggregate, stampAdpZero, stampAdpUnverified, sidOk, needsSetIds, ensureSetIds, rowBySid, deferRemovedAdpRows, uniqueRowBySid } from './workout-model.js'
+import { hasSuggestedReps, hidesSuggestedReps } from './workout-controls.js'
 import { bestSetFor } from './exercise-history.js'
 import { weightIncrement, lastEntryForPlan, stampAdpAnchor } from './progression.js'
 import { sessionHistory } from './backfill.js'
+import { editEntriesUnchanged, rebaseDeferredAdp, unchangedEditRow } from './session-edit.js'
 import { buildCombinedEntries, deriveSessionName } from './session-merge.js'
 import { todayISO, exerciseNameText } from './format.js'
 import { sanitizeHr } from './heart-rate.js'
@@ -200,6 +204,24 @@ export function phoneClock (ev) {
  */
 export const setStamp = s => Math.max(num(s?.at) || 0, num(s?.eat) || 0)
 /**
+ * A limb's own last change, plus a phone edit stamp on its row; old data with no limb time
+ * keeps the row's stamp. A partner limb's tick time is not a change of this limb.
+ */
+export const limbStamp = (set, side) => side && isSideSet(set)
+  ? Math.max(setStamp(set.sides?.[side]) || (num(set.at) || 0), num(set.eat) || 0)
+  : setStamp(set)
+export const newerAdpEdit = (set, side, at) => at != null &&
+  Math.max(num(set?.eat) || 0, side ? num(set?.sides?.[side]?.eat) || 0 : 0) > Math.max(0, at)
+/**
+ * An old per-side row has one shared stamp until both limbs have their own. A partner-only
+ * change must not move that stamp either: it is still the other limb's only last-known time.
+ */
+export const keepsLegacyRowStamp = (set, side) => {
+  const other = side === 'L' ? 'R' : side === 'R' ? 'L' : null
+  return !!(other && isSideSet(set) && setStamp(set) > 0 &&
+    set.sides[other]?.done === true && !(num(set.sides[other]?.at) > 0))
+}
+/**
  * The rows of the running workout whose numbers were changed on the phone while they were done
  * (`prev` → `next`, the same row by its id, else its place): [entry, set] each.
  */
@@ -253,6 +275,12 @@ function watchWeight(S, entry, w, unit) {
 }
 const tickShapeMatches = (entry, row, side) => entry?.planned?.policy !== 'adp' ||
   (isSideSet(row) ? sideOf(side) != null : side == null)
+const hasDeferredAdp = (w, id, exactSid = false) => Array.isArray(w?.adpDeferred)
+  && w.adpDeferred.some(e => e?.id === id && !(exactSid && e.rowRemoval))
+const ambiguousAdpOccurrence = (w, exId) => {
+  const matches = (w?.entries || []).filter(e => e?.id === exId)
+  return matches.length > 1 && matches.some(e => e.planned?.policy === 'adp')
+}
 
 const extraOf = ev => ({ ...(num(ev.sec) != null ? { sec: num(ev.sec) } : {}), ...(sideOf(ev.side) ? { side: sideOf(ev.side) } : {}), ...effortFrom(ev) })
 // The effort the watch logged on a set: { rpe } or { rir } on the half-point grid, inside the
@@ -292,19 +320,31 @@ const stepOf = (cfg, S) => {
   try { const s = num(weightIncrement(cfg, unit)); return s ? Math.min(s, unit === 'lb' ? 2.5 : 1.25) : s } catch { return null }
 }
 
-const sideRow = v => ({ w: num(v?.w), r: num(v?.r), done: v?.done === true })
+// A displayed ADP zero is a recommendation, not a completed fact. Only the same
+// stable row's exact stored zero can carry that evidence to a later captured tick.
+const zeroIntentOf = (shown, stored, adp) => adp && shown?.done !== true && shown?.w === 0
+  && stored?.w === 0 && stored.adpZero === true ? { zeroIntent: true } : {}
+const sideRow = (v, stored, adp, hideR) => ({ w: num(v?.w), r: num(v?.r), done: v?.done === true, ...zeroIntentOf(v, stored, adp), ...(hideR ? { hideR: true } : {}) })
 
 // One set as the watch shows it. A per-side set (a unilateral exercise) carries its two sides,
 // each ticked on its own; `done` is both.
-function watchSet (s) {
+function watchSet (s, stored, adp, S, ready = false) {
+  // Ready rows are built together with their exact stored plan, before SIDs are assigned.
+  const known = adp && (ready || sidOk(s.sid))
+  const sides = isSideSet(s)
+  const hidden = side => hidesSuggestedReps(S, s, side, 'hideSuggestedRepsWatches')
   return {
     w: num(s.w), r: num(s.r), sec: num(s.sec), done: !!s.done, warmup: !!isWarmupRow(s),
+    ...(!sides && hidden() ? { hideR: true } : {}),
     // the row's own id (#1162): what the watch names it by in its events
     ...(sidOk(s.sid) ? { sid: s.sid } : {}),
     // when it was ticked (or its numbers changed here since): of two changes of the same set
     // (phone and watch), the later wins
     ...(setStamp(s) ? { at: setStamp(s) } : {}),
-    ...(isSideSet(s) ? { sides: { L: sideRow(s.sides.L), R: sideRow(s.sides.R) } } : {}),
+    ...(sides ? { sides: {
+      L: sideRow(s.sides.L, stored?.sides?.L, known, hidden('L')),
+      R: sideRow(s.sides.R, stored?.sides?.R, known, hidden('R')),
+    } } : zeroIntentOf(s, stored, known)),
     // Its bands by name (lib/bands.js), shown as text; a watch app that does not know it ignores it.
     ...(setBandsOf(s).length ? { band: bandText(setBandsOf(s)) } : {}),
     ...(num(s.m) > 0 ? { m: num(s.m) } : {}),
@@ -316,7 +356,7 @@ function watchSet (s) {
 // An exercise in a weight unit of its own (#657) goes to the watch in that unit, its weights, last
 // time, best and step converted and `unit` saying which; the watch's numbers come back in it too
 // (the workout screen's mutEntry and patchSetIn store them in the profile's unit).
-function watchEntry (stored, H, S) {
+function watchEntry (stored, H, S, ready = false) {
   const e = S ? viewEntry(S, stored) : stored
   const ex = EXIDX[e.id]
   const target = e.target || {}
@@ -343,7 +383,8 @@ function watchEntry (stored, H, S) {
     ...(mode === 'distance' ? { track: 'distance' } : {}),
     restSec: num(target.restSec),
     last,
-    sets: (e.sets || []).map(watchSet),
+    ...(stored.planned?.policy === 'adp' ? { adp: true } : {}),
+    sets: (e.sets || []).map((s, i) => watchSet(s, stored.sets?.[i], stored.planned?.policy === 'adp', mode === 'reps' ? (ready ? { wc: S?.wc } : S) : null, ready)),
     ...(isBw(cfg) ? { bodyweight: true } : {}),
     ...(isPerSide(cfg) ? { perSide: true } : {}),
     // a superset: the exercises next to each other with the same group, done in turns
@@ -363,19 +404,23 @@ function watchEntry (stored, H, S) {
  * (buildCombinedEntries, as sheets.jsx beginWorkout does).
  */
 export function buildReady (S, today = todayISO()) {
+  const adpTargetRirEnabled = S.targetRirEnabled === true
+  // Ready is for the next workout, independent of the current exposure's frozen mode.
+  const upcoming = S.active ? { ...S, active: { ...S.active, adpTargetRirEnabled } } : S
   let H = null
-  try { H = sessionHistory(S) } catch { H = null }
+  try { H = sessionHistory(upcoming) } catch { H = null }
   // One routine that cannot be built is left out, not the whole list with it.
   const session = ids => {
     try {
-      const { entries, routineIds, routines } = buildCombinedEntries(S, ids)
+      const { entries, routineIds, routines } = buildCombinedEntries(upcoming, ids)
       if (!routines.length) return null
       const healthType = plannedType(entries)
       return {
         routineIds: routineIds.map(String),
         name: String(deriveSessionName(routines.map(r => r.name)) || ''),
+        adpTargetRirEnabled,
         // with their muscles, so a workout the watch starts offline fills its Muscles page too
-        entries: entries.filter(e => e && e.id != null).map(e => ({ ...watchEntry(e, H, S), ...musclesFor(e) })),
+        entries: entries.filter(e => e && e.id != null).map(e => ({ ...watchEntry(e, H, S, true), ...musclesFor(e) })),
         ...muscleNames(entries),
         // Apple Health's workout type on the watch: a run is a run (#799)
         ...(healthType ? { healthType } : {}),
@@ -614,7 +659,8 @@ function entryIndexOf (A, ev) {
  * by position, as watches without ids name it.
  */
 function rowOf (A, ev) {
-  if (ev?.sid != null) return sidOk(ev.sid) ? rowBySid(A, ev.sid) : null
+  if (ev?.sid != null) return uniqueRowBySid(A, ev.sid, ev.exId)
+  if (hasDeferredAdp(A, ev.exId)) return null
   const idx = entryIndexOf(A, ev)
   return idx >= 0 && A.entries[idx].sets?.[ev.setIdx] ? [idx, ev.setIdx] : null
 }
@@ -645,7 +691,9 @@ export function setWatchNote (s, ev) {
 export function addWatchSet (s, ev) {
   const A = s?.active
   if (!A || !Array.isArray(A.entries) || A.editingWorkoutId || !sidOk(ev?.sid) || rowBySid(A, ev.sid)) return false
-  const after = rowBySid(A, ev.after)
+  const after = ev.after == null ? null : uniqueRowBySid(A, ev.after, ev.exId)
+  if (after === false || (!after && (ambiguousAdpOccurrence(A, ev.exId) || hasDeferredAdp(A, ev.exId, true)))) return false
+  if (uniqueRowBySid(A, ev.sid, ev.exId) !== null || (A.adpDeferred || []).some(e => e.sets?.some(row => row.sid === ev.sid))) return false
   const idx = after ? after[0] : entryIndexOf(A, ev)
   const e = idx >= 0 ? A.entries[idx] : null
   if (!e) return false
@@ -667,11 +715,13 @@ export function addWatchSet (s, ev) {
 export function removeWatchSet (s, ev) {
   const A = s?.active
   if (!A || A.editingWorkoutId) return false
-  const hit = rowBySid(A, ev?.sid)
+  const hit = uniqueRowBySid(A, ev?.sid, ev?.exId)
   if (!hit) return false
-  const sets = A.entries[hit[0]].sets
+  const e = A.entries[hit[0]]
+  const sets = e.sets
   const row = sets[hit[1]]
   if (row.done || row.sides?.L?.done || row.sides?.R?.done || sets.length <= 1) return false
+  deferRemovedAdpRows(A, e, [row], s.unit || 'kg')
   sets.splice(hit[1], 1)
   return true
 }
@@ -778,13 +828,18 @@ function applyEach (events, getState, now = Date.now()) {
           // Started at the wrist: the watch app is open already, nothing to open there (startWatchSync).
           if (wid) startedOnWatch.add(wid)
           if (wid && waited.has(wid)) rerunSoon = true
-          appHandlers.start(Array.isArray(ev.routineIds) ? ev.routineIds : [], { id: wid, start: num(ev.at), ...(okBw(ev.bw) ? { bw: num(ev.bw) } : {}) })
+          const adpTargetRirEnabled = ev.adpTargetRirEnabled
+          appHandlers.start(Array.isArray(ev.routineIds) ? ev.routineIds : [], {
+            id: wid, start: num(ev.at),
+            ...(okBw(ev.bw) ? { bw: num(ev.bw) } : {}),
+            ...(typeof adpTargetRirEnabled === 'boolean' ? { adpTargetRirEnabled } : {}),
+          })
         }
         if (wid && (!A || A.id === wid)) noteSeen(seen, wid)
         // A workout already running on the phone is kept; one with the watch's id is this one.
-      } else if (ev.type === 'setDone' && saved && !badSid) {
+      } else if (ev.type === 'setDone' && (saved || (ev.wid && A?.editingWorkoutId === ev.wid)) && !badSid) {
         if (!appHandlers) break
-        appHandlers.patchSet(whereOf(ev), tickFields(ev), { ifNewer: num(ev.at) })
+        appHandlers.patchSet(whereOf(ev), tickFields(ev), { ifNewer: num(ev.at), ...(ev.blankR === true ? { blankR: true } : {}) })
       } else if (ev.type === 'setDone' && ours) {
         if (!handlers) {
           // The tick is the workout screen's to apply: open it, and the queue drains when it binds.
@@ -798,7 +853,14 @@ function applyEach (events, getState, now = Date.now()) {
           const e = A.entries[hit[0]]
           if (tickShapeMatches(e, e.sets[hit[1]], ev.side)) {
             const w = watchWeight(S, e, ev.w, ev.unit)
-            handlers.setDone(hit[0], hit[1], { w, ...(e.planned?.policy === 'adp' && num(ev.w) != null && w == null ? { weightUnverified: true } : {}), r: num(ev.r), at: num(ev.at), hr: sanitizeHr(ev.hr), ...extraOf(ev), ...zeroOf(ev), ...(ev.restEnd === 0 || num(ev.restEnd) ? { restEnd: num(ev.restEnd) } : {}) })
+            const row = e.sets[hit[1]]
+            const side = sideOf(ev.side)
+            // A captured blank cannot erase a later explicit phone entry. For ADP that
+            // count is also factual evidence, not an inferred prescription.
+            const entered = e.planned?.policy === 'adp' && !A.backfill && row.repEntered?.[side || 'set'] === true
+              ? num(side ? row.sides?.[side]?.r : row.r) : null
+            const r = ev.blankR === true && (A.backfill || !hasSuggestedReps(row, side)) ? entered : num(ev.r)
+            handlers.setDone(hit[0], hit[1], { w, ...(e.planned?.policy === 'adp' && num(ev.w) != null && w == null ? { weightUnverified: true } : {}), r, at: num(ev.at), hr: sanitizeHr(ev.hr), ...extraOf(ev), ...zeroOf(ev), ...(ev.restEnd === 0 || num(ev.restEnd) ? { restEnd: num(ev.restEnd) } : {}) })
           }
         }
         // The workout here has no such row: the exercise was taken out on the phone while the watch
@@ -806,7 +868,7 @@ function applyEach (events, getState, now = Date.now()) {
         // deleted) since the watch last heard. A set done at the wrist is never thrown away: the
         // workout gets the row with the set in it, in one change (ensureWatchSet), as a set for a
         // workout already saved does. Only an exercise this phone does not know is let go of.
-        else if (!badSid && !A.editingWorkoutId && appHandlers?.ensureSet) {
+        else if (hit !== false && !badSid && !A.editingWorkoutId && appHandlers?.ensureSet) {
           appHandlers.ensureSet(whereOf(ev, A.id), tickFields(ev))
           // The rest the watch started for it is the phone's too, as for a set the screen ticks.
           if (uiRef && (ev.restEnd === 0 || num(ev.restEnd))) {
@@ -1230,10 +1292,10 @@ async function runLink (p, { useStore, useUI }, { health = true, clips: withClip
   // The routines file: made once per ready list, sent once per change (lastRoutines).
   // `routinesAt`: when it went; `retriedAt`: the watch's report that last had it sent again.
   let fileOf = null, file = null, lastRoutines = null, routinesAt = 0, retriedAt = null
-  // The ready sessions only change with the plan, the log or the day: built again only then.
+  // Ready sessions are cached until the plan, the log, the watch reps preference or the day changes.
   let readyKey = null, ready = null
   const readyFor = S => {
-    const key = [S.routines, S.week, S.dayPlan, S.workouts, S.exWeights, S.unit, S.lastFrom, S.targetRirEnabled, todayISO()]
+    const key = [S.routines, S.week, S.dayPlan, S.workouts, S.exWeights, S.unit, S.lastFrom, S.targetRirEnabled, S.wc?.hideSuggestedRepsWatches, todayISO()]
     if (!readyKey || key.some((v, i) => v !== readyKey[i])) {
       readyKey = key
       try { ready = buildReady(S) } catch { ready = null }
@@ -1471,7 +1533,8 @@ export function _resetWatchSync () { restClock = null; uiRef = null; extraLinks.
  * (lib/sync-merge.js: of two copies of a workout the one edited last wins). Only these optional
  * fields are ever added; nothing is removed or renamed.
  */
-export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side: eventSide = null, invalidSide = false, sid = null }, fields, stamp, { ifNewer = null, recount = null } = {}) {
+export function patchSetIn (s, where, fields, stamp, { ifNewer = null, recount = null, blankR = false } = {}) {
+  const { wid, exId, entryIdx, setIdx, side: eventSide = null, invalidSide = false, sid = null } = where
   // An id that is there but does not hold up names no row at all, never a neighbour's; without
   // one the event is the legacy positional kind still sent by older watches.
   const side = sideOf(eventSide)
@@ -1482,17 +1545,34 @@ export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side: eventSide = 
   const write = (set, fields, entry) => {
     const { zeroEntered, unit, w: rawWeight, ...given } = fields
     const adp = entry?.planned?.policy === 'adp'
-    const explicitZero = rawWeight === 0 && zeroEntered === true ? true : undefined
     // Convert the captured exercise unit to the current exercise unit, then back to storage,
     // just like the mounted workout's own setter. The unit is event metadata, not a row field.
     const w = watchWeight(s, entry, rawWeight, unit)
     const weightUnverified = adp && num(rawWeight) != null && w == null
     const f = w != null ? { ...given, w: storedWeight(s, entry?.id ?? exId, w, side && isSideSet(set) ? set.sides[side]?.w : set.w) } : given
-    // A warm-up whose numbers the watch changed is set by hand, as on the phone (#525).
+    // A blank tick carries no count of its own: unless the row stopped showing a suggestion (an
+    // entry made meanwhile wins), the count stays out.
     const cur = side && isSideSet(set) ? set.sides[side] || {} : set
+    if (blankR && !hasSuggestedReps(set, side)) {
+      if (adp && set.repEntered?.[side || 'set'] === true && Number.isFinite(cur.r)) f.r = cur.r
+      else delete f.r
+    }
+    // A warm-up whose numbers the watch changed is set by hand, as on the phone (#525).
+    // A current phone suggestion is not evidence of what a delayed watch tick saw.
+    // Only a captured proof can promote a new completion, while a completed zero
+    // already proved by the same row survives duplicate delivery.
+    const explicitZero = rawWeight === 0 && zeroEntered === true ? true : cur.done !== true ? false : undefined
+    // A correction whose load cannot be interpreted must not replace a known completed tuple.
+    if (weightUnverified && cur.done === true && cur.adpUnverified !== true && Number.isFinite(cur.w)
+      && (cur.w > 0 || (cur.w === 0 && cur.adpZero === true)) && cur.r > 0) {
+      if (f.hr) set.hr = f.hr
+      if (f.restHr) set.restHr = f.restHr
+      return
+    }
     if (isWarmupRow(set) && ((f.w != null && f.w !== cur.w) || (f.r != null && f.r !== cur.r))) set.edited = true
     if (side && isSideSet(set)) {
-      const { w, r, done, rpe, rir, ...rest } = f
+      const keepRowAt = adp && keepsLegacyRowStamp(set, side)
+      const { w, r, done, rpe, rir, at, ...rest } = f
       const one = { ...set.sides[side] }
       if (w != null) {
         one.w = w
@@ -1504,17 +1584,21 @@ export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side: eventSide = 
           stampAdpUnverified(one, w, r)
           if (weightUnverified) { one.adpUnverified = true; delete one.adpZero }
           if (!one.done && w == null) delete one.adpZero
+          if (Number.isFinite(f.at)) one.at = f.at
           delete one.adpEffort
         }
         one.done = true
       }
+      if (w != null || done) delete one.adpZeroIntent
       // a side's effort is that side's (the row's follows from both, as on the phone)
+      if (adp && (rpe != null || rir != null)) { delete one.rpe; delete one.rir }
       if (rpe != null) one.rpe = rpe
       if (rir != null) one.rir = rir
       set.sides = { ...set.sides, [side]: one }
       const agg = syncSideAggregate(set)
       for (const k of Object.keys(set)) if (!(k in agg)) delete set[k]
       Object.assign(set, agg, rest)
+      if (!keepRowAt && Number.isFinite(at)) set.at = at
     } else {
       const prev = set.w
       if (adp && f.done === true) {
@@ -1523,66 +1607,141 @@ export function patchSetIn (s, { wid, exId, entryIdx, setIdx, side: eventSide = 
         if (!set.done && f.w == null) delete set.adpZero
         delete set.adpEffort
       }
+      if (adp && (f.rpe != null || f.rir != null)) { delete set.rpe; delete set.rir }
       Object.assign(set, f)
       if (f.w != null) stampAdpZero(set, prev, adp, explicitZero)
+      if (f.w != null || f.done === true) delete set.adpZeroIntent
     }
   }
   const find = w => {
     if (!w || !Array.isArray(w.entries)) return null
     // By the set's own id when the watch sent one (#1162): that row wherever it is, or none.
     if (explicitSid) { const hit = rowBySid(w, sid); return hit ? w.entries[hit[0]].sets[hit[1]] : null }
+    if (hasDeferredAdp(w, exId)) return null
     const i = w.entries[entryIdx] && w.entries[entryIdx].id === exId ? entryIdx : w.entries.findIndex(e => e && e.id === exId)
     return i >= 0 ? w.entries[i].sets?.[setIdx] || null : null
   }
   // Two changes of the same set: the later one wins (a tick from the watch older than an edit
   // made on the phone since keeps the phone's numbers; its heart rate still lands). A completed
   // limb is the change of that side, not of the whole row.
-  const staleFields = set => {
+  const at = ifNewer ?? num(fields.at)
+  const staleFields = (set, entry) => {
     const f = {}
     if (fields.hr) f.hr = fields.hr
     if (fields.restHr) f.restHr = fields.restHr
-    // the watch's effort still lands on a set that has none
-    if (!(side && isSideSet(set)) && set.rpe == null && set.rir == null) Object.assign(f, effortFrom(fields))
+    // Missing effort can be filled unless a newer ADP edit explicitly left the row unrated.
+    if (!(side && isSideSet(set)) && set.rpe == null && set.rir == null
+      && !(entry?.planned?.policy === 'adp' && newerAdpEdit(set, side, at))) Object.assign(f, effortFrom(fields))
     return f
   }
-  const isStale = set => {
+  const isStale = (set, entry) => {
     if (fields?.done !== true) return false
-    const at = ifNewer != null ? ifNewer : num(fields.at)
     if (at == null) return false
+    if (entry?.planned?.policy === 'adp' && newerAdpEdit(set, side, at)) return true
     const done = side && isSideSet(set) ? set.sides?.[side]?.done === true : set?.done === true
-    return done && setStamp(set) > at
+    // A limb's own last change, not its partner's row tick; old data without one keeps the row.
+    return done && limbStamp(set, side) > at
+  }
+  // A sid names a row only when it is unique and belongs to the event's exercise.
+  const sidFits = w => {
+    if (!explicitSid) return true
+    return uniqueRowBySid(w, sid, exId) !== false
   }
   if (s.active && s.active.id === wid) {
-    const set = find(s.active)
+    if (!sidFits(s.active)) return false
+    // A history editor can be discarded. Persist the late wrist fact in the saved record
+    // as well as the matching draft; a draft deletion still takes precedence on Save.
+    const editing = s.active.editingWorkoutId === wid && fields.done === true
+    let set = find(s.active)
+    const current = editing ? (s.workouts || []).find(w => w?.id === wid) : null
+    const recovering = editing && !set && explicitSid && Array.isArray(current?.adpDeferred)
+      && current.adpDeferred.some(e => Array.isArray(e?.sets) && e.sets.some(row => row?.sid === sid))
+    const deferred = recovering ? rebaseDeferredAdp(s.active, current) : null
+    const applied = !editing || patchSetIn({ ...s, active: null }, where, fields, stamp, { ifNewer, recount })
+    const savedHit = editing && explicitSid && uniqueRowBySid(current, sid, exId)
+    const savedEntry = savedHit && current.entries[savedHit[0]]
+    if (savedEntry?.planned?.policy === 'adp' && s.active.editBase?.entries) {
+      const savedSet = savedEntry.sets[savedHit[1]]
+      const tickSide = invalidSide ? 'invalid' : eventSide
+      if (!tickShapeMatches(savedEntry, savedSet, tickSide) || (!applied && !isStale(savedSet, savedEntry))) return false
+      const untouched = editEntriesUnchanged(s.active)
+      if (set) {
+        const base = unchangedEditRow(s.active, set)
+        if (!base) return applied
+        const hit = rowBySid(s.active, sid)
+        s.active.entries[hit[0]].sets[hit[1]] = structuredClone(savedSet)
+        s.active.editBase.entries[base[0]].sets[base[1]] = structuredClone(savedSet)
+        stampAdpAnchor(s.active.entries[hit[0]], recordedAdpBw(current, s.unit))
+        if (untouched) s.active.editBase.entries = structuredClone(s.active.entries)
+      } else if (!rowBySid(s.active.editBase, sid)) {
+        if (deferred) s.active.adpDeferred = deferred
+        const restored = restoreDeferredAdpEntry(s, s.active, exId, sid, tickSide, at)
+        if (!restored) return applied
+        Object.assign(restored, structuredClone(savedSet))
+        const entry = s.active.entries.find(e => e.sets.includes(restored))
+        stampAdpAnchor(entry, recordedAdpBw(current, s.unit))
+        if (untouched) s.active.editBase.entries = structuredClone(s.active.entries)
+        else {
+          const base = s.active.editBase
+          const next = current.entries.slice(savedHit[0] + 1).flatMap(e => e.sets)
+            .map(row => rowBySid(base, row.sid)).find(Boolean)
+          base.entries.splice(next?.[0] ?? base.entries.length, 0, structuredClone(entry))
+        }
+      }
+      return applied
+    }
+    if (!applied) return false
+    if (!set && fields.done === true && explicitSid && s.active.editingWorkoutId === wid) {
+      if (deferred) s.active.adpDeferred = deferred
+      const restored = restoreDeferredAdpEntry(s, s.active, exId, sid, invalidSide ? 'invalid' : eventSide, at)
+      if (restored === false) return false
+      if (restored) set = restored
+    }
     if (set) {
       const entry = s.active.entries.find(e => e?.sets?.includes(set))
       if (fields.done === true && !tickShapeMatches(entry, set, invalidSide ? 'invalid' : eventSide)) return false
-      const f = isStale(set) ? staleFields(set) : fields
+      const f = isStale(set, entry) ? staleFields(set, entry) : fields
       if (f !== fields && !Object.keys(f).length) return true
       write(set, f, entry)
     }
-    return !!set
+    return !!set || editing
   }
   const w = (s.workouts || []).find(x => x && x.id === wid)
+  if (!sidFits(w)) return false
   // A set the watch logged after the phone saved the workout, of an exercise the phone had left
   // without a set done (so not in what it saved), or past its last row: it gets its place there.
-  const located = find(w)
-  const existingEntry = located ? w.entries.find(e => e?.sets?.includes(located)) : w?.entries?.find(e => e?.id === exId)
+  let located = find(w)
+  if (!located && fields.done === true && explicitSid) {
+    const restored = restoreDeferredAdpEntry(s, w, exId, sid, invalidSide ? 'invalid' : eventSide, at)
+    if (restored === false) return false
+    if (restored) located = restored
+  }
+  const matches = w?.entries?.filter(e => e?.id === exId) || []
+  const positioned = w?.entries?.[entryIdx]?.id === exId ? w.entries[entryIdx] : null
+  // A new sid names no saved occurrence: with duplicate ADP occurrences a position after
+  // compaction cannot say which one it was, so refuse rather than write into the neighbour.
+  if (!located && explicitSid && ambiguousAdpOccurrence(w, exId)) return false
+  if (!located && !positioned && matches.length > 1 && matches.some(e => e.planned?.policy === 'adp')) return false
+  // A new sid cannot identify an omitted occurrence merely by its exercise or old position.
+  const deferredMatch = hasDeferredAdp(w, exId, explicitSid)
+  if (!located && deferredMatch && !explicitSid && matches.length) return false
+  const existingEntry = located ? w.entries.find(e => e?.sets?.includes(located)) : deferredMatch ? null : positioned || matches[0]
   const shape = located || existingEntry?.sets?.[existingEntry.sets.length - 1]
   if (fields.done === true && shape && !tickShapeMatches(existingEntry, shape, invalidSide ? 'invalid' : eventSide)) return false
-  const set = located || (w && Array.isArray(w.entries) && fields.done && exId != null && Number.isInteger(setIdx) && setIdx >= 0 && setIdx < 100 ? lateRow(w, exId, setIdx, explicitSid ? sid : null, sideOf(side)) : null)
+  const set = located || (w && Array.isArray(w.entries) && fields.done && exId != null && Number.isInteger(setIdx) && setIdx >= 0 && setIdx < 100 ? lateRow(w, exId, setIdx, explicitSid ? sid : null, side, existingEntry) : null)
   if (!set) return false
   let f = fields
-  if (isStale(set)) {
-    f = staleFields(set)
+  const entry = w.entries.find(e => e?.sets?.includes(set))
+  if (isStale(set, entry)) {
+    f = staleFields(set, entry)
     if (!Object.keys(f).length) return false
   }
   const before = JSON.stringify(set)
-  write(set, f, w.entries.find(e => e?.sets?.includes(set)))
+  write(set, f, entry)
   // The same event again (the queue handed it over twice): nothing new, so the saved workout is
   // not stamped as edited now, which would let it win over a later edit made on another device.
   if (JSON.stringify(set) === before) return true
-  stampAdpAnchor(w.entries.find(entry => entry.sets?.includes(set)))
+  stampAdpAnchor(entry, recordedAdpBw(w, s.unit))
   if (recount) recount(w)
   if (stamp) stamp(w)
   return true
@@ -1600,6 +1759,18 @@ export function ensureWatchSet (s, where, build, fields = null, stamp = null, op
   const A = s?.active
   if (!A || !Array.isArray(A.entries) || A.editingWorkoutId || exId == null || !Number.isInteger(setIdx) || setIdx < 0 || setIdx >= 100 ||
     (where?.sid != null && !sidOk(where.sid))) return false
+  if (sidOk(where.sid)) {
+    const hit = uniqueRowBySid(A, where.sid, exId)
+    if (hit === false) return false
+    if (hit) return fields ? patchSetIn(s, { ...where, wid: A.id }, fields, stamp, opts) : true
+  }
+  if (fields?.done === true && sidOk(where.sid)) {
+    const restored = restoreDeferredAdpEntry(s, A, exId, where.sid, where.invalidSide ? 'invalid' : where.side, opts.ifNewer ?? num(fields.at))
+    if (restored === false) return false
+    if (restored) return patchSetIn(s, { ...where, wid: A.id }, fields, stamp, opts)
+  }
+  if (sidOk(where.sid) && ambiguousAdpOccurrence(A, exId)) return false
+  if (hasDeferredAdp(A, exId, sidOk(where.sid)) && A.entries.some(e => e?.id === exId)) return false
   // The exercise at the event's place when it is that one (the same exercise can be in twice).
   let e = A.entries[where.entryIdx]?.id === exId ? A.entries[where.entryIdx] : A.entries.find(x => x && x.id === exId)
   if (!e) {
@@ -1626,6 +1797,28 @@ export function ensureWatchSet (s, where, build, fields = null, stamp = null, op
   return true
 }
 
+// The original plan is known only when the exact previously issued sid is found. Until a real
+// tick arrives these contexts stay out of entries, hence out of history, PRs and progression.
+function restoreDeferredAdpEntry(S, w, exId, sid, side, eventAt) {
+  if (!Array.isArray(w?.adpDeferred) || !Array.isArray(w.entries)) return null
+  const matches = w.adpDeferred.filter(e => Array.isArray(e?.sets) && e.sets.some(row => row?.sid === sid))
+  if (!matches.length) return null
+  if (matches.length !== 1 || matches[0].id !== exId || matches[0].planned?.policy !== 'adp' || matches[0].removed === true) return false
+  const context = matches[0]
+  const rows = context.sets.filter(r => r?.sid === sid)
+  if (rows.length !== 1 || !tickShapeMatches(context, rows[0], side)) return false
+  const row = rows[0]
+  if (newerAdpEdit(row, sideOf(side), eventAt)) return false
+  const { position, adpUnit, ...entry } = deferredInUnit(context, S, S.unit === 'lb' ? 'lb' : 'kg')
+  if (w.noProg === true) entry.noProg = true
+  const earlier = w.adpDeferred.filter(e => Number.isInteger(e?.position) && e.position < position).length
+  const at = Number.isInteger(position) ? Math.max(0, Math.min(w.entries.length, position - earlier)) : w.entries.length
+  w.entries.splice(at, 0, entry)
+  w.adpDeferred = w.adpDeferred.filter(e => e !== context)
+  if (!w.adpDeferred.length) delete w.adpDeferred
+  return row
+}
+
 // One more row after `l`, as the workout screen's "add set" makes one: the same plan, not done,
 // nothing of what was logged on `l` (its time, heart rate, effort, note).
 function rowLike (l) {
@@ -1639,8 +1832,7 @@ function rowLike (l) {
 }
 
 /** The row for set `setIdx` of `exId` in saved workout `w`, made with its entry when missing. */
-function lateRow (w, exId, setIdx, sid = null, side = null) {
-  let e = w.entries.find(x => x && x.id === exId)
+function lateRow (w, exId, setIdx, sid = null, side = null, e = null) {
   if (!e) { e = { id: exId, sets: [], topW: null, target: null }; w.entries.push(e) }
   if (!Array.isArray(e.sets)) e.sets = []
   // A side tick makes a per-side row, as the running workout's own new rows are shaped: the last

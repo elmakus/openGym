@@ -162,3 +162,18 @@ describe('Settings: last time means (#770)', () => {
     expect(mocks.S.lastFrom).toBe('routine')
   })
 })
+
+
+it('stores three independent Hide suggested reps switches under the existing workout controls', () => {
+  mount()
+  const switches = () => ['Workout screen', 'Smartwatches', 'Widgets & Live Activities']
+    .map(label => host.querySelector(`button[role="switch"][aria-label="${label}"]`))
+  expect(switches().map(sw => sw?.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false'])
+  act(() => switches()[1].click())
+  mount()
+  expect(switches().map(sw => sw.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false'])
+  act(() => switches()[0].click())
+  mount()
+  act(() => switches()[2].click())
+  expect(mocks.S.wc).toMatchObject({ hideSuggestedReps: true, hideSuggestedRepsWatches: true, hideSuggestedRepsWidgets: true })
+})

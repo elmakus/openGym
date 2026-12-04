@@ -1,5 +1,10 @@
 // Indonesian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Autoregulated double progression": "Progresi ganda autorregulasi",
+  "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Set kerja pertama menentukan beban. Repetisi di luar rentang mengoreksi set lainnya sekali, dan bagian atas rentang menaikkan sesi berikutnya.",
+  "No heavier weight is available.": "Tidak ada beban yang lebih berat.",
+  "No lighter weight is available.": "Tidak ada beban yang lebih ringan.",
+  "No suitable weight is available.": "Tidak ada beban yang sesuai.",
   "Compatible workouts": "Latihan yang kompatibel",
   "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Target repetisi, progresi, dan posisi rencana yang sama (pertama atau setelahnya), serta target RIR jika diaktifkan.",
   "Target RIR": "Target RIR",
@@ -2225,6 +2230,10 @@ export default {
   "Before and during": "Sebelum dan selama",
   "Sessions and timed sets": "Sesi dan set berdurasi",
   "Buttons on the workout screen": "Tombol di layar latihan",
+  "Hide suggested reps": "Sembunyikan repetisi yang disarankan",
+  "Workout screen": "Layar latihan",
+  "Smartwatches": "Jam tangan pintar",
+  "Widgets & Live Activities": "Widget dan Aktivitas Langsung",
   "When a rest ends": "Saat istirahat berakhir",
   "On Home": "Di Beranda",
   "Back up": "Cadangkan",

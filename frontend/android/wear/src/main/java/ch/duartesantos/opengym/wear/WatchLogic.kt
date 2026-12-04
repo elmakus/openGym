@@ -175,8 +175,12 @@ fun weightZeroEntered(previous: Double, next: Double, explicit: Boolean, kept: B
 data class Draft(val key: String = "", val w: Double = 0.0, val r: Double = 0.0, val sec: Double = 30.0,
                  val from: SetFix.Numbers? = null,
                  /** The lifter moved this load to zero, or typed it: the tick carries the proof. */
-                 val zeroEntered: Boolean = false) {
-    val touched: Boolean get() = zeroEntered || (from != null && (w != (from.w ?: 0.0) || r != (from.r ?: 0.0) || sec != (from.sec ?: 0.0)))
+                 val zeroEntered: Boolean = false,
+                 val blankR: Boolean = false, val repsEdited: Boolean = false,
+                 /** Reps were touched even before hiding was on, so a later hidden snapshot must not blank them. */
+                 val repsTouched: Boolean = false, val stableKey: String? = null) {
+    val touchedReps get() = repsEdited || (from != null && r != (from.r ?: 0.0))
+    val touched: Boolean get() = zeroEntered || (from != null && (w != (from.w ?: 0.0) || touchedReps || sec != (from.sec ?: 0.0)))
     fun withWeight(v: Double, explicit: Boolean = false): Draft =
         copy(w = v, zeroEntered = weightZeroEntered(w, v, explicit, zeroEntered))
 }
@@ -191,12 +195,24 @@ object Drafts {
      * numbers; the same set keeps what is on the screen, unless the plan's numbers changed on the
      * phone and nobody touched them here.
      */
-    fun next(cur: Draft, key: String, w: Double, r: Double, sec: Double, force: Boolean = false): Draft {
+    fun next(cur: Draft, key: String, w: Double, r: Double, sec: Double, force: Boolean = false,
+             blankR: Boolean = false, stableKey: String? = null): Draft {
+        // The row's sid names the set across a reorder; fall back to its position while there is none.
+        val resolved = if (stableKey != null && (blankR || cur.key == stableKey)) stableKey else key
         val plan = SetFix.Numbers(w, r, sec)
-        val fresh = Draft(key, w, r, sec, plan)
-        if (force || cur.key != key) return fresh
-        if (cur.from == null || cur.touched || cur.from == plan) return cur
-        return fresh
+        val fresh = Draft(resolved, w, r, sec, plan, blankR = blankR, stableKey = stableKey)
+        val same = cur.key == resolved || (blankR && stableKey != null &&
+            (cur.stableKey == stableKey || (cur.stableKey == null && cur.key == key)))
+        if (force || !same) return fresh
+        val draft = cur.copy(key = resolved, stableKey = stableKey)
+        // Leave the existing draft reconciliation alone when no hidden reps are involved.
+        if (!blankR && !draft.blankR && !draft.repsEdited) {
+            return if (draft.from == null || draft.touched || draft.from == plan) draft else fresh
+        }
+        if (blankR && draft.repsTouched) return draft.copy(blankR = false, repsEdited = true)
+        if (draft.from == null || draft.touchedReps) return draft
+        if (!draft.touched) return fresh
+        return draft.copy(r = r, from = draft.from.copy(r = r), blankR = blankR)
     }
 }
 
