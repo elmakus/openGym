@@ -166,7 +166,7 @@ data class BestSet(val w: Double? = null, val r: Double? = null, val sec: Double
 @Serializable
 data class SideRow(val w: Double? = null, val r: Double? = null, val done: Boolean = false, val hideR: Boolean? = null,
                    /** The phone showed this side's load as a verified zero for this stable set. */
-                   val zeroIntent: Boolean? = null)
+                   val zeroIntent: Boolean? = null, val forecastR: Int? = null)
 
 @Serializable
 data class Sides(val L: SideRow = SideRow(), val R: SideRow = SideRow()) {
@@ -188,6 +188,7 @@ data class SetRow(
     val hideR: Boolean? = null,
     /** The phone showed this row's load as a verified zero for this stable set. */
     val zeroIntent: Boolean? = null,
+    val forecastR: Int? = null,
 ) {
     fun hidesReps(side: String?): Boolean {
         val one = side?.let { sides?.get(it) }

@@ -98,6 +98,7 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
     private var repsEdited = false
     private var repsTouched = false
     private var repsTargetKey: String?
+    private var repsTargetUnit: String?
     /// A hold's seconds, for the set up next (the crown turns it).
     @Published var seconds: Double = 0 { didSet { if seconds != oldValue { ackRestOver() } } }
     /// The scale the phone's profile logs, when it logs one ("rpe" / "rir"): the set page offers it.
@@ -762,6 +763,7 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
         let repsKey = "\(workout?.id ?? ""):\(s?.sid ?? "\(entryIndex):\(e.id):\(si ?? -1)"):\(side ?? "")"
         if repsKey != repsTargetKey { repsEdited = false; repsTouched = false; repsTargetKey = repsKey }
         let hidden = s?.hidesReps(side) == true
+        repsTargetUnit = e.weightUnit(workout?.unit ?? unit)
         if hidden && repsTouched { repsEdited = true }
         let targetReps: Double
         if let row = s, let side = row.sideUp, let one = row.sides?[side] {
@@ -779,6 +781,15 @@ final class SessionStore: NSObject, ObservableObject, WCSessionDelegate, UNUserN
             weightZeroEntered = false
             weightZeroKey = nil
         }
+    }
+
+    func revealRepsSeed() -> Double {
+        guard repsBlank, viewing == nil, let w = workout, let e = entry,
+              let si = setIndex, e.sets.indices.contains(si) else { return reps }
+        let row = e.sets[si]
+        guard let sid = row.sid, repsTargetKey == "\(w.id):\(sid):\(row.sideUp ?? "")",
+              repsTargetUnit == e.weightUnit(w.unit) else { return reps }
+        return row.revealReps(row.sideUp, weight: weight, fallback: reps)
     }
 
     func editReps(_ value: Double) {

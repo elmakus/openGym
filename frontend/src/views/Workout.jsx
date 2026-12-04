@@ -1,3 +1,4 @@
+import { estimatedRepsForRow } from '../lib/reps-forecast.ts'
 import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { groupRoutines, folderOpen, setFolderOpen } from '../lib/routine-folders.js'
 import SwipeCards from '../components/SwipeCards.jsx'
@@ -547,7 +548,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
     // closure problem entirely and keeps every tap operating on the real current value.
     const fresh = liveRow(i)
     const row = fresh || s
-    if (col.f === 'r' && hidesSuggestedReps(S, row)) return onField(i, col.f, valueOf(col, row) || 0)
+    if (col.f === 'r' && hidesSuggestedReps(S, row)) return onField(i, col.f, estimatedRepsForRow(useStore.getState().S, entryIdx, i) ?? (valueOf(col, row) || 0))
     const cur = valueOf(col, row)
     if (mode === 'reps' && col.f === 'w') return onField(i, col.f, stepLoad(cur, col.step, dir))
     // The step is in the unit on screen: +0.5 mph, not +0.5 km/h shown as +0.31.
@@ -865,7 +866,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
   const sideBump = (i, side, col, dir) => {
     const row = liveRow(i)
     const fresh = row?.sides?.[side]
-    if (col.f === 'r' && hidesSuggestedReps(S, row, side)) return setSide(i, side, col.f, fresh?.r || 0)
+    if (col.f === 'r' && hidesSuggestedReps(S, row, side)) return setSide(i, side, col.f, estimatedRepsForRow(useStore.getState().S, entryIdx, i, side) ?? (fresh?.r || 0))
     const cur = fresh ? fresh[col.f] : 0
     if (col.f === 'w') return setSide(i, side, col.f, stepLoad(cur, col.step, dir))
     // Reps step by one per side: repCol's step of two keeps the *combined* total evenly

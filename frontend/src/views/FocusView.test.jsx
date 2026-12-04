@@ -349,6 +349,39 @@ describe('Hide suggested reps — workout layouts', () => {
     expect(row().r).toBe(dir === 'Increase' ? 9 : 7)
   })
 
+  it.each(['cards', 'list', 'compact', 'focus'].flatMap(view => ['Increase', 'Decrease'].map(dir => [view, dir])))('reveals the forecast in %s on first %s only', (view, dir) => {
+    const workouts = [1, 2].map(days => ({
+      id: 'past-' + days, start: Date.now() - days * 86400000, d: new Date(Date.now() - days * 86400000).toISOString().slice(0, 10),
+      entries: [{ ...entry(), sets: [{ w: 95, r: 12, done: true }, { w: 95, r: 9, done: true }] }],
+    }))
+    mount(entry(), { ...pref, workouts }, view)
+    const bump = direction => act(() => [...reps().closest('.stp').querySelectorAll('button')].find(b => b.getAttribute('aria-label').includes(direction)).click())
+    expect(reps().value).toBe('')
+    bump(dir)
+    expect(reps().value).toBe('14')
+    expect(row()).toMatchObject({ r: 14, done: false, repEntered: { set: true } })
+    bump(dir)
+    expect(row().r).toBe(dir === 'Increase' ? 15 : 13)
+    expect(useStore.getState().S.active.entries[0].target.reps).toBe(10)
+  })
+
+  it('reveals the forecast on an ADP row as an edited hint, leaving the plan alone', () => {
+    const e = entry()
+    e.planned = { policy: 'adp', sets: 2, reps: 10, repsMin: 6, adpGoal: null }
+    const workouts = [1, 2].map(days => ({
+      id: 'past-' + days, start: Date.now() - days * 86400000, d: new Date(Date.now() - days * 86400000).toISOString().slice(0, 10),
+      entries: [{ ...entry(), sets: [{ w: 95, r: 12, done: true }, { w: 95, r: 9, done: true }] }],
+    }))
+    mount(e, { ...pref, workouts }, 'focus')
+    const bump = direction => act(() => [...reps().closest('.stp').querySelectorAll('button')].find(b => b.getAttribute('aria-label').includes(direction)).click())
+    expect(reps().value).toBe('')
+    bump('Increase')
+    expect(reps().value).toBe('14')
+    expect(row()).toMatchObject({ r: 14, repEntered: { set: true }, adpReps: { manual: true } })
+    expect(row()).not.toHaveProperty('adpWeight')
+    expect(useStore.getState().S.active.entries[0].planned).toMatchObject({ policy: 'adp', reps: 10 })
+  })
+
   it('reveals each side independently and keeps zero a real entered count', () => {
     const e = entry()
     e.target.side = true

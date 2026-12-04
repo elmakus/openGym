@@ -177,6 +177,19 @@ final class SetTypesTests: XCTestCase {
         XCTAssertNil(s.pending["x#0"]?.sec)
     }
 
+    func testHiddenForecastRequiresMatchingIdentifiedRowAndLoad() throws {
+        let json = #"{"w":60,"r":8,"done":false,"warmup":false,"sid":"lift","hideR":true,"forecastR":14}"#
+        var row = try JSONDecoder().decode(SetRow.self, from: Data(json.utf8))
+        XCTAssertEqual(row.revealReps(nil, weight: 60, fallback: 8), 14)
+        XCTAssertEqual(row.revealReps(nil, weight: 62.5, fallback: 8), 8)
+        row.sid = nil
+        XCTAssertEqual(row.revealReps(nil, weight: 60, fallback: 8), 8)
+        row.sid = "lift"
+        row.sides = Sides(L: SideRow(w: 55, r: 5, done: true), R: SideRow(w: 60, r: 8, done: false, hideR: true, forecastR: 12))
+        XCTAssertEqual(row.revealReps("R", weight: 60, fallback: 8), 12)
+        XCTAssertEqual(row.revealReps("L", weight: 55, fallback: 5), 5)
+    }
+
     func testHiddenSideKeepsThePrescriptionAndTicksZeroUnlessRepsWereEntered() throws {
         let json = #"{"v":1,"active":{"id":"w","name":"A","unit":"kg","cur":0,"restSec":90,"entries":[{"id":"x","name":"X","mode":"reps","sets":[{"w":22,"r":13,"done":false,"warmup":false,"sides":{"L":{"w":20,"r":5,"done":true},"R":{"w":22,"r":8,"done":false,"hideR":true}}}]}]}}"#
         let snap = try JSONDecoder().decode(Snapshot.self, from: Data(json.utf8))

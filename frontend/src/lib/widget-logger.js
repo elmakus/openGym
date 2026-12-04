@@ -26,6 +26,7 @@ import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited, sidOk, uni
 import { blankRepKeys } from './workout-controls.js'
 import { upcomingSets } from './live-activity.js'
 import { weightLadder, LADDER, withNumbers, repSidesFor } from './live-adjust.js'
+import { estimatedRepsForKeys } from './reps-forecast.ts'
 import { glanceOf, detailsFor, kindOf } from './live-glance.js'
 import { setValues, clip } from './live-tiles.js'
 import { effortFrom, newerAdpEdit } from './watch-sync.js'
@@ -101,7 +102,15 @@ export function loggerSet (S, A, { entryIdx, setIdx }) {
   out.rLabel = t('Reps')
   if (mode === 'reps') {
     const blankR = blankRepKeys(S, s, 'hideSuggestedRepsWidgets')
-    if (blankR.length) out.blankR = blankR
+    if (blankR.length) {
+      out.blankR = blankR
+      if (sidOk(s.sid)) {
+        const forecast = estimatedRepsForKeys(S, entryIdx, setIdx, blankR, s.w)
+        if (Number.isInteger(forecast) && forecast > 0) out.r.forecastR = forecast
+      }
+    }
+    // Stable row identity also survives switching hiding off while a widget draft is open.
+    if (!A.backfill && !warm && sidOk(s.sid)) out.sid = s.sid
     if (S.wc?.hideSuggestedRepsWidgets && !A.backfill && !warm) {
       if (isSideSet(s)) {
         const sides = repSidesFor(s, blankR)

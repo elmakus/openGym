@@ -81,6 +81,54 @@ describe('the snapshot', () => {
     expect(buildLogger(S).sets[0]).not.toHaveProperty('blankR')
   })
 
+  it('sends a separate forecast only for eligible hidden active rows', () => {
+    const S = state({ wc: { hideSuggestedRepsWatches: true } })
+    S.active.cur = 0
+    S.active.start = Date.UTC(2026, 9, 13, 12)
+    S.active.entries[0].sets[1].sid = 'forecast-row'
+    S.workouts = [1, 2].map(days => ({
+      id: 'past-' + days, start: S.active.start - days * 86400000, d: '2026-10-11',
+      entries: [{ ...S.active.entries[0], sets: [{ w: 60, r: 15, done: true }, { w: 60, r: 12, done: true }] }],
+    }))
+    const snap = buildSnapshot(S)
+    expect(snap.active.entries[0].sets[1]).toMatchObject({ w: 60, r: 8, hideR: true, forecastR: 14 })
+    expect(snap.active.entries[0].sets[0]).not.toHaveProperty('forecastR')
+    expect(snap.active.entries[1].sets[0]).not.toHaveProperty('forecastR')
+    expect(garminSnapshot(snap).active.entries[0].sets[1].forecastR).toBe(14)
+    expect(garminSnapshot(snap, { max: 1 }).active.entries[0].sets[1]).not.toHaveProperty('forecastR')
+    S.wc.hideSuggestedRepsWatches = false
+    expect(buildSnapshot(S).active.entries[0].sets[1]).not.toHaveProperty('forecastR')
+    expect(S.active.entries[0].sets[1].r).toBe(8)
+  })
+
+  it('sends per-side forecasts only on hidden sides and falls back when none is provable', () => {
+    const S = state({ wc: { hideSuggestedRepsWatches: true } })
+    S.active.cur = 0
+    S.active.start = Date.UTC(2026, 9, 13, 12)
+    const side = (l, r, done = true) => ({ w: 60, r: l + r, done, sides: { L: { w: 60, r: l, done }, R: { w: 60, r: r, done } } })
+    const current = { id: '0861', target: { mode: 'reps', sets: 1 }, sets: [{ ...side(8, 8, false), sid: 'side-row' }] }
+    S.active.entries = [current]
+    S.workouts = [[1, 10, 14], [2, 12, 16]].map(([days, l, r]) => ({
+      id: 'past-' + days, start: S.active.start - days * 86400000, d: '2026-10-11',
+      entries: [{ ...current, sets: [side(l, r)] }],
+    }))
+    const snap = buildSnapshot(S)
+    expect(snap.active.entries[0].sets[0].sides).toMatchObject({
+      L: { w: 60, r: 8, hideR: true, forecastR: 13 },
+      R: { w: 60, r: 8, hideR: true, forecastR: 17 },
+    })
+    expect(snap.active.entries[0].sets[0]).not.toHaveProperty('forecastR')
+    const garmin = garminSnapshot(snap)
+    expect(garmin.active.entries[0].sets[0].sides).toMatchObject({ L: { forecastR: 13 }, R: { forecastR: 17 } })
+    expect(garminSnapshot(snap, { max: 1 }).active.entries[0].sets[0].sides).toEqual({
+      L: { w: 60, r: 8, hideR: true }, R: { w: 60, r: 8, hideR: true },
+    })
+    const bare = buildSnapshot({ ...S, workouts: [] }).active.entries[0].sets[0].sides
+    expect(bare.L).not.toHaveProperty('forecastR')
+    expect(bare.R).not.toHaveProperty('forecastR')
+    expect(S.active.entries[0].sets[0].r).toBe(16)
+  })
+
   it('keeps numbers and optional side metadata in the Garmin window; warmups and cluster totals stay visible', () => {
     const S = state({ wc: { hideSuggestedRepsWatches: true } })
     S.active.cur = 0

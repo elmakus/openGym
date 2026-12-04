@@ -664,7 +664,7 @@ fun SetPanel(onScreen: Boolean) {
         val v = value(f)
         set(f, when (f) {
             Field.W -> nudge(v, d, e.stepOr(w.unit), 0.0, hi)
-            Field.R -> if (WearStore.fix.value == null && WearStore.draft.value.blankR) WearStore.draft.value.r else nudge(v, d, 1.0, 0.0, 200.0)
+            Field.R -> if (WearStore.fix.value == null && WearStore.draft.value.blankR) WearStore.revealReps() else nudge(v, d, 1.0, 0.0, 200.0)
             Field.SEC -> nudge(v, d, 5.0, 1.0, 3600.0)
         })
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)

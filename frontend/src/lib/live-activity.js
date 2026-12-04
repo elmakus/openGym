@@ -382,6 +382,10 @@ export function fitLive (live) {
     if (x.adj?.r?.sides && x.tv?.reps) x.target = clip([x.target, x.tv.reps].filter(Boolean).join(' · '), 60)
     delete x.adj
   }
+  for (const x of [...later().reverse(), st.cur]) {
+    if (bytes(live) <= LIVE_BUDGET) break
+    if (x?.adj?.r) delete x.adj.r.forecast
+  }
   for (const x of later()) { if (bytes(live) <= LIVE_BUDGET) break; dropAdjust(x) }
   for (const x of later().reverse()) { if (bytes(live) <= LIVE_BUDGET) break; delete x.img }
   while (bytes(live) > LIVE_BUDGET && (st.ahead.length || st.unitStarts.length)) {
@@ -540,7 +544,7 @@ export function prevExerciseTarget (A, fromEntryIdx) {
  * 'w' or 'r' (on a per-side set the side still open), 'e' the effort on the profile's scale (-1
  * clears it). Absolute values, so an event applied twice does no harm. False when nothing changed.
  */
-export function applyAdjust (s, idx, setIdx, field, value, ev = {}) {
+export function applyAdjust (s, idx, setIdx, field, value, ev, opts = {}) {
   const A = s?.active
   const e = A?.entries?.[idx]
   const row = e?.sets?.[setIdx]
@@ -548,10 +552,12 @@ export function applyAdjust (s, idx, setIdx, field, value, ev = {}) {
   if (!row || row.done || v == null || !['w', 'r', 'e'].includes(field)) return false
   const adp = e.planned?.policy === 'adp'
   const perSide = isSideSet(row)
+  // Older callers pass the side and options separately; newer ones pass one event object.
+  const base = ev && typeof ev === 'object' ? ev : (opts && typeof opts === 'object' ? opts : {})
+  const eo = ev === 'L' || ev === 'R' ? { ...base, adjustSide: ev } : base
   // A side named by the caller or carried by the event wins over the side still open; the ADP
   // snapshot's frozen side wins over both (a delayed tap never lands on today's open side).
-  const eo = ev && typeof ev === 'object' ? ev : {}
-  const named = typeof ev === 'string' ? ev : eo.adjustSide
+  const named = eo.adjustSide
   const adjustSide = named === 'L' || named === 'R' ? named : null
   const side = perSide ? ((adp && eo.side) || adjustSide || (!row.sides.L.done ? 'L' : 'R')) : null
   if (adp && field === 'w' && eo.unit != null && !['kg', 'lb'].includes(eo.unit)) return false
@@ -564,12 +570,22 @@ export function applyAdjust (s, idx, setIdx, field, value, ev = {}) {
   if (reveal) {
     // A first tap reveals the prescription, not a stale absolute edit from a sleeping widget.
     if (!tracksRepEntry(s)) return false
-    next = row
+    const keys = perSide ? ['L', 'R'].filter(k => eo.revealR.includes(k)) : ['set']
+    const matched = keys.length === eo.revealR.length && keys.every(k => eo.revealR.includes(k) && hasSuggestedReps(row, k === 'set' ? null : k))
+    // A forecast is a draft only, and a delayed reveal must not replace newer actual input.
+    const forecast = eo.forecast
+    const loadMatches = keys.every(k => (k === 'set' ? row : row.sides[k])?.w === forecast?.w)
+    const useForecast = forecast && eo.sid && row.sid === eo.sid && Number.isInteger(v) && v > 0 && forecast.r === v &&
+      Number.isFinite(forecast.w) && forecast.unit === (s.unit === 'lb' ? 'lb' : 'kg') && matched && loadMatches &&
+      (perSide ? rSides === keys.join('') : !rSides)
+    next = useForecast ? (perSide ? withNumbers(row, { r: v, rSides }) : { ...row, r: v }) : row
     for (const key of eo.revealR) {
       const at = perSide ? (key === 'L' || key === 'R' ? key : undefined) : key === 'set' ? null : undefined
       if (at !== undefined && hasSuggestedReps(next, at)) next = withEnteredReps(next, at)
     }
     if (next === row) return false
+    // An accepted forecast is a manual draft, not a performed fact: mark it so ADP keeps it.
+    if (useForecast && adp && !isWarmupRow(row)) next = markAdpRepEdited(next, perSide ? (keys.length === 1 ? keys[0] : undefined) : undefined)
   } else if (rSides) {
     next = withNumbers(row, { r: Math.max(0, Math.round(v)), rSides })
     if (adp && !isWarmupRow(row)) {
@@ -875,7 +891,8 @@ export function liveActionEvent (k, S, { timer = null, now = Date.now(), workout
       const revealR = f === 'r' && adj.r?.step > 0 && adj.r.t[adj.r.i] === '' ? blankRepKeys(S, row, preference) : []
       return v == null ? null : { ...base, type: 'adjust', field: f, value: v, ...at,
         ...(adjustSide ? { adjustSide } : {}),
-        ...(f === 'r' && adj.r?.sides ? { rSides: adj.r.sides } : {}), ...(revealR.length ? { revealR } : {}),
+        ...(f === 'r' && adj.r?.sides ? { rSides: adj.r.sides } : {}),
+        ...(revealR.length ? { revealR, ...(adj.r.forecast ? { forecast: adj.r.forecast } : {}) } : {}),
         ...(adpEntry ? { unit: profileUnitOf(S), ...(adp?.side ? { side: adp.side } : {}),
           ...(f === 'e' ? { scale: effortOf(S) } : {}), ...(f === 'w' && v === 0 ? { zeroEntered: true } : {}) } : {}) }
     }

@@ -111,11 +111,20 @@ struct WorkoutActivityAttributes: ActivityAttributes {
         var step: Double?
         var locale: String?
         var sides: String?
+        var forecast: Forecast?
+
+        struct Forecast: Codable, Hashable {
+            var r: Int
+            var w: Double
+            var unit: String
+        }
 
         // As in the Home Screen logger: one absolute rep value, even while the page sleeps.
         mutating func stepReps(_ dir: Int) -> Double? {
             guard let step = step, step > 0, v.indices.contains(i) else { return nil }
-            let value = max(0, v[i] + (t[i].isEmpty ? 0 : dir > 0 ? step : -step))
+            let seed = t[i].isEmpty ? forecast.flatMap { $0.r > 0 ? Double($0.r) : nil } : nil
+            let value = seed ?? max(0, v[i] + (t[i].isEmpty ? 0 : dir > 0 ? step : -step))
+            forecast = nil
             guard value.isFinite else { return nil }
             let format = NumberFormatter()
             format.locale = Locale(identifier: locale ?? "en")
@@ -819,6 +828,8 @@ enum LiveActivityTick {
         let at = min(max(0, list.i), n - 1)
         let rSides = field == "r" ? list.sides : nil
         let reveal = field == "r" && (list.step ?? 0) > 0 && list.t[at].isEmpty
+        if cur.sid == nil { list.forecast = nil }
+        let forecast = reveal ? list.forecast.flatMap { $0.r > 0 ? $0 : nil } : nil
         let j: Int
         let value: Double
         if field == "r", let stepped = list.stepReps(dir) {
@@ -844,6 +855,7 @@ enum LiveActivityTick {
         if let side = cur.adjustSide { ev["adjustSide"] = side }
         if let sides = rSides { ev["rSides"] = sides }
         if reveal, let blankR = cur.blankR { ev["revealR"] = blankR }
+        if let forecast = forecast { ev["forecast"] = ["r": forecast.r, "w": forecast.w, "unit": forecast.unit] as [String: Any] }
         if var adp = cur.adp {
             if let u = adp.u { ev["unit"] = u }
             if let side = adp.side { ev["side"] = side }
@@ -865,6 +877,7 @@ enum LiveActivityTick {
         if field == "r" && list.t[0].isEmpty { list.t[0] = "0" }
         var adj = cur.adj ?? [:]
         adj[field] = list
+        if field == "w" { adj["r"]?.forecast = nil }
         cur.adj = adj
         var tv = cur.tv ?? [:]
         tv[tileKey(field)] = list.t[j]
@@ -1113,7 +1126,8 @@ enum WidgetLogger {
 
     private static func repDraftKey(_ set: [String: Any]?, _ st: [String: Any]) -> String? {
         guard let r = set?["r"] as? [String: Any] else { return nil }
-        guard let sides = repSides(set, st) ?? (int(r["step"]) == 2 ? "LR" : nil) else { return nil }
+        let ordinary = r["forecastR"] != nil || (st["rDraftKey"] as? String)?.hasSuffix(":set") == true
+        guard let sides = repSides(set, st) ?? (int(r["step"]) == 2 ? "LR" : ordinary ? "set" : nil) else { return nil }
         return "\((set?["k"] as? String) ?? ""):\(sides)"
     }
 
@@ -1205,7 +1219,12 @@ enum WidgetLogger {
                 let spec = set["r"] as? [String: Any]
                 let step = max(1, repSides(set, st)?.count ?? int(spec?["step"]) ?? 1)
                 let blank = repsBlank(set, st)
-                if blank {
+                if blank, let forecast = int(spec?["forecastR"]), forecast > 0,
+                   let sid = set["sid"] as? String, !sid.isEmpty,
+                   let i = weightIndex(set, st), i == int((set["w"] as? [String: Any])?["i"]) {
+                    st["r"] = forecast
+                    st.removeValue(forKey: "rRevealed")
+                } else if blank {
                     // Revealing a prescription is not a numeric edit: keep the phone's current counts.
                     st["rRevealed"] = true
                     if repSides(set, st)?.count == 1 { st["r"] = max(0, int(spec?["open"]) ?? int(spec?["v"]) ?? 0) }

@@ -261,7 +261,7 @@ struct SetPanel: View {
         if selected == field && !dimmed {
             CrownBox(field: field, choices: CrownWheel.choices(step: step(field), range: range(field), current: value),
                      value: value, shown: shown, unit: unit, label: label, tint: tint, focus: $focus,
-                     reveal: field == .reps && store.viewing == nil && store.repsBlank,
+                     reveal: { field == .reps && store.viewing == nil && store.repsBlank ? store.revealRepsSeed() : nil },
                      apply: { set(field, $0) }, tap: { keypad = field })
                 .modifier(BoxAccessibility(field: field, value: spoken, unit: unit, label: label, step: step(field),
                                            nudge: nudge, edit: { keypad = field }))
@@ -331,7 +331,7 @@ struct SetPanel: View {
 
     private func nudge(_ field: NumberField, by d: Double) {
         let s = step(field)
-        set(field, field == .reps && store.viewing == nil && store.repsBlank ? value(field) : ((value(field) + d) / s).rounded() * s)
+        set(field, field == .reps && store.viewing == nil && store.repsBlank ? store.revealRepsSeed() : ((value(field) + d) / s).rounded() * s)
         WKInterfaceDevice.current().play(.click)
     }
 
@@ -458,7 +458,7 @@ struct CrownBox: View {
     let label: Text
     let tint: Color
     var focus: FocusState<NumberField?>.Binding
-    var reveal = false
+    var reveal: () -> Double? = { nil }
     let apply: (Double) -> Void
     let tap: () -> Void
     @State private var index = 0
@@ -474,9 +474,9 @@ struct CrownBox: View {
             .onAppear { index = choices.firstIndex(of: value) ?? 0; focus.wrappedValue = field }
             .onChange(of: index) { i in
                 guard choices.indices.contains(i), choices[i] != value else { return }
-                if reveal {
-                    apply(value)
-                    index = choices.firstIndex(of: value) ?? 0
+                if let reveal = reveal() {
+                    apply(reveal)
+                    index = choices.firstIndex(of: reveal) ?? 0
                 } else { apply(choices[i]) }
             }
             .onChange(of: value) { v in if let i = choices.firstIndex(of: v), i != index { index = i } } // the keypad typed over it

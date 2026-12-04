@@ -15,6 +15,7 @@ import { ownedWeightsFor, stepOwned } from './dumbbells.js'
 import { shownWeight, exUnitOf } from './ex-unit.js'
 import { isSideSet, isRestPauseSet, isWarmupRow, setSideField, syncSideAggregate, stampAdpZero } from './workout-model.js'
 import { blankRepKeys, withBlankReps, withEnteredReps } from './workout-controls.js'
+import { estimatedRepsForKeys } from './reps-forecast.ts'
 
 export const LADDER = 12
 // The Lock Screen gets fewer steps either side: its update has to fit in 4 KB.
@@ -94,6 +95,10 @@ export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS, p
       // Keep v/t/i for older native clients; the new client needs only the current value after a tap.
       out.r = { v, t: v.map(x => blank && x === r ? '' : fmtNum(x)), i: v.indexOf(r),
         ...(local ? { step, locale: dateLocale(), ...(selected.length ? { sides: selected.join('') } : {}) } : {}) }
+      if (local && blank && s.sid) {
+        const estimate = estimatedRepsForKeys(S, entryIdx, setIdx, blankR, row.w)
+        if (Number.isInteger(estimate) && estimate > 0) out.r.forecast = { r: estimate, w: row.w, unit: S.unit === 'lb' ? 'lb' : 'kg' }
+      }
     }
     if (fields.includes('e')) {
       const fact = e.planned?.policy === 'adp' ? row : s
@@ -109,7 +114,7 @@ export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS, p
 export function stepped (adj, f, dir) {
   const a = adj && adj[f]
   if (!a || !Array.isArray(a.v) || !a.v.length) return null
-  if (f === 'r' && num(a.step) > 0) return a.t[a.i] === '' ? a.v[a.i] : Math.max(0, a.v[a.i] + (dir > 0 ? a.step : -a.step))
+  if (f === 'r' && num(a.step) > 0) return a.t[a.i] === '' ? (a.forecast?.r ?? a.v[a.i]) : Math.max(0, a.v[a.i] + (dir > 0 ? a.step : -a.step))
   if (f === 'e') return a.v[(a.i + (dir > 0 ? 1 : a.v.length - 1)) % a.v.length]
   const j = a.i + (dir > 0 ? 1 : -1)
   return j >= 0 && j < a.v.length ? a.v[j] : null

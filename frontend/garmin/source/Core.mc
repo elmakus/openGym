@@ -910,6 +910,16 @@ module Core {
         return isTrue(row["zeroIntent"]);
     }
 
+    //! The snapshot estimate belongs only to the hidden row's current load.
+    function revealReps(row, side, w, fallback) {
+        var src = repRow(row, side);
+        var estimate = toF(src["forecastR"]);
+        if (hidesReps(src) && w == toF(src["w"]) && estimate != null && estimate > 0 && estimate == estimate.toNumber()) {
+            return estimate;
+        }
+        return fallback;
+    }
+
     function isSkipped(s, exId, si) {
         return inArr(s["sk"], key(exId, si, null));
     }

@@ -314,6 +314,30 @@ public class WorkoutCardTest {
     }
 
     @Test
+    public void forecastRevealUsesTheCurrentSnapshotUntilWeightChanges() throws Exception {
+        JSONObject s = laid();
+        JSONObject c = WorkoutCard.cur(s);
+        c.put("sid", "lift").put("blankR", new JSONArray().put("set"));
+        c.put("adp", new JSONObject().put("w", 80).put("r", 8).put("u", "kg").put("e", true));
+        c.getJSONObject("adj").put("r", new JSONObject().put("v", new JSONArray().put(8)).put("t", new JSONArray().put("")).put("i", 0).put("step", 1)
+                .put("forecast", new JSONObject().put("r", 14).put("w", 80).put("unit", "kg")));
+        for (int dir : new int[]{-1, 1}) {
+            WorkoutCard.Move reveal = WorkoutCard.adjust(s, "w1", "0:1", "lift", "r", dir, NOW);
+            assertEquals(14, reveal.event.getDouble("value"), 0);
+            assertEquals(80, reveal.event.getJSONObject("forecast").getDouble("w"), 0);
+            assertEquals("14", WorkoutCard.text(reveal.state, "reps"));
+            assertFalse(WorkoutCard.cur(reveal.state).getJSONObject("adj").getJSONObject("r").has("forecast"));
+            assertEquals(0, WorkoutCard.logSet(reveal.state, "w1", "0:1", "lift", NOW).event.getJSONArray("blankR").length());
+            assertEquals(14, WorkoutCard.logSet(reveal.state, "w1", "0:1", "lift", NOW).event.getJSONObject("adp").getInt("r"));
+            assertEquals(15, WorkoutCard.adjust(reveal.state, "w1", "0:1", "lift", "r", 1, NOW).event.getDouble("value"), 0);
+        }
+        WorkoutCard.Move weight = WorkoutCard.adjust(s, "w1", "0:1", "lift", "w", 1, NOW);
+        WorkoutCard.Move fallback = WorkoutCard.adjust(weight.state, "w1", "0:1", "lift", "r", 1, NOW);
+        assertEquals(8, fallback.event.getDouble("value"), 0);
+        assertFalse(fallback.event.has("forecast"));
+    }
+
+    @Test
     public void theBigLineIsWeightTimesRepsForAPlainLiftAndFollowsPlus() throws Exception {
         JSONObject st = laid();
         assertEquals("80 kg \u00d7 8", WorkoutCard.big(WorkoutCard.cur(st)));

@@ -45,6 +45,7 @@ import { getLang, baseLang, onLangChange, t } from './i18n.js'
 import { loadOf, MUSCLES, MUSCLE_NAME } from './muscles.js'
 import { modeOf, setLabel, effectiveRoutineIds, isBw, isPerSide, EFFORT, effortOf } from './history.js'
 import { isWarmupRow, isSideSet, syncSideAggregate, stampAdpZero, stampAdpUnverified, sidOk, needsSetIds, ensureSetIds, rowBySid, deferRemovedAdpRows, uniqueRowBySid } from './workout-model.js'
+import { estimatedRepsForRow } from './reps-forecast.ts'
 import { hasSuggestedReps, hidesSuggestedReps } from './workout-controls.js'
 import { bestSetFor } from './exercise-history.js'
 import { weightIncrement, lastEntryForPlan, stampAdpAnchor } from './progression.js'
@@ -320,30 +321,31 @@ const stepOf = (cfg, S) => {
   try { const s = num(weightIncrement(cfg, unit)); return s ? Math.min(s, unit === 'lb' ? 2.5 : 1.25) : s } catch { return null }
 }
 
+const forecastField = r => Number.isInteger(r) && r > 0 ? { forecastR: r } : {}
 // A displayed ADP zero is a recommendation, not a completed fact. Only the same
 // stable row's exact stored zero can carry that evidence to a later captured tick.
 const zeroIntentOf = (shown, stored, adp) => adp && shown?.done !== true && shown?.w === 0
   && stored?.w === 0 && stored.adpZero === true ? { zeroIntent: true } : {}
-const sideRow = (v, stored, adp, hideR) => ({ w: num(v?.w), r: num(v?.r), done: v?.done === true, ...zeroIntentOf(v, stored, adp), ...(hideR ? { hideR: true } : {}) })
+const sideRow = (v, stored, adp, hideR, forecast = () => null) => ({ w: num(v?.w), r: num(v?.r), done: v?.done === true, ...zeroIntentOf(v, stored, adp), ...(hideR ? { hideR: true, ...forecastField(forecast()) } : {}) })
 
 // One set as the watch shows it. A per-side set (a unilateral exercise) carries its two sides,
 // each ticked on its own; `done` is both.
-function watchSet (s, stored, adp, S, ready = false) {
+function watchSet (s, stored, adp, S, ready = false, forecast = () => null) {
   // Ready rows are built together with their exact stored plan, before SIDs are assigned.
   const known = adp && (ready || sidOk(s.sid))
   const sides = isSideSet(s)
   const hidden = side => hidesSuggestedReps(S, s, side, 'hideSuggestedRepsWatches')
   return {
     w: num(s.w), r: num(s.r), sec: num(s.sec), done: !!s.done, warmup: !!isWarmupRow(s),
-    ...(!sides && hidden() ? { hideR: true } : {}),
+    ...(!sides && hidden() ? { hideR: true, ...forecastField(forecast()) } : {}),
     // the row's own id (#1162): what the watch names it by in its events
     ...(sidOk(s.sid) ? { sid: s.sid } : {}),
     // when it was ticked (or its numbers changed here since): of two changes of the same set
     // (phone and watch), the later wins
     ...(setStamp(s) ? { at: setStamp(s) } : {}),
     ...(sides ? { sides: {
-      L: sideRow(s.sides.L, stored?.sides?.L, known, hidden('L')),
-      R: sideRow(s.sides.R, stored?.sides?.R, known, hidden('R')),
+      L: sideRow(s.sides.L, stored?.sides?.L, known, hidden('L'), () => forecast('L')),
+      R: sideRow(s.sides.R, stored?.sides?.R, known, hidden('R'), () => forecast('R')),
     } } : zeroIntentOf(s, stored, known)),
     // Its bands by name (lib/bands.js), shown as text; a watch app that does not know it ignores it.
     ...(setBandsOf(s).length ? { band: bandText(setBandsOf(s)) } : {}),
@@ -371,6 +373,7 @@ function watchEntry (stored, H, S, ready = false) {
   const stBest = S ? bestFor(S, e.id, mode) : null
   const best = stBest && own && stBest.w != null ? { ...stBest, w: shownWeight(S, e.id, stBest.w) } : stBest
   const V = own ? exView(S, e.id) : S
+  const entryIndex = ready ? -1 : (S?.active?.entries?.indexOf(stored) ?? -1)
   return {
     // A string always: the watch reads the whole snapshot or nothing (WatchCore Model.swift), and
     // one id that came in as a number (an import) would leave it with nothing at all.
@@ -384,7 +387,8 @@ function watchEntry (stored, H, S, ready = false) {
     restSec: num(target.restSec),
     last,
     ...(stored.planned?.policy === 'adp' ? { adp: true } : {}),
-    sets: (e.sets || []).map((s, i) => watchSet(s, stored.sets?.[i], stored.planned?.policy === 'adp', mode === 'reps' ? (ready ? { wc: S?.wc } : S) : null, ready)),
+    sets: (e.sets || []).map((s, i) => watchSet(s, stored.sets?.[i], stored.planned?.policy === 'adp', mode === 'reps' ? (ready ? { wc: S?.wc } : S) : null, ready,
+      side => entryIndex >= 0 && sidOk(s.sid) ? estimatedRepsForRow(S, entryIndex, i, side) : null)),
     ...(isBw(cfg) ? { bodyweight: true } : {}),
     ...(isPerSide(cfg) ? { perSide: true } : {}),
     // a superset: the exercises next to each other with the same group, done in turns

@@ -63,6 +63,28 @@ class OfflineSyncTest {
         }
     }
 
+    @Test fun forecastRevealUsesLatestRowSideLoadAndUnit() {
+        val row = SetRow(w = 60.0, r = 8.0, sid = "lift", hideR = true, forecastR = 14)
+        val w = phoneWorkout(bench.copy(sets = listOf(row)))
+        val state = restart(SessionCore.applySnapshot(SessionState(), snap(w)))
+        val d = Drafts.next(Draft(), "legacy", 60.0, 8.0, 30.0, blankR = true, stableKey = "w-1#lift#null#kg")
+        assertEquals(14.0, Drafts.reveal(d, state.workout, 0, 0), 0.0)
+        assertEquals(8.0, Drafts.reveal(d.copy(w = 62.5), w, 0, 0), 0.0)
+        assertEquals(8.0, Drafts.reveal(d.copy(key = "w-1#lift#null#lb"), w, 0, 0), 0.0)
+        assertEquals(8.0, Drafts.reveal(d.copy(key = "other"), w, 0, 0), 0.0)
+        assertEquals(8.0, Drafts.reveal(d, w.copy(id = "other"), 0, 0), 0.0)
+        assertEquals(8.0, Drafts.reveal(d, w.copy(entries = listOf(bench.copy(sets = listOf(row.copy(forecastR = null))))), 0, 0), 0.0)
+        val revealed = d.copy(r = Drafts.reveal(d, w, 0, 0), blankR = false, repsEdited = true, repsTouched = true)
+        assertEquals(revealed, Drafts.next(revealed, "legacy", 65.0, 8.0, 30.0, blankR = true, stableKey = "w-1#lift#null#kg"))
+        val (_, ev) = SessionCore.tick(state, 0, 0, w = revealed.w, r = revealed.r, at = t0, id = "confirm")
+        assertEquals(14.0, ev?.get("r")?.jsonPrimitive?.doubleOrNull)
+        assertNull(ev?.get("blankR"))
+        val sides = Sides(SideRow(w = 55.0, r = 5.0, done = true), SideRow(w = 60.0, r = 8.0, hideR = true, forecastR = 12))
+        val sw = phoneWorkout(bench.copy(sets = listOf(row.copy(sides = sides))))
+        assertEquals(12.0, Drafts.reveal(d.copy(key = "w-1#lift#R#kg"), sw, 0, 0), 0.0)
+        assertEquals(8.0, Drafts.reveal(d, sw, 0, 0), 0.0)
+    }
+
     @Test fun enablingHiddenRepsKeepsExplicitDraftAndItsStableSet() {
         val key = Drafts.key("w", "bench", 0, 0, null)
         val loaded = Drafts.next(Draft(), key, 60.0, 8.0, 30.0, stableKey = "w#lift#null")
