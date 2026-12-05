@@ -607,8 +607,8 @@ function StrengthTrendsCard({ S }) {
   const dates = points => [...new Set(points.map(p => fmtDate(isoOf(new Date(p.at)), false, true)))].join(', ')
   const details = group => useUI.getState().openSheet(close => <>
     <h2>{group.muscle ? t(MUSCLE_NAME[group.muscle]) : t('Other')}</h2>
-    {group.rows.map(e => <div className="card" key={e.id}>
-      <h3>{EXIDX[e.id] ? exerciseNameText(EXIDX[e.id]) : e.name}</h3>
+    {group.rows.map(e => <div className="card" key={e.key}>
+      <h3>{e.catalogue ? exerciseNameText(e.catalogue) : e.name}</h3>
       <p>{result(e.change)}</p>
       <div>{t('Equipment')}: {[e.eq && t(e.eq), e.gym, e.place.brand].filter(Boolean).join(' · ') || '—'}</div>
       <div>{t('Sessions')}: {e.points.length}{e.change === null && ' / 4'}</div>

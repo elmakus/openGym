@@ -131,6 +131,18 @@ it('keeps the spelling of an archived custom exercise in the strength detail she
   expect(sheet.querySelector('h3').textContent).toBe('am Turm DB')
 })
 
+it('renders two distinct detail rows when an archived custom and a bench share an id and muscle', () => {
+  const w = session(2, 30)
+  const saved = buildCompletedWorkout(w, { end: w.end,
+    snapshotFor: () => exerciseMuscleSnapshot({ n: 'Archive press', primaries: ['chest'] }) })
+  const errors = vi.spyOn(console, 'error')
+  try {
+    const sheet = openTrendSheet([saved, session(1, 60)])
+    expect([...sheet.querySelectorAll('h3')].map(h => h.textContent)).toEqual(['Barbell Bench Press', 'Archive press'])
+    expect(errors.mock.calls.some(([message]) => String(message).includes('same key'))).toBe(false)
+  } finally { errors.mockRestore() }
+})
+
 describe('Stats: exercise progress date range', () => {
   it('starts on All and cuts the top-set line to the picked range, Best staying all-time', () => {
     mount([session(400, 100), session(200, 90), session(60, 70), session(10, 75), session(3, 80)])

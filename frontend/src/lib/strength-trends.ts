@@ -1,15 +1,17 @@
 import type { State, Entry, Workout, SetRow } from '../types/model.ts'
 import { entryExcluded, entryRoutineId, workoutAt } from './history.js'
-import { canonicalExId, exerciseOf } from './exercises.js'
+import { canonicalExId, exerciseOf, isBuiltinEx, isOneLimb } from './exercises.js'
 import { bodyLoadOf } from './bw-load.js'
 import { entryAs, entryDbLoad, isBellEx } from './dumbbells.js'
 import { entryContext, isGymSplit, matchesContext } from './gym-split.js'
-import { isSideSet, isWarmupRow, modeForSet, setType } from './workout-model.js'
-import { curveFor, effectiveLoad, forecastStart, hasBands, loadMode, priorBodyweight } from './reps-forecast.ts'
+import { hasCompletedWork, isSideSet, isWarmupRow, modeForSet, setType } from './workout-model.js'
+import { curveFor, effectiveLoad, forecastStart, loadMode, priorBodyweight } from './reps-forecast.ts'
 import { nuzzoFraction } from './nuzzo.ts'
 import { MUSCLES, primaryGroupsOf } from './muscles.js'
 import { isBackoff } from './backoff.js'
 import { isPyramid, pyramidTargetAt } from './pyramid.js'
+import { setBandsOf, usesBands } from './bands.js'
+import { plannedOf } from './progression.js'
 
 interface Point { at: number; index: number }
 
@@ -54,17 +56,24 @@ function workoutForMassLookup(w: Workout): Workout {
 
 interface Exercise { eq?: string; n?: string }
 
-function firstObservation(S: State, massLookup: Workout, entry: Entry, ex: Exercise) {
+function firstObservation(S: State, massLookup: Workout, entry: Entry, ex: Exercise, at: number) {
   const explicitBell = entryDbLoad(entry) !== 'as'
   const conflictingBell = explicitBell && !isBellEx(ex)
   const eq = conflictingBell ? undefined : ex.eq
   const e = explicitBell && !conflictingBell ? entryAs(entry, 'each') as Entry : entry
+  const needsPair = e.target?.side || (isBuiltinEx(ex) && isOneLimb(ex))
+  const laterSwitch = (S.edited?.[`bandEx.${e.id}`] ?? 0) > at
+  const bandSetup = usesBands(laterSwitch ? {} : S, e.id, e.target) || setBandsOf(e.target).length > 0
+  const weight = e.target?.weight
+  const weightedSetup = explicitBell || (typeof weight === 'number' && Number.isFinite(weight) && weight > 0)
   const pyramid = isPyramid(e.target) ? e.target?.pyramid : undefined
   const prefix: (string | boolean | number)[][] = []
+  let backoffOrdinal = isBackoff(e.target) ? 0 : null
   let ordinary = 0
   let fallback
   for (const row of e.sets || []) {
     if (isWarmupRow(row)) continue
+    if (backoffOrdinal !== null) backoffOrdinal++
     const side = isSideSet(row)
     const limbs = side ? [row.sides!.L, row.sides!.R] : [row]
     const type = setType(row), rowMode = modeForSet(row, e.target)
@@ -79,14 +88,16 @@ function firstObservation(S: State, massLookup: Workout, entry: Entry, ex: Exerc
       }
       continue
     }
-    // Only a pyramid gives a skipped ordinary position a distinct planned target.
+    // A pyramid also distinguishes the planned rep targets through this position.
     if (pyramid) prefix.push([pyramidTargetAt(pyramid, ordinary++), side])
-    if (!limbs.some(v => v.done === true && typeof v.r === 'number' && v.r > 0)) continue
-    const mode = conflictingBell ? null : loadMode(e, ex, limbs[0]!)
-    const bands = limbs.some(v => hasBands({}, e, row, v))
-    const loadShape = [bands ? 'bands' : mode, explicitBell, side || !!e.target?.side]
+    if (!hasCompletedWork(row)) continue
+    // Chips and plan defaults do not record a band selection. A bare scalar in that context is ambiguous.
+    const bands = setBandsOf(row).length > 0 || (side && limbs.some(v => setBandsOf(v).length > 0))
+    const ambiguous = bandSetup && !(weightedSetup && limbs.every(v => typeof v.w === 'number' && v.w > 0))
+    const mode = conflictingBell || ambiguous ? null : loadMode(e, ex, limbs[0]!)
+    const loadShape = [bands ? 'bands' : mode, explicitBell, side || !!e.target?.side, backoffOrdinal]
     fallback ??= { eq, prefix: prefix.slice(), loadShape, index: null }
-    if (!mode || bands || (!side && (row.sides || e.target?.side))) continue
+    if (!mode || bands || (!side && (row.sides || needsPair))) continue
     const indexFor = (v: SetRow) => {
       if (v.done !== true || typeof v.r !== 'number' || v.r <= 0 || row.adpUnverified === true || v.adpUnverified === true ||
         (v.w === 0 && v.adpZero !== true && e.planned?.policy === 'adp') ||
@@ -106,10 +117,41 @@ function firstObservation(S: State, massLookup: Workout, entry: Entry, ex: Exerc
 }
 
 interface Chain {
-  id: string; name: string; eq?: string
+  key: string; id: string; name: string; catalogue?: Exercise; eq?: string
   place: ReturnType<typeof entryContext>; gym: string | null
-  muscles: string[]; shape: string; points: Point[]
+  muscles: string[]; shape: string; points: (Point & { plan?: string })[]
   knownBrand: string; knownFirst?: boolean
+  repeated: boolean; plan?: string
+}
+
+const archivedCustom = (e: Entry) => e.muscleSnapshot && Object.keys(e.muscleSnapshot).length > 0 && isBuiltinEx(exerciseOf(e.id))
+
+// The frozen request, not the prescribed target or the weight the lifter actually used.
+const planKey = (p: Entry['planned']) => p && JSON.stringify([p.sets, p.reps, p.repsMin, p.setsMax, p.weight])
+
+// Only use plan numbers to distinguish known repeats. Finish can drop an entire unticked occurrence.
+function routineSlot(S: State, w: Workout, occurrences: Entry[], e: Entry, rid: string | null, key?: string, first?: boolean) {
+  if (!rid || !e.id) return
+  const ex = exerciseOf(e.id)
+  const sameExercise = (id: string) => id === e.id || (ex && exerciseOf(id) === ex)
+  const peers = occurrences.filter(other => other && other !== e && sameExercise(other.id) &&
+    !archivedCustom(other) && entryRoutineId(w, other) === rid)
+  if (!key && peers.some(other => other.planned)) return 'ambiguous'
+  if (key && first !== true && peers.some(other => !(first === false && other.planned?.first === true) &&
+    (!other.planned || planKey(other.planned) === key))) return 'ambiguous'
+
+  // A routine edited later (or never dated) cannot identify slots in an older workout.
+  const routine = S.routines?.find(r => r.id === rid)
+  const since = routine?._f?.ex ?? routine?._ts
+  if (Array.isArray(routine?.ex) && typeof since === 'number' && since > 0 && since <= (w.start ?? Date.parse(`${w.d}T00:00:00`))) {
+    const slots = routine.ex.filter(slot => sameExercise(slot.id))
+    if (slots.length === 1 && !peers.length) return 'single'
+    if (slots.length > 1) {
+      const matches = slots.filter(slot => !(first === false && slot === routine.ex[0]) && planKey(plannedOf(slot)) === key)
+      return matches.length === 1 || (first === true && matches.length > 0) ? 'repeated' : 'ambiguous'
+    }
+  }
+  if (key && peers.length) return 'repeated'
 }
 
 /** All values are in the profile's stored unit, including exercises pinned to another display unit. */
@@ -125,50 +167,66 @@ export function strengthTrends(S: State, months: number, today: Date) {
   const chains = new Map<string, Chain>()
   for (const { w, at } of sessions) {
     const massLookup = workoutForMassLookup(w)
+    const entries = w.entries || []
+    const occurrences: Entry[] = Array.isArray(w.adpDeferred)
+      ? entries.concat(w.adpDeferred.filter(e => e && !e.rowRemoval)) : entries
     // Pick once per session, in logged order. Prefer a measurable occurrence to a missing load.
-    const picked = new Map<string, { chain: Chain; index: number | null; brand: string; first?: boolean }>()
-    for (const e of w.entries || []) {
+    const picked = new Map<string, { chain: Chain; index: number | null; brand: string; first?: boolean; plan?: string }>()
+    for (const e of entries) {
       if (!e?.id || entryExcluded(w, e)) continue
-      const ex = exerciseOf(e.id) || { ...e, ...e.muscleSnapshot }
+      // Finish snapshots customs only. The reused ID must not feed catalogue defaults into loadMode either.
+      const archived = archivedCustom(e)
+      const catalogue = archived ? undefined : exerciseOf(e.id)
+      const observed = archived ? { ...e, id: '' } : e
+      const ex = catalogue || { ...observed, ...e.muscleSnapshot }
       const canonical = canonicalExId(e.id)
       // A custom may shadow the destination while an old drawing still names the built-in.
       const id = canonical !== e.id && exerciseOf(canonical) !== ex ? e.id : canonical
-      if (picked.get(id)?.index != null) continue
-      const chain = chains.get(id)
-      const first = typeof e.planned?.first === 'boolean' ? e.planned.first : undefined
+      const key = isBuiltinEx(ex) ? 'catalogue:' + canonical : 'logged:' + id
+      if (picked.get(key)?.index != null) continue
+      const chain = chains.get(key)
+      const rid = entryRoutineId(w, e)
       const place = entryContext(w, e)
       const brand = place.brand.toLocaleLowerCase()
       if (chain) {
-        if (first !== undefined && chain.knownFirst !== undefined && first !== chain.knownFirst) continue
         if (brand && chain.knownBrand && brand !== chain.knownBrand) continue
         const sameGym = place.gym === chain.place.gym
-        const samePlace = isGymSplit(S, id)
-          ? matchesContext(place, chain.place) || (sameGym && !place.brand && !chain.place.brand)
-          : sameGym && brand === chain.knownBrand
-        if (!samePlace) continue
+        if (!sameGym && (archived || !isGymSplit(S, id))) continue
+        if (!matchesContext(place, chain.place) && !(sameGym && !place.brand && !chain.place.brand)) continue
       }
-      const sample = firstObservation(S, massLookup, e, ex)
+      const sample = firstObservation(S, massLookup, observed, ex, at)
       if (!sample) continue
-      const shape = JSON.stringify([sample.eq, ...sample.loadShape, isBackoff(e.target), sample.prefix, entryRoutineId(w, e)])
+      const plan = planKey(e.planned)
+      // On A+B, B's first slot is stamped false even if it would lead B alone.
+      const lead = w.routineIds?.[0] ?? w.routineId
+      const position = (!lead || lead === rid) && typeof e.planned?.first === 'boolean' ? e.planned.first : undefined
+      const slot = routineSlot(S, w, occurrences, observed, rid, plan, position)
+      const first = slot === 'single' ? undefined : position
+      if (first !== undefined && chain?.knownFirst !== undefined && first !== chain.knownFirst) continue
+      const shape = JSON.stringify([sample.eq, ...sample.loadShape, sample.prefix, rid, slot === 'ambiguous'])
       if (chain && shape !== chain.shape) continue
-      if (sample.index !== null || !picked.has(id)) picked.set(id, {
-        chain: chain || { id, name: ex.n || id, eq: sample.eq, place, gym: w.gym?.name || place.gym,
-          muscles: primaryGroupsOf(ex), shape, points: [], knownBrand: '' },
-        index: sample.index, brand, first,
+      if (chain && slot === 'repeated') chain.repeated = true
+      if (chain?.repeated && chain.plan !== plan) continue
+      const index = slot === 'ambiguous' ? null : sample.index
+      if (index !== null || !picked.has(key)) picked.set(key, {
+        chain: chain || { key, id, catalogue, name: ex.n || id, eq: sample.eq, place, gym: w.gym?.name || place.gym,
+          muscles: primaryGroupsOf(ex), shape, points: [], knownBrand: '', repeated: slot === 'repeated', plan },
+        index, brand, first, plan,
       })
     }
     // An observed but unmeasurable new context must not resurrect an older machine.
-    for (const [id, { chain, index, brand, first }] of picked) {
-      if (index !== null) chain.points.push({ at, index })
+    for (const [key, { chain, index, brand, first, plan }] of picked) {
+      if (index !== null) chain.points.push({ at, index, plan })
       // A missing label can match known evidence, but cannot bridge two conflicting labels.
       chain.knownBrand ||= brand
       chain.knownFirst ??= first
-      chains.set(id, chain)
+      chains.set(key, chain)
     }
   }
   const exercises = [...chains.values()].map(chain => {
-    chain.points.reverse()
-    return { ...chain, ...endpoints(chain.points) }
+    // An older workout may be the first one where both competing requests survived Finish.
+    const points = (chain.repeated ? chain.points.filter(p => p.plan === chain.plan) : chain.points).reverse()
+    return { ...chain, points, ...endpoints(points) }
   })
   return [...MUSCLES, ''].flatMap(muscle => {
     const rows = exercises.filter(e => muscle ? e.muscles.includes(muscle) : !e.muscles.length)

@@ -110,6 +110,9 @@ export interface RoutineSlot {
 export interface Routine {
   id: string
   name: string
+  /** Last edit, and last edit of individual fields when known (sync-merge.js). */
+  _ts?: Millis
+  _f?: Record<string, Millis>
   emoji?: string | null
   ex: RoutineSlot[]
   /** Plan's folder for it (a block, a goal, or Archive). */
@@ -123,6 +126,8 @@ export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6
 /** The profile document (store/useStore.js DEF overlaid with what was saved). */
 export interface State {
   unit?: WeightUnit
+  /** Native edit stamps, including per-exercise switches such as bandEx. */
+  edited?: Record<string, Millis>
   /** First day of the week: 1 (Monday, the default) or 0 (Sunday). */
   weekStart?: number
   workouts: Workout[]
