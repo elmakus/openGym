@@ -48,6 +48,15 @@ describe('strength trends from completed history', () => {
       expect(e.early.at(-1).at).toBeLessThan(e.recent[0].at)
     }
   })
+  it.each([
+    ['0739', 12.495428], ['1463', 12.495428], ['1464', 12.495428],
+    ['1425', 16.045857], ['1391', 16.045857], ['0861', 16.045857],
+  ])('uses the shared curve for bilateral sled leg press camera views (%s)', (id, expected) => {
+    const ws = [10, 10, 15, 15].map((r, i) => workout(`2024-03-0${i + 1}`, [entry([row(60, r)], { id })]))
+    const result = lift(ws)
+    expect(result.points).toHaveLength(4)
+    expect(result.change).toBeCloseTo(expected, 5)
+  })
   it('clamps to leap day, includes both calendar endpoints, and never includes tomorrow or active', () => {
     const dates = ['2023-03-01', '2024-02-28', '2024-02-29', '2024-03-31', '2024-04-01']
     const ws = dates.map(d => workout(d, [entry([row(60)])]))

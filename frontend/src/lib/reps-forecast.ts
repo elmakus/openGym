@@ -33,8 +33,10 @@ function workShape(entry: Entry, ordinal: number) {
 
 export function curveFor(ex: CatalogueEx) {
   if (isBuiltinEx(ex) && ex.eq === 'barbell' && ex.n === 'barbell bench press') return 'bench'
-  if (isBuiltinEx(ex) && (ex.eq === 'leverage machine' || ex.eq === 'sled machine') && typeof ex.n === 'string' && /\bleg press$/.test(ex.n)
-    && !/\b(?:one leg|single|alternate|assisted|calf|side)\b/.test(ex.n)) return 'leg'
+  if (isBuiltinEx(ex) && (ex.eq === 'leverage machine' || ex.eq === 'sled machine') && typeof ex.n === 'string') {
+    const name = ex.n.replace(/^(sled 45° leg press) \((?:side|back) pov\)$/, '$1')
+    if (/\bleg press$/.test(name) && !/\b(?:one leg|single|alternate|assisted|calf|side)\b/.test(name)) return 'leg'
+  }
   return 'general'
 }
 

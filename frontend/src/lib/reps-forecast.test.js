@@ -40,6 +40,13 @@ describe('estimated reps from comparable history', () => {
       expect(forecast(S)).toBe(expected)
     },
   )
+  it.each([['0739', 13], ['1463', 13], ['1464', 13], ['1425', 14], ['1391', 14], ['0861', 14]])(
+    'uses the leg curve for bilateral sled leg presses including camera views (%s)', (id, expected) => {
+      const S = state([entry([row(65, 8, false)], { id })],
+        [1, 2].map(d => session(d, entry([row(60, 15)], { id }))))
+      expect(forecast(S)).toBe(expected)
+    },
+  )
   it('needs two completed positive observations within 42 days', () => {
     const S = state([entry([row(60, 8, false)])], [
       session(43, entry([row(60, 12)])), session(1, entry([row(60, 12)])),
