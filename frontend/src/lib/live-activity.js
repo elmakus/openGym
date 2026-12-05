@@ -39,6 +39,7 @@ import { t } from './i18n.js'
 import { exerciseNameText, fmtNum } from './format.js'
 import { supersetUnits, fmtSec, fmtMetres } from './history.js'
 import { viewRow, exUnitOf } from './ex-unit.js'
+import { estimatedRepsForKeys } from './reps-forecast.ts'
 import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited, stampAdpZero, stampAdpUnverified, WEIGHT_ORIGIN_MANUAL, sidOk, uniqueRowBySid } from './workout-model.js'
 import { convertStoredLoad } from './units.js'
 import { newerAdpEdit } from './watch-sync.js'
@@ -382,6 +383,10 @@ export function fitLive (live) {
     if (x.adj?.r?.sides && x.tv?.reps) x.target = clip([x.target, x.tv.reps].filter(Boolean).join(' · '), 60)
     delete x.adj
   }
+  for (const x of [...later().reverse(), st.cur]) {
+    if (bytes(live) <= LIVE_BUDGET) break
+    if (x?.adj?.r) delete x.adj.r.forecast
+  }
   for (const x of later()) { if (bytes(live) <= LIVE_BUDGET) break; dropAdjust(x) }
   for (const x of later().reverse()) { if (bytes(live) <= LIVE_BUDGET) break; delete x.img }
   while (bytes(live) > LIVE_BUDGET && (st.ahead.length || st.unitStarts.length)) {
@@ -564,12 +569,23 @@ export function applyAdjust (s, idx, setIdx, field, value, ev = {}) {
   if (reveal) {
     // A first tap reveals the prescription, not a stale absolute edit from a sleeping widget.
     if (!tracksRepEntry(s)) return false
-    next = row
+    const keys = perSide ? ['L', 'R'].filter(k => eo.revealR.includes(k)) : ['set']
+    const matched = keys.length === eo.revealR.length && keys.every(k => eo.revealR.includes(k) && hasSuggestedReps(row, k === 'set' ? null : k))
+    // A forecast is a draft only, and a delayed reveal must not replace newer actual input.
+    const forecast = eo.forecast
+    // Recheck eligibility and load, not the numeric estimate: a native tap
+    // already entered its displayed draft, even if comparable history changed.
+    const useForecast = forecast && eo.sid && row.sid === eo.sid && Number.isInteger(v) && v > 0 && forecast.r === v &&
+      forecast.unit === (s.unit === 'lb' ? 'lb' : 'kg') && matched &&
+      (perSide ? rSides === keys.join('') : !rSides) && estimatedRepsForKeys(s, idx, setIdx, keys, forecast.w) !== null
+    next = useForecast ? (perSide ? withNumbers(row, { r: v, rSides }) : { ...row, r: v }) : row
     for (const key of eo.revealR) {
       const at = perSide ? (key === 'L' || key === 'R' ? key : undefined) : key === 'set' ? null : undefined
       if (at !== undefined && hasSuggestedReps(next, at)) next = withEnteredReps(next, at)
     }
     if (next === row) return false
+    // An accepted forecast is a manual draft, not a performed fact: mark it so ADP keeps it.
+    if (useForecast && adp && !isWarmupRow(row)) next = markAdpRepEdited(next, perSide ? (keys.length === 1 ? keys[0] : undefined) : undefined)
   } else if (rSides) {
     next = withNumbers(row, { r: Math.max(0, Math.round(v)), rSides })
     if (adp && !isWarmupRow(row)) {
@@ -875,7 +891,8 @@ export function liveActionEvent (k, S, { timer = null, now = Date.now(), workout
       const revealR = f === 'r' && adj.r?.step > 0 && adj.r.t[adj.r.i] === '' ? blankRepKeys(S, row, preference) : []
       return v == null ? null : { ...base, type: 'adjust', field: f, value: v, ...at,
         ...(adjustSide ? { adjustSide } : {}),
-        ...(f === 'r' && adj.r?.sides ? { rSides: adj.r.sides } : {}), ...(revealR.length ? { revealR } : {}),
+        ...(f === 'r' && adj.r?.sides ? { rSides: adj.r.sides } : {}),
+        ...(revealR.length ? { revealR, ...(adj.r.forecast ? { forecast: adj.r.forecast } : {}) } : {}),
         ...(adpEntry ? { unit: profileUnitOf(S), ...(adp?.side ? { side: adp.side } : {}),
           ...(f === 'e' ? { scale: effortOf(S) } : {}), ...(f === 'w' && v === 0 ? { zeroEntered: true } : {}) } : {}) }
     }

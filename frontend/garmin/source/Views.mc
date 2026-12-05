@@ -147,7 +147,11 @@ module Ed {
             if (next != w) { zeroEntered = w != null && w > 0 && next != null && next == 0.0; }
             w = next;
         } else {
-            if (!blankR) { r = Core.stepReps(r, Core.isTimed(e) ? steps * 5 : steps); }
+            if (blankR) {
+                if (stableKey != null) {
+                    r = Core.revealReps(c[3], c[4], w, r);
+                }
+            } else { r = Core.stepReps(r, Core.isTimed(e) ? steps * 5 : steps); }
             if (!Core.isTimed(e)) { repsEdited = true; }
             blankR = false;
         }

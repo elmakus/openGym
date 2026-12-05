@@ -67,12 +67,43 @@ describe('the logger in the widget snapshot', () => {
     expect(after.w).toEqual(before.w)
   })
 
+  it('carries a separate forecast only for a hidden identified set', () => {
+    const now = Date.UTC(2026, 11, 4, 12)
+    const A = { id: 'w', start: now, entries: [entry('0025', [set({ sid: 'lift' })])] }
+    const profile = S(A, { wc: { hideSuggestedRepsWidgets: true }, workouts: [1, 2].map(d => ({
+      id: 'old' + d, start: now - d * 86400000, entries: [entry('0025', [set({ r: 12, done: true })])]
+    })) })
+    expect(W.buildLogger(profile).sets[0].r).toMatchObject({ v: 8, forecastR: 14 })
+    delete A.entries[0].sets[0].sid
+    expect(W.buildLogger(profile).sets[0].r.forecastR).toBeUndefined()
+    A.entries[0].sets[0].sid = 'lift'
+    profile.wc.hideSuggestedRepsWidgets = false
+    expect(W.buildLogger(profile).sets[0].r.forecastR).toBeUndefined()
+  })
+
+  it('does not reset the ADP widget draft when only its optional forecast changes', () => {
+    const now = Date.UTC(2026, 11, 4, 12)
+    const A = { id: 'w', start: now, entries: [entry('0025', [set({ sid: 'lift' })], { planned: { policy: 'adp' } })] }
+    const profile = S(A, { wc: { hideSuggestedRepsWidgets: true }, workouts: [1, 2].map(d => ({
+      id: 'old' + d, start: now - d * 86400000, entries: [entry('0025', [set({ r: 12, done: true })])]
+    })) })
+    const before = W.buildLogger(profile)
+    expect(before.sets[0].r.forecastR).toBe(14)
+    profile.workouts.forEach(w => { w.entries[0].sets[0].r = 9 })
+    const after = W.buildLogger(profile)
+    expect(after.sets[0].r.forecastR).toBe(11)
+    expect(after.revision).toBe(before.revision)
+    A.entries[0].sets[0].w = 65
+    expect(W.buildLogger(profile).revision).not.toBe(after.revision)
+  })
+
   it('keeps the logger key when hiding is switched on or off', () => {
     const A = { id: 'w', entries: [entry('0025', [set({ sid: 'lift' })])] }
     const off = W.buildLogger(S(A)).sets[0]
     const on = W.buildLogger(S(A, { wc: { hideSuggestedRepsWidgets: true } })).sets[0]
     expect(on.k).toBe(off.k)
     expect(on.sid).toBe('lift')
+    expect(off.sid).toBe('lift')
     expect(on.blankR).toEqual(['set'])
     expect(off).not.toHaveProperty('blankR')
   })

@@ -154,6 +154,7 @@ struct SideRow: Codable, Equatable {
     var hideR: Bool? = nil
     /// This limb's displayed zero is the phone's verified ADP recommendation (lead's `zeroIntent`).
     var zeroIntent: Bool? = nil
+    var forecastR: Int? = nil
 }
 
 struct Sides: Codable, Equatable {
@@ -184,10 +185,21 @@ struct SetRow: Codable, Equatable {
     var hideR: Bool? = nil
     /// This open row's displayed zero is the phone's verified ADP recommendation (lead's `zeroIntent`).
     var zeroIntent: Bool? = nil
+    var forecastR: Int? = nil
 
     func hidesReps(_ side: String?) -> Bool {
         if let side = side, let one = sides?[side] { return !one.done && one.hideR == true }
         return !done && hideR == true
+    }
+
+    // Only an identified hidden row's matching current load can supply a seed.
+    func revealReps(_ side: String?, weight: Double, fallback: Double) -> Double {
+        guard sid != nil, hidesReps(side) else { return fallback }
+        let one = side.flatMap { sides?[$0] }
+        let load = one == nil ? w : one?.w
+        let estimate = one == nil ? forecastR : one?.forecastR
+        guard load == weight, let estimate = estimate, estimate > 0 else { return fallback }
+        return Double(estimate)
     }
 
     /// The side up next on a per-side set ("L", then "R"), or nil.

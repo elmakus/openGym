@@ -70,6 +70,22 @@ test('a hidden side logs zero through the outbox and stays on its set after relo
   assert.equal(C.tick(s, { ei: 0, si: 0, side: 'R', r: 8, at: 1, id: 'entry' })[1].blankR, undefined)
 })
 
+test('forecast is bound to current hidden row, side, load and unit', () => {
+  const e = { ...lunge(), sets: [{ sid: 'row-a', w: 25, r: 13, sides: {
+    L: { w: 20, r: 5, done: true }, R: { w: 25, r: 8, hideR: true, forecastR: 14 },
+  } }] }
+  const w = started(e).workout
+  const d = { wid: w.id, ei: 0, si: 0, sid: 'row-a', side: 'R', w: 25, unit: 'kg', r: 8 }
+  assert.equal(C.revealReps(w, d), 14)
+  for (const change of [{ w: 30 }, { unit: 'lb' }, { sid: 'old' }, { wid: 'old' }, { side: 'L' }]) {
+    assert.equal(C.revealReps(w, { ...d, ...change }), 8)
+  }
+  const [next, ev] = C.tick(started(e), { ei: 0, si: 0, side: 'R', w: 25, r: C.revealReps(w, d), at: 1, id: 'ev' })
+  assert.equal(ev.r, 14)
+  assert.equal(ev.blankR, undefined)
+  assert.equal(next.workout.entries[0].sets[0].sides.R.r, 14)
+})
+
 test('sends the events the page applies', () => {
   const snap = C.parseSnapshot(resource('snapshot.json'))
   let s = C.applySnapshot(C.emptyState(), snap)

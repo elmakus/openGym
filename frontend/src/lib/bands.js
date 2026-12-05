@@ -172,7 +172,9 @@ export function nextBandsUp(ids, list = known) {
   return best
 }
 
-/** Whether an exercise is logged with bands: the lifter's own say first, else its equipment. */
+/** Whether an exercise is logged with bands: the lifter's own say first, else its equipment.
+ * @param {Record<string, unknown> | null} [cfg]
+ */
 export function usesBands(S, exId, cfg = null) {
   const own = isMap(S?.bandEx) ? S.bandEx[exId] : undefined
   if (typeof own === 'boolean') return own

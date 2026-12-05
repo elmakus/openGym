@@ -452,7 +452,9 @@ final class WorkoutCard {
             if (j == -1 && "r".equals(field) && t.optString(0, "").isEmpty() && tv(cur, "reps").isEmpty()) j = 0;
             if (j < 0 || j >= n) return null;
         }
-        double value = step > 0 ? Math.max(0, v.optDouble(at, Double.NaN) + (reveal ? 0 : dir > 0 ? step : -step)) : v.optDouble(j, Double.NaN);
+        JSONObject forecast = reveal ? list.optJSONObject("forecast") : null;
+        if (forecast != null && (cur.optString("sid").isEmpty() || forecast.optInt("r", 0) <= 0)) forecast = null;
+        double value = forecast != null ? forecast.optInt("r") : step > 0 ? Math.max(0, v.optDouble(at, Double.NaN) + (t.optString(at, "").isEmpty() ? 0 : dir > 0 ? step : -step)) : v.optDouble(j, Double.NaN);
         if (Double.isNaN(value) || Double.isInfinite(value)) return null;
         try {
             JSONObject ev = event("adjust", wid, now);
@@ -464,10 +466,13 @@ final class WorkoutCard {
             if (cur.has("adjustSide") && !cur.isNull("adjustSide")) ev.put("adjustSide", cur.optString("adjustSide"));
             if (!rSides.isEmpty()) ev.put("rSides", rSides);
             if (reveal && cur.optJSONArray("blankR") != null) ev.put("revealR", cur.optJSONArray("blankR"));
+            if (forecast != null) ev.put("forecast", forecast);
             ev.put("value", value);
             JSONObject next = copy(state);
             JSONObject c = next.getJSONObject("cur");
             JSONObject ladder = c.getJSONObject("adj").getJSONObject(field);
+            JSONObject repLadder = c.getJSONObject("adj").optJSONObject("r");
+            if (repLadder != null && ("r".equals(field) || "w".equals(field))) repLadder.remove("forecast");
             ladder.put("i", j);
             if (step > 0) {
                 // Reps need no weight ladder; keep just the current number, without growing the payload.
@@ -487,19 +492,21 @@ final class WorkoutCard {
                 String scale = list.optString("f", "");
                 if ("e".equals(field) && !scale.isEmpty()) ev.put("scale", scale);
                 JSONObject limb = "L".equals(side) || "R".equals(side) ? adp.optJSONObject(side) : null;
-                // A reveal is display only. Rep edits use the rep selection, which can differ from the weight side.
-                if (!reveal && !rSides.isEmpty()) {
+                // A fallback reveal is display only; a forecast is an explicit rep draft.
+                // Rep edits use the rep selection, which can differ from the weight side.
+                boolean repEdit = !reveal || forecast != null;
+                if (repEdit && !rSides.isEmpty()) {
                     for (String key : new String[]{"L", "R"}) {
                         JSONObject selected = adp.optJSONObject(key);
                         if (selected == null || selected.optBoolean("d") || !rSides.contains(key)) continue;
                         double reps = rSides.length() == 1 ? value : "L".equals(key) ? Math.ceil(value / 2) : Math.floor(value / 2);
                         selected.put("r", reps);
                     }
-                } else if (!reveal && limb != null) {
+                } else if (repEdit && limb != null) {
                     if ("e".equals(field)) { if (!scale.isEmpty()) { limb.put("f", scale); limb.put("v", value); } }
                     else limb.put(field, value);
                     if ("w".equals(field)) { if (value == 0) limb.put("z", true); else limb.remove("z"); }
-                } else if (!reveal && !adp.has("L") && !adp.has("R")) {
+                } else if (repEdit && !adp.has("L") && !adp.has("R")) {
                     if ("e".equals(field)) { if (!scale.isEmpty()) { adp.put("f", scale); adp.put("v", value); } }
                     else adp.put(field, value);
                     if ("w".equals(field)) { if (value == 0) adp.put("z", true); else adp.remove("z"); }

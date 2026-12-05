@@ -133,6 +133,32 @@ for (const degree of [-15, 15]) test('a hidden rep tile reveals its prescription
   } finally { p.onDestroy() }
 })
 
+for (const changed of [false, true]) test('first hidden tap uses a forecast only at matching load: ' + changed, async () => {
+  fresh()
+  const p = await load('page/index.js')
+  const phone = structuredClone(snapshot)
+  const e = phone.ready.today.entries[0]
+  Object.assign(e.sets[0], { sid: 'forecast-row', hideR: true, forecastR: 14 })
+  phone.active = { id: 'w1', name: 'Push day', unit: 'kg', entries: [e] }
+  const sent = []
+  Z().request = async ({ params }) => { sent.push(...params.events); return { accepted: params.events.map(e => e.id), json: JSON.stringify(phone) } }
+  try {
+    p.onInit(); p.build(); await settle(); p.go('set')
+    if (changed) {
+      Z().widgets.find(w => w.type === 'TEXT' && w.props.text === '60').listeners.up()
+      Z().crown(1, -15)
+      p.state.focus = 'r'
+    }
+    Z().crown(1, -15)
+    assert.equal(p.state.draft.r, changed ? 8 : 14)
+    buttonOf('Done').props.click_func()
+    await settle()
+    const ev = sent.find(e => e.type === 'setDone')
+    assert.equal(ev.r, changed ? 8 : 14)
+    assert.equal(ev.blankR, undefined)
+  } finally { p.onDestroy() }
+})
+
 test('a locally adjusted hidden set keeps its reps when the phone moves the row', async () => {
   fresh()
   const p = await load('page/index.js')

@@ -110,6 +110,8 @@ final class WidgetLogger {
         JSONObject r = set == null ? null : set.optJSONObject("r");
         String sides = repSides(set, state);
         if (sides.isEmpty() && r != null && r.optInt("step", 1) == 2) sides = "LR";
+        if (sides.isEmpty() && r != null && (r.has("forecastR") ||
+                (state != null && state.optString("rDraftKey").endsWith(":set")))) sides = "set";
         return sides.isEmpty() ? "" : set.optString("k", "") + ":" + sides;
     }
 
@@ -228,7 +230,14 @@ final class WidgetLogger {
                     JSONObject spec = set.optJSONObject("r");
                     String sides = repSides(set, st);
                     int step = sides.isEmpty() ? Math.max(1, spec.optInt("step", 1)) : sides.length();
-                    if (blankReps(set, st)) {
+                    boolean blank = blankReps(set, st);
+                    int forecast = spec.optInt("forecastR", 0);
+                    JSONObject weight = set.optJSONObject("w");
+                    if (blank && forecast > 0 && !set.optString("sid").isEmpty() &&
+                            weight != null && weightIndex(set, st) == weight.optInt("i", -1)) {
+                        st.put("r", forecast);
+                        st.remove("rRevealed");
+                    } else if (blank) {
                         // Revealing a prescription is not a numeric edit: keep the phone's current counts.
                         st.put("rRevealed", true);
                         if (sides.length() == 1) st.put("r", Math.max(0, spec.optInt("open", spec.optInt("v", 0))));
@@ -264,7 +273,7 @@ final class WidgetLogger {
                     String sides = repSides(set, st);
                     String sid = set.optString("sid", "");
                     if (!sid.isEmpty()) ev.put("sid", sid);
-                    else if (!sides.isEmpty() && st.has("rDraftSid")) ev.put("sid", st.optString("rDraftSid"));
+                    else if (st.has("rDraftSid")) ev.put("sid", st.optString("rDraftSid"));
                     String unit = set.optString("unit", lg.optString("unit", ""));
                     if (!unit.isEmpty()) ev.put("unit", unit);
                     if (set.has("effort")) ev.put("effort", set.getBoolean("effort"));

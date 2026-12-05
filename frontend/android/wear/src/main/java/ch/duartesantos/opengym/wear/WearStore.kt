@@ -385,6 +385,8 @@ object WearStore {
             row.sec?.takeIf { it > 0 } ?: 30.0, force, blankR = hidden, stableKey = stableKey)
     }
 
+    fun revealReps(): Double = Drafts.reveal(draft.value, _state.value.workout, entryIndex, setIndex())
+
     fun setDraft(d: Draft) { ackRestOver(); draft.value = d }
 
     /** Another exercise on the set page, picked by hand (an Overview row). */

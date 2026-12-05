@@ -58,6 +58,56 @@ it('keeps the blank rep controls in the Lock Screen and Android button limits an
   expect(J.stepped({ r: { v: [4], t: ['4'], i: 0 } }, 'r', 1)).toBeNull()
 })
 
+it('reveals a matching forecast as a draft, preserves newer input, and logs through the existing tick', () => {
+  const now = Date.UTC(2026, 11, 4, 12)
+  const make = () => S({ id: 'w', start: now, cur: 0, entries: [entry('0025', [set({ sid: 'lift' })])] }, {
+    wc: { hideSuggestedRepsWidgets: true }, liveWidget: { buttons: { adjust: true } },
+    workouts: [1, 2].map(d => ({ id: 'past' + d, start: now - d * 86400000, entries: [entry('0025', [set({ r: 12, done: true })])] })),
+  })
+  const profile = make()
+  const live = LA.buildLiveActivity(profile)
+  expect(live.state.cur).toMatchObject({ blankR: ['set'], adj: { r: { forecast: { r: 14, w: 60, unit: 'kg' } } } })
+  expect(live.state.cur.tv.reps).toBe('')
+  const reveal = LA.liveActionEvent('rDown', profile, { workoutScreen: false })
+  expect(reveal).toMatchObject({ value: 14, revealR: ['set'], forecast: { r: 14, w: 60, unit: 'kg' } })
+  expect(LA.liveActionEvent('rUp', profile, { workoutScreen: false }).value).toBe(14)
+  const st = { S: profile, update: fn => fn(profile) }
+  const tick = vi.fn((ei, si) => { profile.active.entries[ei].sets[si].done = true })
+  LA.bindLiveActions({ setDone: tick })
+  expect(LA.applyLiveEvents([reveal], () => st)).toEqual([reveal.id])
+  expect(profile.active.entries[0].sets[0]).toMatchObject({ r: 14, done: false, repEntered: { set: true } })
+  const next = LA.liveActionEvent('rUp', profile, { workoutScreen: false })
+  expect(next.value).toBe(15)
+  expect(next).not.toHaveProperty('forecast')
+  const log = LA.liveActionEvent('log', profile, { workoutScreen: false })
+  expect(log).not.toHaveProperty('blankR')
+  LA.applyLiveEvents([log], () => st)
+  expect(tick).toHaveBeenCalledOnce()
+  expect(profile.active.entries[0].sets[0]).toMatchObject({ r: 14, done: true })
+  for (const change of [{ w: 65 }, { sid: 'other' }, { r: 11, repEntered: { set: true } }, { type: 'dropset', drops: [{ w: 50, r: 6 }] }]) {
+    const stale = make()
+    const row = stale.active.entries[0].sets[0]
+    Object.assign(row, change)
+    LA.applyAdjust(stale, 0, 0, 'r', reveal.value, reveal)
+    expect(stale.active.entries[0].sets[0].r).toBe(change.r ?? 8)
+  }
+  // The native tap already showed a count. A history-only edit must not replace
+  // that entered draft while the row, load, unit and forecast scope still match.
+  const revised = make()
+  revised.workouts.forEach(w => { w.entries[0].sets[0].r = 9 })
+  expect(LA.liveActionEvent('rUp', revised, { workoutScreen: false }).value).toBe(11)
+  expect(LA.applyAdjust(revised, 0, 0, 'r', reveal.value, reveal)).toBe(true)
+  expect(revised.active.entries[0].sets[0]).toMatchObject({ r: 14, done: false, repEntered: { set: true } })
+  const unit = make(); unit.unit = 'lb'
+  LA.applyAdjust(unit, 0, 0, 'r', reveal.value, reveal)
+  expect(unit.active.entries[0].sets[0].r).toBe(8)
+  const large = structuredClone(live)
+  large.state.ahead.push({ ...large.state.cur, target: 'x'.repeat(LA.LIVE_BUDGET) })
+  const fitted = LA.fitLive(large)
+  expect(bytes(fitted)).toBeLessThanOrEqual(LA.LIVE_BUDGET)
+  expect(fitted.state.cur.adj?.r?.forecast).toBeUndefined()
+})
+
 it('steps an independent side by one and an aggregate pair by two', () => {
   const pref = { wc: { hideSuggestedRepsWidgets: true } }
   const row = set({ sides: { L: { w: 60, r: 7, done: true }, R: { w: 60, r: 8, done: false } } })
@@ -151,11 +201,31 @@ it('revealing ADP reps does not mark inherited hints as manually edited', () => 
   expect(A.entries[0].sets[0]).toMatchObject({ sides: row.sides, repEntered: { L: true, R: true } })
 })
 
+it('accepts an ADP forecast as a manual draft and never overwrites newer reps', () => {
+  const now = Date.UTC(2026, 11, 4, 12)
+  const A = { id: 'w', start: now, cur: 0, entries: [entry('0025', [set({ sid: 'lift' })], { planned: { policy: 'adp' } })] }
+  const profile = S(A, { wc: { hideSuggestedRepsWidgets: true }, workouts: [1, 2].map(d => ({
+    id: 'old' + d, start: now - d * 86400000, entries: [entry('0025', [set({ r: 12, done: true })])]
+  })) })
+  const reveal = LA.liveActionEvent('rDown', profile, { workoutScreen: false })
+  expect(LA.applyAdjust(profile, 0, 0, 'r', reveal.value, reveal)).toBe(true)
+  expect(A.entries[0].sets[0]).toMatchObject({ r: 14, done: false, repEntered: { set: true }, adpReps: { manual: true } })
+  expect(A.entries[0].sets[0]).not.toHaveProperty('adpUnverified')
+  A.entries[0].sets[0].r = 11
+  expect(LA.applyAdjust(profile, 0, 0, 'r', reveal.value, reveal)).toBe(false)
+  expect(A.entries[0].sets[0].r).toBe(11)
+})
+
 it('does not publish an invalid SID when Hide is enabled', () => {
-  const A = { id: 'w', cur: 0, entries: [entry('0025', [set({ sid: 'bad sid' })])] }
-  const profile = S(A, { wc: { hideSuggestedRepsWidgets: true } })
-  expect(LA.buildLiveActivity(profile).state.cur).toMatchObject({ blankR: ['set'] })
-  expect(LA.buildLiveActivity(profile).state.cur).not.toHaveProperty('sid')
+  const now = Date.UTC(2026, 11, 4, 12)
+  const A = { id: 'w', start: now, cur: 0, entries: [entry('0025', [set({ sid: 'bad sid' })])] }
+  const profile = S(A, { wc: { hideSuggestedRepsWidgets: true }, liveWidget: { buttons: { adjust: true } }, workouts: [1, 2].map(d => ({
+    id: 'old' + d, start: now - d * 86400000, entries: [entry('0025', [set({ r: 12, done: true })])],
+  })) })
+  const cur = LA.buildLiveActivity(profile).state.cur
+  expect(cur).toMatchObject({ blankR: ['set'] })
+  expect(cur).not.toHaveProperty('sid')
+  expect(cur.adj.r).not.toHaveProperty('forecast')
 })
 
 describe('clip', () => {

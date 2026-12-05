@@ -16,12 +16,13 @@ const str = v => (typeof v === 'string' ? v : v == null ? null : String(v))
 
 /* ---------- reading the phone's JSON (Model.kt) ---------- */
 
-function sideRow (v) { return { w: num(v && v.w), r: num(v && v.r), done: !!(v && v.done === true), ...(v && v.hideR === true ? { hideR: true } : {}), ...(v && v.zeroIntent === true && num(v.w) === 0 ? { zeroIntent: true } : {}) } }
+const forecastField = v => Number.isInteger(v?.forecastR) && v.forecastR > 0 ? { forecastR: v.forecastR } : {}
+function sideRow (v) { return { w: num(v && v.w), r: num(v && v.r), done: !!(v && v.done === true), ...(v && v.hideR === true ? { hideR: true, ...forecastField(v) } : {}), ...(v && v.zeroIntent === true && num(v.w) === 0 ? { zeroIntent: true } : {}) } }
 function setRow (v) {
   const o = v && typeof v === 'object' ? v : {}
   const row = { w: num(o.w), r: num(o.r), sec: num(o.sec), done: o.done === true, warmup: o.warmup === true }
   if (num(o.at) != null) row.at = num(o.at)
-  if (o.hideR === true) row.hideR = true
+  if (o.hideR === true) Object.assign(row, { hideR: true }, forecastField(o))
   if (typeof o.sid === 'string') row.sid = o.sid
   if (o.zeroIntent === true && num(o.w) === 0 && row.sid) row.zeroIntent = true
   if (o.sides && typeof o.sides === 'object') row.sides = { L: sideRow(o.sides.L), R: sideRow(o.sides.R) }
@@ -140,6 +141,17 @@ const savedKey = (pending, row, exId, si, side) => {
 
 const copyRow = r => ({ ...r, ...(r.sides ? { sides: { L: { ...r.sides.L }, R: { ...r.sides.R } } } : {}) })
 export const hidesReps = row => !!(row && !row.done && row.hideR === true)
+
+// Only the current snapshot's matching row/side and weight may seed a hidden draft.
+export function revealReps (workout, draft) {
+  const entry = workout?.entries[draft.ei]
+  const row = entry?.sets[draft.si]
+  const src = draft.side ? row?.sides?.[draft.side] : row
+  if (workout?.id === draft.wid && typeof row?.sid === 'string' && row.sid === draft.sid && hidesReps(src) &&
+    draft.unit === weightUnit(entry, workout.unit) && draft.w === (src.w ?? row.w ?? 0) &&
+    Number.isInteger(src.forecastR) && src.forecastR > 0) return src.forecastR
+  return draft.r
+}
 
 /** A snapshot from the phone (parsed), over what the watch has. */
 export function applySnapshot (s0, snap, now = 0) {

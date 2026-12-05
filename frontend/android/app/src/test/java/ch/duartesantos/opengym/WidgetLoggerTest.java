@@ -26,6 +26,51 @@ public class WidgetLoggerTest {
     }
 
     @Test
+    public void forecastRevealIsDraftAndLogConfirmsIt() throws Exception {
+        JSONObject lg = logger();
+        JSONObject row = lg.getJSONArray("sets").getJSONObject(0);
+        row.put("sid", "bench").put("blankR", new JSONArray().put("set"));
+        row.getJSONObject("r").put("step", 1).put("forecastR", 14);
+        JSONObject[] event = new JSONObject[1];
+        for (String op : new String[]{"r+", "r-"}) {
+            JSONObject st = press(lg, null, op, "reveal", 0, null);
+            assertEquals("14", WidgetLogger.view(lg, st).rText);
+            press(lg, st, "log", "confirmed", 0, event);
+            assertEquals(14, event[0].getInt("r"));
+            assertFalse(event[0].has("blankR"));
+            st = press(lg, st, "w+", "weight", 0, null);
+            assertEquals("14", WidgetLogger.view(lg, st).rText);
+        }
+        JSONObject st = press(lg, null, "w+", "weight", 0, null);
+        st = press(lg, st, "r+", "reveal", 0, null);
+        assertEquals("8", WidgetLogger.view(lg, st).rText);
+        press(lg, null, "log", "blank", 0, event);
+        assertTrue(event[0].has("blankR"));
+    }
+
+    @Test
+    public void ordinaryForecastDraftKeepsItsRowIdentityAfterToggleAndRefresh() throws Exception {
+        JSONObject lg = logger();
+        JSONObject row = lg.getJSONArray("sets").getJSONObject(0);
+        row.put("sid", "lift").put("blankR", new JSONArray().put("set"));
+        row.getJSONObject("r").put("step", 1).put("forecastR", 14);
+        JSONObject st = press(lg, null, "r+", "reveal", 0, null);
+        row.remove("blankR"); row.getJSONObject("r").remove("forecastR");
+        row.getJSONObject("w").put("i", 2);
+        st = WidgetLogger.stateFor(lg, st);
+        assertEquals("14", WidgetLogger.view(lg, st).rText);
+        JSONObject[] event = new JSONObject[1];
+        press(lg, st, "log", "confirm", 0, event);
+        assertEquals("lift", event[0].getString("sid"));
+        assertEquals(14, event[0].getInt("r"));
+        row.remove("sid");
+        press(lg, st, "log", "legacy", 0, event);
+        assertEquals("lift", event[0].getString("sid"));
+        row.put("sid", "replacement");
+        assertEquals("8", WidgetLogger.view(lg, WidgetLogger.stateFor(lg, st)).rText);
+    }
+
+    @Test
     public void startsAtTheSnapshotsSet() throws Exception {
         WidgetLogger.View v = WidgetLogger.view(logger(), WidgetLogger.stateFor(logger(), null));
         assertEquals("Bench", v.name);

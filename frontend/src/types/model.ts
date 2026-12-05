@@ -44,6 +44,8 @@ export interface SetRow {
   rir?: number | null
   rpe?: number | null
   failure?: boolean
+  /** Per-side values for a unilateral row (workout-model.js isSideSet); both limbs always present. */
+  sides?: { L: SetRow; R: SetRow }
   [key: string]: unknown
 }
 
@@ -51,6 +53,8 @@ export interface SetRow {
 export interface Entry {
   id: string
   sets: SetRow[]
+  /** What the session prescribed; older workouts have none. */
+  target?: RoutineSlot
   note?: string
   [key: string]: unknown
 }

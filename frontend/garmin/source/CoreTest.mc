@@ -346,6 +346,22 @@ module CoreTest {
         return true;
     }
 
+    (:test)
+    function forecastRevealAtMatchingLoad(logger as Test.Logger) as Boolean {
+        var s = Core.emptyState();
+        Core.applySnapshot(s, coreSnap());
+        var row = coreRow(s, 0, 1);
+        row["hideR"] = true;
+        row["forecastR"] = 14;
+        Test.assertEqual(Core.revealReps(row, null, 60.0, 8.0), 14.0);
+        Test.assertEqual(Core.revealReps(row, null, 62.5, 8.0), 8.0);
+        var ev = Core.unpack(Core.pack(Core.tick(s, 0, 1, null, 60.0, Core.revealReps(row, null, 60.0, 8.0), null, null)));
+        Test.assertEqual(ev["r"], 14.0);
+        Test.assert(!Core.isTrue(ev["blankR"]));
+        Test.assertEqual(Core.revealReps(row, null, 60.0, 8.0), 8.0);
+        return true;
+    }
+
     //! A snapshot from before the tick does not undo it; one that shows it done clears it.
     (:test)
     function pendingTickSurvivesAStaleSnapshot(logger as Test.Logger) as Boolean {

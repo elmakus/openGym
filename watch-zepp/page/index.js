@@ -429,7 +429,7 @@ Page(
           if (next !== dd.w) dd.zeroEntered = next === 0
           dd.w = next
         } else if (this.state.focus === 's') dd.sec = Math.max(0, Math.min(3600, (dd.sec || 0) + steps * 5))
-        else { if (!dd.blankR) dd.r = S.stepReps(dd.r, steps); dd.repsEdited = dd.blankR || dd.repsEdited; dd.repsTouched = true; dd.blankR = false }
+        else { if (dd.blankR) dd.r = S.revealReps(this.store.state.workout, dd); else dd.r = S.stepReps(dd.r, steps); dd.repsEdited = dd.blankR || dd.repsEdited; dd.repsTouched = true; dd.blankR = false }
         this.refreshTiles()
         buzz(VIBRATOR_SCENE_SHORT_STRONG)
       }

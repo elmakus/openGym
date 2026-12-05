@@ -223,6 +223,11 @@ export function garminSnapshot (snap, { max = GARMIN_MAX_BYTES } = {}) {
     }
   }
   const steps = [
+    // Forecasts are optional; keep the previous snapshot budget and fallback seed first.
+    () => {
+      if (out.active) out.active.entries = out.active.entries.map(e => ({ ...e, sets: (e.sets || []).map(s =>
+        ({ ...slim(s, 'forecastR'), ...(s.sides ? { sides: { L: slim(s.sides.L, 'forecastR'), R: slim(s.sides.R, 'forecastR') } } : {}) })) }))
+    },
     () => { if (out.ready) out.ready.others = out.ready.others.slice(0, 4) },
     () => { if (out.active) out.active.entries = out.active.entries.map(e => slim(e, 'best')) },
     () => { if (out.active) out.active.entries = out.active.entries.map(e => (e.i === upNow ? e : slim(e, 'last'))) },

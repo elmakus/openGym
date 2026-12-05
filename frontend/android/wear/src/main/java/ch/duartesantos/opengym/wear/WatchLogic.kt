@@ -186,6 +186,21 @@ data class Draft(val key: String = "", val w: Double = 0.0, val r: Double = 0.0,
 }
 
 object Drafts {
+    // Read the latest snapshot rather than retaining a forecast after a local weight edit.
+    fun reveal(cur: Draft, workout: ActiveWorkout?, ei: Int, si: Int?): Double {
+        val e = workout?.entries?.getOrNull(ei) ?: return cur.r
+        val row = si?.let { e.sets.getOrNull(it) } ?: return cur.r
+        val side = row.sideUp
+        val sid = row.sid?.takeIf { it.isNotEmpty() } ?: return cur.r
+        val unit = e.weightUnit(workout.unit)
+        if (!cur.blankR || cur.key != "${workout.id}#$sid#$side#$unit" ||
+            !row.hidesReps(side)) return cur.r
+        val one = side?.let { row.sides?.get(it) }
+        val estimate = if (one != null) one.forecastR else row.forecastR
+        val load = if (one != null) one.w else row.w
+        return if (load == cur.w && estimate != null && estimate > 0) estimate.toDouble() else cur.r
+    }
+
     /** Which set a draft belongs to: the workout, the exercise (not only its row: the phone may move it), the set, the side, and the unit its number is shown in. */
     fun key(wid: String?, exId: String?, ei: Int, si: Int?, side: String?, sid: String? = null, unit: String? = null) =
         "$wid#$exId#$ei#$si#$side#$sid" + (unit?.let { "#$it" } ?: "")
