@@ -110,6 +110,13 @@ it('classifies the muscle using the unrounded mean of +1.96% and +2.01%', () => 
   expect(host.querySelector('[data-card="strength-trends"]').textContent).toContain('Stable · +2.0%')
 })
 
+it('shows opposite assisted half-tenths and their unsigned group zero', () => {
+  const workouts = chestHistory([['0015', 10, 150, 150], ['0017', 10, 150, 150.002]])
+  const sheet = openTrendSheet(workouts.map((w, i) => ({ ...w, bw: i < 2 ? 150.08 : 150.081 })))
+  expect([...sheet.querySelectorAll('.card p')].map(p => p.textContent)).toEqual(['Stable · +1.3%', 'Stable · -1.3%'])
+  expect(host.querySelector('[data-card="strength-trends"]').textContent).toContain('Stable · 0.0%')
+})
+
 it('shows an exact -2% for the muscle and its exercises in the selected language', async () => {
   const workouts = [49, 51, 48, 50].map((w, i) => ({ ...session(4 - i, w),
     entries: ['0289', '3359'].map(id => ({ id, sets: [{ w, r: 15, done: true }] })) }))

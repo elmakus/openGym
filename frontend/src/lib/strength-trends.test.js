@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { strengthTrends, trendStatus } from './strength-trends.ts'
 import { exerciseMuscleSnapshot, primaryGroupsOf } from './muscles.js'
 import { convertStateUnit } from './units.js'
@@ -8,14 +8,16 @@ import { buildCombinedEntries } from './session-merge.js'
 import { buildCompletedWorkout } from './finish-workout.js'
 import { parseWorkoutCSV } from './import-csv.js'
 import { buildLoggedWorkout } from './log-workout.js'
-import { stampEdits, stampRoutines } from './sync-merge.js'
+import { stampChange, stampEdits, stampRoutines } from './sync-merge.js'
 import { brandAt, isGymSplit, withExGym } from './gym-split.js'
 import { withMeaning } from './dumbbells.js'
 import { setBandsOf, toggleSetBand, usesBands, withBandEx } from './bands.js'
 import { ensureSetIds, syncSideAggregate } from './workout-model.js'
 import { pauseWorkout, resumeWorkout } from './workout-pause.js'
 import { patchSetIn } from './watch-sync.js'
-import { retimeWorkout } from './workout-date.js'
+import { moveWorkout, retimeWorkout, setWorkoutDuration } from './workout-date.js'
+import { addWeighIn } from './weigh-ins.js'
+import { bodyweightForAdp } from './bw-load.js'
 
 const today = new Date(2024, 2, 31, 12)
 const row = (w, r = 15, extra = {}) => ({ w, r, done: true, ...extra })
@@ -476,6 +478,29 @@ describe('strength trends from completed history', () => {
     expect(point.index).toBeCloseTo(91.97080292, 7) // 80 kg at 09:00, less 20 kg help
     expect(point.at).toBe(saved.start)
     expect(saved).toEqual(before)
+    const original = { workouts: [saved] }
+    const edited = { workouts: setWorkoutDuration(original.workouts, saved, 25, at('12:00')) }
+    stampChange(original, edited, at('12:00'))
+    expect(edited.workouts[0]._f).toEqual({ end: at('12:00') })
+    expect(lift(edited.workouts, 3, weighIns).points).toEqual([point])
+  })
+  it.each([[day, 90], ['2024-02-03', 0]])('uses the corrected start for a prior weigh-in on %s', (d, mass) => {
+    const active = workout(day, [entry([row(20, 15, { done: false })], { id: '0017' })], { start: at('09:00') })
+    patchSetIn({ unit: 'kg', active }, { wid: active.id, exId: '0017', entryIdx: 0, setIdx: 0 },
+      { done: true, w: 20, r: 15, unit: 'kg', at: at('09:05') })
+    const saved = buildCompletedWorkout(active, { end: at('09:15') })
+    const original = { workouts: [saved] }
+    addWeighIn(original, { d, at: '09:30', w: 90, t: +new Date(`${d}T09:30:00`) })
+    addWeighIn(original, { d: day, at: '10:01', w: 100, t: at('10:01') })
+    const moved = { ...original, workouts: moveWorkout(original.workouts, saved, day, '10:00', at('12:00')) }
+    stampChange(original, moved, at('12:00'))
+    const w = moved.workouts[0]
+    expect(w._f).toMatchObject({ start: at('12:00'), end: at('12:00') })
+    expect(w.entries[0].sets[0].at).toBe(at('09:05'))
+    expect(bodyweightForAdp(w, moved)).toBe(mass)
+    const points = lift(moved.workouts, 3, moved).points
+    expect(points.map(p => p.at)).toEqual(mass ? [at('10:00')] : [])
+    if (mass) expect(points[0].index).toBeCloseTo(107.29927007, 7)
   })
   it.each([
     ['limb tick', at('10:45'), row(10, 8, { at: at('10:05') }), row(10, 8, { at: at('10:45') })],
@@ -494,6 +519,14 @@ describe('strength trends from completed history', () => {
     const moved = retimeWorkout(saved, '2024-05-04', '10:00')
     const result = strengthTrends({ workouts: [moved], ...weighIns }, 3, new Date(2024, 4, 5))
     expect(result[0].rows[0].points).toEqual([]) // The only weigh-ins are now over 30 days old.
+  })
+  it.each([90, null])('reads the prior mass (%s) at most once across exercises and limbs', mass => {
+    const pair = syncSideAggregate({ sides: { L: row(10), R: row(20) } })
+    const w = workout(day, [entry([pair], { id: '0017' }), entry([row(0)], { id: '0652' })])
+    const bodyweight = [{ d: mass ? '2024-03-03' : '2024-03-05', w: 90 }]
+    const scans = vi.spyOn(bodyweight, Symbol.iterator)
+    expect(groups([w], 0, { bodyweight })).toEqual(groups([{ ...w, adpBw: mass }], 0))
+    expect(scans.mock.calls.length).toBeLessThanOrEqual(1)
   })
   it('weights distinct valid primary exercises equally and keeps incomplete and unassigned rows', () => {
     const custom = [1, 2, 3].map(i => ({ id: `cx${i}`, n: `Lift ${i}`, eq: 'barbell', primaries: ['pectorals', 'abs'], secondaries: ['triceps'] }))
@@ -516,7 +549,8 @@ describe('strength trends from completed history', () => {
   it.each([[-2, 'Falling'], [-1.99, 'Stable'], [1.99, 'Stable'], [2, 'Rising']])('classifies %f before rounding', (change, status) => {
     expect(trendStatus(change)).toBe(status)
   })
-  it.each([[98, 'Falling'], [102, 'Rising'], [101.99, 'Stable']])('classifies actual endpoint loads at %i', (loadKg, status) => {
+  it.each([[98, 'Falling'], [102, 'Rising'], [101.99, 'Stable'], [101.999999999999, 'Stable'],
+    [98.000000000001, 'Stable']])('classifies actual endpoint loads at %s', (loadKg, status) => {
     expect(trendStatus(lift(log([100, 100, loadKg, loadKg])).change)).toBe(status)
   })
   it.each([
@@ -536,5 +570,33 @@ describe('strength trends from completed history', () => {
     const group = groups(ws, 3, { unit }).find(g => g.valid === 2)
     expect(group.rows.map(e => trendStatus(e.change))).toEqual([status, status])
     expect(trendStatus(group.change)).toBe(status)
+  })
+  it.each([
+    [150.05, 150.051, 'Rising'], [150.05, 150.049, 'Falling'],
+    [150.05, 150.05099999999996, 'Stable'], [150.05, 150.04900000000004, 'Stable'],
+    [150.00065, 150.000663, 'Rising'],
+  ])('keeps the saved precision of retained weigh-ins: %s → %s kg with 150 kg help', (base, recent, status) => {
+    const ws = log([150, 150, 150, 150])
+    const bodyweight = ws.map((w, i) => {
+      w.start = +new Date(`${w.d}T10:00:00`)
+      w.entries[0].id = '0017'
+      return { d: w.d, ins: [{ id: w.d, at: '09:30', w: i < 2 ? base : recent }] }
+    })
+    expect(trendStatus(lift(ws, 3, { bodyweight }).change)).toBe(status)
+  })
+  it('classifies mixed assisted lb endpoints of 24,26 → 25,26 cents against an unchanged exercise', () => {
+    const ws = log([119.96, 128.04, 119.75, 119.84])
+    const state = { unit: 'lb' }
+    ws.forEach((w, i) => {
+      const mass = [120.2, 128.3, 120, 120.1][i]
+      w.start = +new Date(`${w.d}T10:00:00`)
+      addWeighIn(state, { d: w.d, at: '09:30', w: mass, t: +new Date(`${w.d}T09:30:00`) })
+      w.entries[0].id = '0017'
+      w.entries.push(entry([row(mass - 1)], { id: '0015' }))
+    })
+    const group = groups(ws, 3, state).find(g => g.valid === 2)
+    expect(group.rows.map(e => trendStatus(e.change))).toEqual(['Rising', 'Stable'])
+    expect(group.change).toBeCloseTo(1, 12)
+    expect(trendStatus(group.change)).toBe('Stable')
   })
 })

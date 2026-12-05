@@ -5,13 +5,14 @@ import { bodyLoadOf } from './bw-load.js'
 import { entryAs, entryDbLoad, isBellEx } from './dumbbells.js'
 import { entryContext, isGymSplit, matchesContext } from './gym-split.js'
 import { hasCompletedWork, isSideSet, isWarmupRow, modeForSet, setType } from './workout-model.js'
-import { curveFor, effectiveLoad, forecastStart, loadMode, priorBodyweight } from './reps-forecast.ts'
+import { curveFor, forecastStart, loadMode, priorBodyweight } from './reps-forecast.ts'
 import { nuzzoFraction } from './nuzzo.ts'
 import { MUSCLES, primaryGroupsOf } from './muscles.js'
 import { isBackoff } from './backoff.js'
 import { isPyramid, pyramidTargetAt } from './pyramid.js'
 import { setBandsOf, usesBands } from './bands.js'
 import { plannedOf } from './progression.js'
+import { EXACT_STORE } from './units.js'
 
 interface Point { at: number; index: number }
 
@@ -27,8 +28,13 @@ function endpoints(points: Point[]) {
   return { early, recent, change: 100 * (median(recent) / base - 1) }
 }
 
-// Subtracting near-full assistance magnifies binary noise. Clean only the final ratio, never the muscle mean's inputs.
-export const trendRatio = (change: number) => Number((change / 100).toFixed(13))
+export function trendRatio(change: number) {
+  const ratio = change / 100
+  // Half-tenths include both the display ties and ±2%. Each endpoint can divide and average twice.
+  const boundary = Math.round(change * 20) / 2000
+  const roundoff = 4 * Number.EPSILON * Math.max(1, 1 + ratio)
+  return Math.abs(ratio - boundary) <= roundoff ? boundary : ratio
+}
 export function trendStatus(change: number) {
   const ratio = trendRatio(change)
   return ratio >= 0.02 ? 'Rising' : ratio <= -0.02 ? 'Falling' : 'Stable'
@@ -39,10 +45,12 @@ function workoutForMassLookup(w: Workout): Workout {
   if (!Number.isFinite(w.start) || Object.hasOwn(w, 'adpBw')) return w
   const start = forecastStart(w)
   let cutoff = start
-  // Moving a workout to another date retains its old row stamps.
+  // A saved start correction retains old ticks, even when it only moved the time of day.
   const dayStart = Date.parse(`${w.d}T00:00:00`) || 0
+  const edited = w._f?.start
+  const earliest = typeof edited === 'number' && Number.isFinite(edited) ? Math.max(dayStart, edited) : dayStart
   const tick = (at?: number) =>
-    typeof at === 'number' && Number.isFinite(at) && at > 0 && at >= dayStart ? at : undefined
+    typeof at === 'number' && Number.isFinite(at) && at > 0 && at >= earliest ? at : undefined
   for (const e of w.entries || []) {
     for (const row of e?.sets || []) {
       const limbs = isSideSet(row) ? [row.sides!.L, row.sides!.R] : [row]
@@ -56,7 +64,26 @@ function workoutForMassLookup(w: Workout): Workout {
 
 interface Exercise { eq?: string; n?: string }
 
-function firstObservation(S: State, massLookup: Workout, entry: Entry, ex: Exercise, at: number) {
+function assistedLoad(mass: number, help: number) {
+  // Subtract integer units only on a grid that round-trips BOTH saved numbers, including finer imports.
+  for (let scale = 10 ** EXACT_STORE; Number.isSafeInteger(scale); scale *= 10) {
+    const body = Math.round(mass * scale), assistance = Math.round(help * scale)
+    if (!Number.isSafeInteger(body) || !Number.isSafeInteger(assistance)) break
+    if (body / scale === mass && assistance / scale === help) return (body - assistance) / scale
+  }
+  return mass - help
+}
+
+function trendLoad(ex: Exercise, mode: NonNullable<ReturnType<typeof loadMode>>, weight: SetRow['w'], bodyweight: () => number | null) {
+  if (mode === 'bodyweight') return bodyLoadOf(ex)?.share === 1 ? bodyweight() : null
+  if (typeof weight !== 'number' || !Number.isFinite(weight) || weight < 0) return null
+  if (mode === 'external') return weight
+  const mass = bodyweight()
+  if (mass === null) return null
+  return mode === 'assisted' ? assistedLoad(mass, weight) : mass + weight
+}
+
+function firstObservation(S: State, bodyweight: () => number | null, entry: Entry, ex: Exercise, at: number) {
   const explicitBell = entryDbLoad(entry) !== 'as'
   const conflictingBell = explicitBell && !isBellEx(ex)
   const eq = conflictingBell ? undefined : ex.eq
@@ -103,11 +130,9 @@ function firstObservation(S: State, massLookup: Workout, entry: Entry, ex: Exerc
         (v.w === 0 && v.adpZero !== true && e.planned?.policy === 'adp') ||
         setType(v) !== 'straight' || v.cluster || isWarmupRow(v) || modeForSet(v, e.target) !== 'reps' ||
         loadMode(e, ex, v) !== mode) return null
-      const load = mode === 'bodyweight'
-        ? bodyLoadOf(ex)?.share === 1 ? priorBodyweight(S, massLookup) : null
-        : effectiveLoad(S, massLookup, v, mode)
+      const load = trendLoad(ex, mode, v.w, bodyweight)
       const fraction = nuzzoFraction(v.r + 2, curveFor(ex))
-      return load && fraction && Number.isFinite(load / fraction) ? load / fraction : null
+      return load !== null && load > 0 && fraction && Number.isFinite(load / fraction) ? load / fraction : null
     }
     const first = indexFor(limbs[0]!)
     const second = side ? indexFor(limbs[1]!) : first
@@ -166,7 +191,11 @@ export function strengthTrends(S: State, months: number, today: Date) {
     .sort((a, b) => b.at - a.at)
   const chains = new Map<string, Chain>()
   for (const { w, at } of sessions) {
-    const massLookup = workoutForMassLookup(w)
+    let mass: number | null | undefined
+    const bodyweight = () => {
+      if (mass === undefined) mass = priorBodyweight(S, workoutForMassLookup(w))
+      return mass
+    }
     const entries = w.entries || []
     const occurrences: Entry[] = Array.isArray(w.adpDeferred)
       ? entries.concat(w.adpDeferred.filter(e => e && !e.rowRemoval)) : entries
@@ -194,7 +223,7 @@ export function strengthTrends(S: State, months: number, today: Date) {
         if (!sameGym && (archived || !isGymSplit(S, id))) continue
         if (!matchesContext(place, chain.place) && !(sameGym && !place.brand && !chain.place.brand)) continue
       }
-      const sample = firstObservation(S, massLookup, observed, ex, at)
+      const sample = firstObservation(S, bodyweight, observed, ex, at)
       if (!sample) continue
       const plan = planKey(e.planned)
       // On A+B, B's first slot is stamped false even if it would lead B alone.

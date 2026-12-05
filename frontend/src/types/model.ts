@@ -72,6 +72,8 @@ export interface Workout {
   d: ISODate
   start?: Millis
   end?: Millis
+  /** Last edits of individual saved fields (sync-merge.js stampChange). */
+  _f?: Record<string, Millis>
   /** Accumulated pause duration of the running clock. */
   pausedMs?: number
   editingWorkoutId?: string
