@@ -382,6 +382,47 @@ describe('Hide suggested reps — workout layouts', () => {
     expect(useStore.getState().S.active.entries[0].planned).toMatchObject({ policy: 'adp', reps: 10 })
   })
 
+  it.each([true, false])('preserves a revealed ADP draft after an earlier set is logged (forecast: %s)', withForecast => {
+    const e = entry()
+    e.target = { mode: 'reps', sets: 3, reps: 12, repsMin: 8, weight: 95 }
+    e.planned = { ...e.target, policy: 'adp', adpGoal: null }
+    e.sets = [0, 1, 2].map(i => ({ sid: 'set-' + i, w: 95, r: 10, done: false }))
+    const workouts = withForecast ? [1, 2].map(days => ({
+      id: 'past-' + days, start: Date.now() - days * 86400000,
+      d: new Date(Date.now() - days * 86400000).toISOString().slice(0, 10),
+      entries: [{ ...e, sets: [12, 10, 9].map(r => ({ w: 95, r, done: true })) }],
+    })) : []
+    mount(e, { ...pref, workouts, effort: 'none', targetRirEnabled: false }, 'cards')
+    const fields = () => [...container.querySelectorAll('input')].filter(input => /(?:^|: )reps(?:,|$)/i.test(input.getAttribute('aria-label') || ''))
+    const rows = () => useStore.getState().S.active.entries[0].sets
+    const expected = withForecast ? 11 : 10
+    expect(fields().map(x => x.value)).toEqual(['', '', ''])
+    act(() => [...fields()[2].closest('.stp').querySelectorAll('button')].find(b => b.getAttribute('aria-label').includes('Increase')).click())
+    expect(rows()[2]).toMatchObject({ r: expected, done: false, repEntered: { set: true } })
+    type(fields()[0], '6')
+    act(() => container.querySelectorAll('[data-tour="tick"]')[0].click())
+    expect(rows()[0]).toMatchObject({ r: 6, done: true })
+    expect(rows()[1]).toMatchObject({ r: 8, done: false })
+    expect(rows()[2]).toMatchObject({ r: expected, done: false, repEntered: { set: true } })
+    expect(fields()[2].value).toBe(String(expected))
+  })
+
+  it('preserves actual ADP results when sets are logged in reverse row order', () => {
+    const e = entry()
+    e.target = { mode: 'reps', sets: 3, reps: 12, repsMin: 8, weight: 95 }
+    e.planned = { ...e.target, policy: 'adp', adpGoal: null }
+    e.sets = [0, 1, 2].map(i => ({ sid: 'set-' + i, w: 95, r: 10, done: false }))
+    mount(e, { ...pref, effort: 'none', targetRirEnabled: false }, 'cards')
+    const fields = () => [...container.querySelectorAll('input')].filter(input => /(?:^|: )reps(?:,|$)/i.test(input.getAttribute('aria-label') || ''))
+    const rows = () => useStore.getState().S.active.entries[0].sets
+    for (const [i, r] of [[2, 9], [1, 11], [0, 12]]) {
+      type(fields()[i], String(r))
+      act(() => container.querySelectorAll('[data-tour="tick"]')[i].click())
+      expect(rows()[i]).toMatchObject({ r, done: true })
+    }
+    expect(rows().map(r => [r.w, r.r, r.done])).toEqual([[95,12,true], [95,11,true], [95,9,true]])
+  })
+
   it('reveals each side independently and keeps zero a real entered count', () => {
     const e = entry()
     e.target.side = true
