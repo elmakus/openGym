@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import Stats from './Stats.jsx'
 import { pickFrom, pickerOptions } from './stats-pick.test-util.js'
 import { useUI } from '../store/useUI.js'
-import { fmtDate } from '../lib/format.js'
+import { fmtDate, isoOf } from '../lib/format.js'
 import Modals from '../components/Modals.jsx'
 import { buildCompletedWorkout } from '../lib/finish-workout.js'
 import { exerciseMuscleSnapshot } from '../lib/muscles.js'
@@ -32,15 +32,16 @@ const DAY = 86400000
 const session = (ago, w) => {
   const start = Date.now() - ago * DAY
   return {
-    id: 'w' + ago, d: new Date(start).toISOString().slice(0, 10), start, end: start + 3600000, name: 'Push',
+    id: 'w' + ago, d: isoOf(new Date(start)), start, end: start + 3600000, name: 'Push',
     entries: [{ id: BENCH, target: { id: BENCH, sets: 2, reps: 5 }, sets: [{ w, r: 5, done: true }, { w, r: 4, done: true }] }],
   }
 }
 let root, host
 afterEach(() => { act(() => root.unmount()); useUI.getState().closeAll(); host.remove(); mocks.charts = [] })
+afterEach(() => vi.useRealTimers())
 
-function mount(workouts, extra = null) {
-  mocks.S = { body: 'male', effort: 'none', unit: 'kg', targetW: null, bodyweight: [], routines: [], exWeights: {}, workouts }
+function mount(workouts, extra = null, unit = 'kg') {
+  mocks.S = { body: 'male', effort: 'none', unit, targetW: null, bodyweight: [], routines: [], exWeights: {}, workouts }
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -52,32 +53,45 @@ const exCard = () => [...host.querySelectorAll('.card')].find(c => c.querySelect
 const press = (scope, label) => act(() => [...scope.querySelectorAll('.seg button')].find(b => b.textContent === label).click())
 
 it('remembers the strength trends period and opens actual comparable dates and equipment', () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 6, 7) })
   const workouts = [session(130, 60), session(120, 60), session(10, 65), session(3, 65)]
   workouts.forEach(w => { w.gym = { id: 'x', name: 'Test gym' } })
-  mount(workouts)
+  mount(workouts, <Modals />, 'lb')
+  expect(workouts.map(w => w.d)).toEqual(['2026-07-29', '2026-08-08', '2026-11-26', '2026-12-03'])
   const card = () => host.querySelector('[data-card="strength-trends"]')
+  const openChest = () => {
+    act(() => card().querySelector('button.lrow').click())
+    return host.querySelector('[role="dialog"][aria-label="Chest"]')
+  }
   const options = pickerOptions(card(), 'Period')
   expect(options).toHaveLength(25)
   expect(options.slice(-2)).toEqual(['24 months', 'All time'])
   expect(card().querySelector('[aria-label="Period: 3 months"]')).toBeTruthy()
+  expect(card().textContent).toContain('An exercise needs four comparable workouts')
+  expect(card().textContent).toContain('Exercises: 0/1')
   expect(card().textContent).toContain('Insufficient data')
   try {
+    const short = openChest()
+    expect(short.textContent).toContain('Compatible workouts: 2 of 4')
+    expect(short.textContent).toContain('26 Nov 2026, 3 Dec 2026')
+    expect(short.textContent).not.toContain('Jul 2026')
+    act(() => [...short.querySelectorAll('button')].find(b => b.textContent === 'Done').click())
     pickFrom(card(), 'Period', 'All time')
     act(() => root.render(null))
-    act(() => root.render(<Stats />))
+    act(() => root.render(<><Stats /><Modals /></>))
     expect(card().querySelector('[aria-label="Period: All time"]')).toBeTruthy()
     expect(card().textContent).toContain('Exercises: 1/1')
     expect(card().textContent).toContain('Insufficient data')
-    act(() => card().querySelector('button.lrow').click())
-    const sheet = useUI.getState().sheets.at(-1)
-    act(() => root.render(sheet.render(() => {})))
-    expect(host.textContent).toContain('Rising · +8.3%')
-    expect(host.textContent).toContain('Test gym')
-    expect(host.textContent).toContain('Sessions: 4')
-    workouts.forEach(w => expect(host.textContent).toContain(fmtDate(w.d, false, true)))
+    const all = openChest().textContent
+    expect(all).toContain('Rising · +8.3%')
+    expect(all).toContain('Test gym')
+    expect(all).toContain('Sessions: 4')
+    expect(all).toContain('29 Jul 2026, 8 Aug 2026 → 26 Nov 2026, 3 Dec 2026')
+    expect(all).toContain('Compares the estimated load you can lift in lb')
+    expect(all).not.toContain('Insufficient data')
   } finally {
     localStorage.removeItem('gym_strength_trends_months')
-    useUI.getState().closeAll()
+    act(() => useUI.getState().closeAll())
   }
 })
 
@@ -91,6 +105,36 @@ function chestHistory(lifts) {
   return [4, 3, 2, 1].map((ago, i) => ({ ...session(ago, 0), entries: lifts.map(([id, r, early, recent]) =>
     ({ id, sets: [{ done: true, w: i < 2 ? early : recent, r }] })) }))
 }
+
+it('explains mixed gaps in the selected muscle and shows only comparable dates', async () => {
+  const workouts = chestHistory([[BENCH, 10, 60, 65], ['0017', 10, 20, 20], ['0015', 10, 20, 20]])
+  workouts[2].entries[1].sets[0].bands = ['red']
+  workouts[2].bw = 80
+  // Only one ordinary set of the second pull-up was performed.
+  for (const w of workouts) w.entries[2].sets[0].done = w === workouts[2]
+  await setLang('pl')
+  try {
+    mount(workouts, <Modals />)
+    const card = host.querySelector('[data-card="strength-trends"]')
+    const lats = [...card.querySelectorAll('button.lrow')].find(b => b.querySelector('.lrow-t').textContent === 'Najszersze grzbietu')
+    act(() => lats.click())
+    const sheet = host.querySelector('#modal-root [role="dialog"]')
+    expect(sheet.getAttribute('aria-label')).toBe('Najszersze grzbietu')
+    const rows = [...sheet.querySelectorAll('.card')]
+    expect(rows).toHaveLength(2)
+    const mixed = rows.find(r => /podciąganie nachwytem z asystą/i.test(r.querySelector('h3').textContent))
+    const sparse = rows.find(r => /podciąganie równoległym wąskim chwytem/i.test(r.querySelector('h3').textContent))
+    expect(mixed.textContent).toContain('Dla części treningów brakuje ówczesnej masy ciała.')
+    expect(mixed.textContent).toContain('Niektórych serii nie można porównać na podstawie zapisanych powtórzeń, obciążenia lub warunków wykonania.')
+    expect(mixed.textContent).toContain('Kompatybilne treningi: 0 z 4')
+    for (const w of workouts) expect(mixed.textContent).not.toContain(fmtDate(w.d, false, true))
+    expect(sparse.textContent).toContain('Kompatybilne treningi: 1 z 4')
+    expect(sparse.textContent).toContain(fmtDate(workouts[2].d, false, true))
+    expect(sparse.textContent).not.toContain('masy ciała')
+    expect(sparse.textContent).not.toContain('Niektórych serii')
+    expect(sheet.textContent).not.toContain('%')
+  } finally { await setLang('en') }
+})
 
 it.each([
   ['+1.25%', [['0289', 5, 40, 40.5], ['3359', 12, 40, 40.5]], '+1.3%'],

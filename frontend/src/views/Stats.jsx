@@ -55,7 +55,7 @@ import { anchorsByWorkout, resolveSetRir } from '../lib/recovery.js'
 import { Button, Segmented, SelectRow, Row, MenuButton } from '../components/ui.jsx'
 import { tappable } from '../lib/use-sheet-keyboard.js'
 import { isWarmupRow } from '../lib/workout-model.js'
-import { exView, exUnitOf, shownWeight } from '../lib/ex-unit.js'
+import { exView, exUnitOf, profileUnit, shownWeight } from '../lib/ex-unit.js'
 import { isOn } from '../lib/modules.js'
 import { activityStimuli } from '../lib/activities.js'
 import { isoRun } from '../lib/bidi.js'
@@ -605,13 +605,19 @@ function StrengthTrendsCard({ S }) {
   const result = change => change === null ? t('Insufficient data')
     : `${t(trendStatus(change))} · ${percent.format(trendRatio(change))}`
   const dates = points => [...new Set(points.map(p => fmtDate(isoOf(new Date(p.at)), false, true)))].join(', ')
+  const description = t('Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.', profileUnit(S))
   const details = group => useUI.getState().openSheet(close => <>
     <h2>{group.muscle ? t(MUSCLE_NAME[group.muscle]) : t('Other')}</h2>
+    <p className="small dim">{description}</p>
     {group.rows.map(e => <div className="card" key={e.key}>
       <h3>{e.catalogue ? exerciseNameText(e.catalogue) : e.name}</h3>
       <p>{result(e.change)}</p>
-      <div>{t('Equipment')}: {[e.eq && t(e.eq), e.gym, e.place.brand].filter(Boolean).join(' · ') || '—'}</div>
-      <div>{t('Sessions')}: {e.points.length}{e.change === null && ' / 4'}</div>
+      <div>{t('Equipment')}: {[e.eq && t(e.eq), e.gym, e.place.brand].filter(Boolean).join(' · ') || '–'}</div>
+      <div>{e.change === null
+        ? `${t('Compatible workouts')}: ${t('{0} of {1}', e.points.length, 4)}`
+        : `${t('Sessions')}: ${e.points.length}`}</div>
+      {e.reasons.includes('missingBodyweight') && <div className="small dim">{t('Body weight was unavailable at the time of some workouts.')}</div>}
+      {e.reasons.includes('incomparable') && <div className="small dim">{t('Some sets cannot be compared from the logged reps, load or setup.')}</div>}
       <div className="small dim">{e.change === null ? dates(e.points) : `${dates(e.early)} → ${dates(e.recent)}`}</div>
     </div>)}
     <Button onClick={close}>{t('Done')}</Button>
@@ -622,7 +628,7 @@ function StrengthTrendsCard({ S }) {
         setMonths(v)
         try { localStorage.setItem(trendPeriodKey, String(v)) } catch { /* private mode */ }
       }} /></div>
-    <p className="small dim">{t('Early and recent medians, from the first work set. A muscle needs two comparable exercises.')}</p>
+    <p className="small dim">{description}</p>
     {groups.length ? groups.map(g => <Row key={g.muscle} title={g.muscle ? t(MUSCLE_NAME[g.muscle]) : t('Other')}
       subtitle={`${t('Exercises')}: ${g.valid}/${g.rows.length}`}
       value={g.muscle ? result(g.change) : undefined} accessory="chevron" onClick={() => details(g)} />)

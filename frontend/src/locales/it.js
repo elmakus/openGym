@@ -2,7 +2,9 @@
 export const metadata = { description: 'Diario personale di allenamento e peso corporeo' }
 
 export default {
-  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "Confronto tra la mediana iniziale e quella recente della prima serie allenante. Servono due esercizi confrontabili per muscolo.",
+  "Body weight was unavailable at the time of some workouts.": "Per alcuni allenamenti non è noto il peso corporeo di quel momento.",
+  "Some sets cannot be compared from the logged reps, load or setup.": "Le ripetizioni, il carico o le condizioni di esecuzione registrate non permettono di confrontare alcune serie.",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "Stima il carico che puoi sollevare in {0} dalla prima serie allenante e confronta la mediana iniziale con quella recente. Servono quattro allenamenti confrontabili per esercizio e due esercizi confrontabili per muscolo.",
   "All time": "Tutto lo storico",
   "Insufficient data": "Dati insufficienti",
   "Rising": "In aumento",

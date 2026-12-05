@@ -15,6 +15,7 @@ import { plannedOf } from './progression.js'
 import { EXACT_STORE } from './units.js'
 
 interface Point { at: number; index: number }
+type Gap = 'missingBodyweight' | 'incomparable'
 
 function endpoints(points: Point[]) {
   const n = points.length >= 6 ? 3 : 2
@@ -75,15 +76,15 @@ function assistedLoad(mass: number, help: number) {
 }
 
 function trendLoad(ex: Exercise, mode: NonNullable<ReturnType<typeof loadMode>>, weight: SetRow['w'], bodyweight: () => number | null) {
-  if (mode === 'bodyweight') return bodyLoadOf(ex)?.share === 1 ? bodyweight() : null
+  if (mode === 'bodyweight') return bodyLoadOf(ex)?.share === 1 ? bodyweight() ?? 'missingBodyweight' : null
   if (typeof weight !== 'number' || !Number.isFinite(weight) || weight < 0) return null
   if (mode === 'external') return weight
   const mass = bodyweight()
-  if (mass === null) return null
+  if (mass === null) return 'missingBodyweight'
   return mode === 'assisted' ? assistedLoad(mass, weight) : mass + weight
 }
 
-function firstObservation(S: State, bodyweight: () => number | null, entry: Entry, ex: Exercise, at: number) {
+function firstObservation(S: State, bodyweight: () => number | null, entry: Entry, ex: Exercise, at: number, samePlace: boolean) {
   const explicitBell = entryDbLoad(entry) !== 'as'
   const conflictingBell = explicitBell && !isBellEx(ex)
   const eq = conflictingBell ? undefined : ex.eq
@@ -118,25 +119,29 @@ function firstObservation(S: State, bodyweight: () => number | null, entry: Entr
     // A pyramid also distinguishes the planned rep targets through this position.
     if (pyramid) prefix.push([pyramidTargetAt(pyramid, ordinary++), side])
     if (!hasCompletedWork(row)) continue
+    if (!samePlace) return 'otherPlace'
     // Chips and plan defaults do not record a band selection. A bare scalar in that context is ambiguous.
     const bands = setBandsOf(row).length > 0 || (side && limbs.some(v => setBandsOf(v).length > 0))
     const ambiguous = bandSetup && !(weightedSetup && limbs.every(v => typeof v.w === 'number' && v.w > 0))
     const mode = conflictingBell || ambiguous ? null : loadMode(e, ex, limbs[0]!)
     const loadShape = [bands ? 'bands' : mode, explicitBell, side || !!e.target?.side, backoffOrdinal]
-    fallback ??= { eq, prefix: prefix.slice(), loadShape, index: null }
-    if (!mode || bands || (!side && (row.sides || needsPair))) continue
     const indexFor = (v: SetRow) => {
+      if (!mode || bands || (!side && (row.sides || needsPair))) return null
       if (v.done !== true || typeof v.r !== 'number' || v.r <= 0 || row.adpUnverified === true || v.adpUnverified === true ||
         (v.w === 0 && v.adpZero !== true && e.planned?.policy === 'adp') ||
         setType(v) !== 'straight' || v.cluster || isWarmupRow(v) || modeForSet(v, e.target) !== 'reps' ||
         loadMode(e, ex, v) !== mode) return null
-      const load = trendLoad(ex, mode, v.w, bodyweight)
       const fraction = nuzzoFraction(v.r + 2, curveFor(ex))
-      return load !== null && load > 0 && fraction && Number.isFinite(load / fraction) ? load / fraction : null
+      if (!fraction) return null
+      const load = trendLoad(ex, mode, v.w, bodyweight)
+      if (load === 'missingBodyweight') return load
+      return load !== null && load > 0 && Number.isFinite(load / fraction) ? load / fraction : null
     }
     const first = indexFor(limbs[0]!)
     const second = side ? indexFor(limbs[1]!) : first
-    if (first !== null && second !== null) return { eq, prefix, loadShape, index: (first + second) / 2 }
+    if (typeof first === 'number' && typeof second === 'number') return { eq, prefix, loadShape, value: (first + second) / 2 }
+    const gap: Gap = first === 'missingBodyweight' && first === second ? 'missingBodyweight' : 'incomparable'
+    fallback ??= { eq, prefix: prefix.slice(), loadShape, value: gap }
   }
   return fallback
 }
@@ -145,6 +150,8 @@ interface Chain {
   key: string; id: string; name: string; catalogue?: Exercise; eq?: string
   place: ReturnType<typeof entryContext>; gym: string | null
   muscles: string[]; shape: string; points: (Point & { plan?: string })[]
+  reasons: Set<Gap>
+  missingOnOtherPlan?: boolean
   knownBrand: string; knownFirst?: boolean
   repeated: boolean; plan?: string
 }
@@ -200,7 +207,8 @@ export function strengthTrends(S: State, months: number, today: Date) {
     const occurrences: Entry[] = Array.isArray(w.adpDeferred)
       ? entries.concat(w.adpDeferred.filter(e => e && !e.rowRemoval)) : entries
     // Pick once per session, in logged order. Prefer a measurable occurrence to a missing load.
-    const picked = new Map<string, { chain: Chain; index: number | null; brand: string; first?: boolean; plan?: string }>()
+    const picked = new Map<string, { chain: Chain; value: number | Gap; brand: string; first?: boolean; plan?: string }>()
+    const observedChains = new Set<Chain>()
     for (const e of entries) {
       if (!e?.id || entryExcluded(w, e)) continue
       // Finish snapshots customs only. The reused ID must not feed catalogue defaults into loadMode either.
@@ -212,19 +220,19 @@ export function strengthTrends(S: State, months: number, today: Date) {
       // A custom may shadow the destination while an old drawing still names the built-in.
       const id = canonical !== e.id && exerciseOf(canonical) !== ex ? e.id : canonical
       const key = isBuiltinEx(ex) ? 'catalogue:' + canonical : 'logged:' + id
-      if (picked.get(key)?.index != null) continue
+      if (typeof picked.get(key)?.value === 'number') continue
       const chain = chains.get(key)
       const rid = entryRoutineId(w, e)
       const place = entryContext(w, e)
       const brand = place.brand.toLocaleLowerCase()
-      if (chain) {
-        if (brand && chain.knownBrand && brand !== chain.knownBrand) continue
-        const sameGym = place.gym === chain.place.gym
-        if (!sameGym && (archived || !isGymSplit(S, id))) continue
-        if (!matchesContext(place, chain.place) && !(sameGym && !place.brand && !chain.place.brand)) continue
-      }
-      const sample = firstObservation(S, bodyweight, observed, ex, at)
+      const sameGym = place.gym === chain?.place.gym
+      const samePlace = !chain || ((!brand || !chain.knownBrand || brand === chain.knownBrand) &&
+        (sameGym || (!archived && isGymSplit(S, id))) &&
+        (matchesContext(place, chain.place) || (sameGym && !place.brand && !chain.place.brand)))
+      const sample = firstObservation(S, bodyweight, observed, ex, at, samePlace)
       if (!sample) continue
+      if (chain) observedChains.add(chain)
+      if (sample === 'otherPlace') continue
       const plan = planKey(e.planned)
       // On A+B, B's first slot is stamped false even if it would lead B alone.
       const lead = w.routineIds?.[0] ?? w.routineId
@@ -236,26 +244,32 @@ export function strengthTrends(S: State, months: number, today: Date) {
       if (chain && shape !== chain.shape) continue
       if (chain && slot === 'repeated') chain.repeated = true
       if (chain?.repeated && chain.plan !== plan) continue
-      const index = slot === 'ambiguous' ? null : sample.index
-      if (index !== null || !picked.has(key)) picked.set(key, {
+      const value = slot === 'ambiguous' ? 'incomparable' : sample.value
+      if (typeof value === 'number' || !picked.has(key)) picked.set(key, {
         chain: chain || { key, id, catalogue, name: ex.n || id, eq: sample.eq, place, gym: w.gym?.name || place.gym,
-          muscles: primaryGroupsOf(ex), shape, points: [], knownBrand: '', repeated: slot === 'repeated', plan },
-        index, brand, first, plan,
+          muscles: primaryGroupsOf(ex), shape, points: [], reasons: new Set(), knownBrand: '', repeated: slot === 'repeated', plan },
+        value, brand, first, plan,
       })
     }
-    // An observed but unmeasurable new context must not resurrect an older machine.
-    for (const [key, { chain, index, brand, first, plan }] of picked) {
-      if (index !== null) chain.points.push({ at, index, plan })
+    // A rejected occurrence is a gap only if no comparable occurrence replaced it in that session.
+    for (const chain of observedChains) if (!picked.has(chain.key)) chain.reasons.add('incomparable')
+    for (const [key, { chain, value, brand, first, plan }] of picked) {
+      if (typeof value === 'number') chain.points.push({ at, index: value, plan })
+      else if (value === 'missingBodyweight' && plan !== chain.plan) chain.missingOnOtherPlan = true
+      else chain.reasons.add(value)
       // A missing label can match known evidence, but cannot bridge two conflicting labels.
       chain.knownBrand ||= brand
       chain.knownFirst ??= first
       chains.set(key, chain)
     }
   }
-  const exercises = [...chains.values()].map(chain => {
+  const exercises = [...chains.values()].map(({ missingOnOtherPlan, ...chain }) => {
     // An older workout may be the first one where both competing requests survived Finish.
     const points = (chain.repeated ? chain.points.filter(p => p.plan === chain.plan) : chain.points).reverse()
-    return { ...chain, points, ...endpoints(points) }
+    if (points.length !== chain.points.length) chain.reasons.add('incomparable')
+    if (missingOnOtherPlan) chain.reasons.add(chain.repeated ? 'incomparable' : 'missingBodyweight')
+    const result = endpoints(points)
+    return { ...chain, points, ...result, reasons: result.change === null ? [...chain.reasons] : [] }
   })
   return [...MUSCLES, ''].flatMap(muscle => {
     const rows = exercises.filter(e => muscle ? e.muscles.includes(muscle) : !e.muscles.length)

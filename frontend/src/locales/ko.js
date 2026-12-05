@@ -1,6 +1,8 @@
 // Korean UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
-  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "첫 본세트의 초기 중앙값과 최근 중앙값을 비교합니다. 근육별로 비교 가능한 운동이 두 가지 필요합니다.",
+  "Body weight was unavailable at the time of some workouts.": "일부 운동은 당시 체중을 알 수 없습니다.",
+  "Some sets cannot be compared from the logged reps, load or setup.": "일부 세트는 기록된 반복 횟수, 부하 또는 운동 조건으로는 비교할 수 없습니다.",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "첫 본세트로 들어 올릴 수 있는 무게({0})를 추정하고 초기 중앙값과 최근 중앙값을 비교합니다. 운동별로 비교 가능한 훈련 기록이 네 번, 근육별로 비교 가능한 운동이 두 가지 필요합니다.",
   "All time": "전체 기간",
   "Insufficient data": "데이터 부족",
   "Rising": "상승",

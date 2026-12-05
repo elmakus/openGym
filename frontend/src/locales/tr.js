@@ -1,6 +1,8 @@
 // Turkish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
-  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "İlk çalışma setinden alınan erken ve yakın dönem medyanları karşılaştırılır. Her kas için karşılaştırılabilir iki egzersiz gerekir.",
+  "Body weight was unavailable at the time of some workouts.": "Bazı antrenmanlar için o tarihteki vücut ağırlığı bilinmiyor.",
+  "Some sets cannot be compared from the logged reps, load or setup.": "Bazı setler, kaydedilen tekrar sayısı, yük veya antrenman koşullarına göre karşılaştırılamıyor.",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "İlk çalışma setine göre kaldırabileceğin yükü {0} cinsinden tahmin eder ve erken dönemle son dönemin medyanlarını karşılaştırır. Her egzersiz için karşılaştırılabilir dört antrenman, her kas için karşılaştırılabilir iki egzersiz gerekir.",
   "All time": "Tüm zamanlar",
   "Insufficient data": "Yetersiz veri",
   "Rising": "Yükseliyor",

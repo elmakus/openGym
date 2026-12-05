@@ -1,6 +1,8 @@
 // Czech UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
-  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "Porovnání počátečního a nedávného mediánu z prvních pracovních sérií. Pro sval jsou potřeba dva srovnatelné cviky.",
+  "Body weight was unavailable at the time of some workouts.": "U některých tréninků chybí údaj o tehdejší tělesné hmotnosti.",
+  "Some sets cannot be compared from the logged reps, load or setup.": "Některé série nelze porovnat podle zaznamenaného počtu opakování, zátěže nebo způsobu provedení.",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "Z první pracovní série odhaduje zátěž, kterou zvedneš, v {0} a porovnává počáteční a nedávný medián. Pro cvik jsou potřeba čtyři srovnatelné tréninky, pro sval dva srovnatelné cviky.",
   "All time": "Za celou dobu",
   "Insufficient data": "Nedostatek dat",
   "Rising": "Roste",

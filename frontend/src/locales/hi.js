@@ -1,6 +1,8 @@
 // Hindi UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
-  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "पहले वर्किंग सेट के शुरुआती और हाल के मानों की माध्यिकाओं की तुलना होती है। हर मांसपेशी के लिए दो तुलनीय व्यायाम चाहिए।",
+  "Body weight was unavailable at the time of some workouts.": "कुछ वर्कआउट के समय शरीर का वज़न उपलब्ध नहीं था।",
+  "Some sets cannot be compared from the logged reps, load or setup.": "दर्ज किए गए रेप्स, भार या व्यायाम की परिस्थितियों के आधार पर कुछ सेटों की तुलना नहीं की जा सकती।",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "पहले वर्किंग सेट से अनुमान लगाया जाता है कि आप {0} में कितना भार उठा सकते हैं। शुरुआती और हाल के मानों की माध्यिकाओं की तुलना होती है। हर व्यायाम के लिए चार तुलनीय वर्कआउट और हर मांसपेशी के लिए दो तुलनीय व्यायाम चाहिए।",
   "All time": "पूरा इतिहास",
   "Insufficient data": "अपर्याप्त डेटा",
   "Rising": "बढ़ रहा है",

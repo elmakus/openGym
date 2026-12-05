@@ -1,6 +1,8 @@
 // Russian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
-  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "Сравниваются ранняя и недавняя медианы по первому рабочему подходу. Для каждой мышцы нужны два сопоставимых упражнения.",
+  "Body weight was unavailable at the time of some workouts.": "Для некоторых тренировок неизвестна масса тела на тот момент.",
+  "Some sets cannot be compared from the logged reps, load or setup.": "Некоторые подходы нельзя сравнить по записанному числу повторений, нагрузке или условиям выполнения.",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "По первому рабочему подходу оценивается вес, который вы можете поднять в {0}, и сравниваются медианы ранних и недавних оценок. Для упражнения нужны четыре сопоставимые тренировки, а для мышцы нужны два сопоставимых упражнения.",
   "All time": "За всё время",
   "Insufficient data": "Недостаточно данных",
   "Rising": "Рост",

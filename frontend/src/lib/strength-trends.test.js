@@ -174,7 +174,9 @@ describe('strength trends from completed history', () => {
   it('keeps the latest gym/brand and logging shape even when another machine has more history', () => {
     const ws = log([60, 60, 65, 65, 70])
     ws.forEach((w, i) => { w.gym = { id: i === 4 ? 'B' : 'A' }; w.entries[0].brand = 'Brand' })
-    expect(lift(ws).points).toHaveLength(1)
+    const latest = lift(ws)
+    expect(latest.points).toHaveLength(1)
+    expect(latest.reasons).toEqual(['incomparable'])
     const split = { exGym: { '0861': { split: true } } }
     expect(lift(ws, 3, split).points).toHaveLength(5)
     ws[4].entries[0].brand = 'Other'
@@ -311,6 +313,7 @@ describe('strength trends from completed history', () => {
     ws[1].entries.unshift(entry([row(100)], { rid: 'A', noProg: true }))
     ws[2].entries.push(entry([row(200)], { rid: 'A' }))
     expect(lift(ws).change).toBeCloseTo(8.3333)
+    expect(lift(ws.slice(0, 3)).reasons).toEqual([])
     ws[3].entries[0].sets[0].bands = ['red']
     expect(lift(ws).points).toHaveLength(0)
   })
@@ -460,9 +463,30 @@ describe('strength trends from completed history', () => {
       w.adpBw = null
       expect(point({})).toBeUndefined()
     })
+  it('explains four assisted workouts without contemporaneous body weight', () => {
+    const ws = log([20, 20, 20, 20]).map(w => buildCompletedWorkout({
+      ...w, entries: [entry([row(20)], { id: '0017' })],
+    }, { end: +today }))
+    const result = lift(ws, 3, { bodyweight: [{ d: '2024-01-01', w: 80 }, { d: '2024-03-05', w: 85 }] })
+    expect(result).toMatchObject({ points: [], change: null, reasons: ['missingBodyweight'] })
+    const incomplete = syncSideAggregate({ sides: { L: row(20), R: row(20, 15, { done: false }) } })
+    expect(lift([workout(day, [entry([incomplete], { id: '0017' })])]).reasons).toEqual(['incomparable'])
+    const known = ws.map((w, i) => workout(`2024-03-0${i + 5}`, w.entries, { bw: 80 }))
+    expect(lift([...ws, ...known])).toMatchObject({ change: 0, reasons: [] })
+  })
+  it('attributes a missing weigh-in only to a comparable routine slot', () => {
+    const slot = { id: '0017', sets: 1, reps: 15, weight: 20 }
+    const ws = loggedSlots([{ ...slot, id: '0025' }, slot, { ...slot, reps: 8, weight: 40 }],
+      [[null, 20, 40], [null, null, 40], [null, 20, null]], 10)
+    ws[0].bw = ws[2].bw = 80
+    // Only the oldest workout retained both slots. Without it the changed plan could be an edit.
+    expect(lift(ws.slice(1)).reasons).toEqual(['missingBodyweight'])
+    expect(lift(ws).reasons).toEqual(['incomparable'])
+  })
   it.each([['0259', row(0)], ['0861', row(0)], ['0861', row(60, 100)], ['0017', row(-1)],
     ['0017', row(95)], ['0861', row(60, 15, { bands: ['red'] })]])('omits unsupported load or capacity for %s', (id, value) => {
-    expect(lift([workout('2024-03-01', [entry([value], { id })], { bw: 90 })]).points).toEqual([])
+    expect(lift([workout('2024-03-01', [entry([value], { id })], { bw: 90 })]))
+      .toMatchObject({ points: [], reasons: ['incomparable'] })
   })
   it('bounds historical body mass by the real tick before a pause, without moving the session', () => {
     const active = workout(day, [entry([row(20, 15, { done: false })], { id: '0017' })], { start: at('10:00') })

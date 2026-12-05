@@ -1,6 +1,8 @@
 // German UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
-  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "Verglichen werden frühe und aktuelle Medianwerte aus dem ersten Arbeitssatz. Pro Muskel sind zwei vergleichbare Übungen nötig.",
+  "Body weight was unavailable at the time of some workouts.": "Für manche Trainingseinheiten fehlt das damalige Körpergewicht.",
+  "Some sets cannot be compared from the logged reps, load or setup.": "Bei manchen Sätzen lassen die erfassten Wiederholungen, die Last oder die Trainingsbedingungen keinen Vergleich zu.",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "Der erste Arbeitssatz liefert eine Schätzung, wie viel Gewicht du in {0} heben kannst. Verglichen werden frühe und aktuelle Medianwerte. Pro Übung sind vier vergleichbare Trainingseinheiten nötig, pro Muskel zwei vergleichbare Übungen.",
   "All time": "Gesamter Zeitraum",
   "Insufficient data": "Zu wenige Daten",
   "Rising": "Steigend",
