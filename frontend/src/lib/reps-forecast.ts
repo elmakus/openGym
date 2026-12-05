@@ -21,7 +21,7 @@ const ordinaryRows = (entry: Entry) => (entry.sets || []).filter(row =>
   !isWarmupRow(row) && !isDropSet(row) && !isRestPauseSet(row) && modeForSet(row, entry.target) === 'reps')
 
 // Compare the sequence through this ordinary row; added later sets do not affect it.
-function workShape(entry: Entry, ordinal: number) {
+export function workShape(entry: Entry, ordinal: number) {
   const rows = entry.sets || []
   const wanted = ordinaryRows(entry)[ordinal]
   const stop = wanted ? rows.indexOf(wanted) : -1

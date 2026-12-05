@@ -5,11 +5,10 @@ import { bodyLoadOf } from './bw-load.js'
 import { entryAs, entryDbLoad, isBellEx } from './dumbbells.js'
 import { entryContext, isGymSplit, matchesContext } from './gym-split.js'
 import { isSideSet, isWarmupRow, modeForSet, setType } from './workout-model.js'
-import { curveFor, effectiveLoad, hasBands, loadMode, priorBodyweight } from './reps-forecast.ts'
+import { curveFor, effectiveLoad, hasBands, loadMode, priorBodyweight, workShape } from './reps-forecast.ts'
 import { nuzzoFraction } from './nuzzo.ts'
 import { MUSCLES, primaryGroupsOf } from './muscles.js'
 import { isBackoff } from './backoff.js'
-import { isPyramid, pyramidTargetAt } from './pyramid.js'
 
 interface Point { at: number; index: number }
 
@@ -31,23 +30,22 @@ export const trendStatus = (change: number) => change >= threshold ? 'Rising' : 
 
 interface Exercise { eq?: string; n?: string }
 
-function firstObservation(S: State, w: Workout, entry: Entry, ex: Exercise, wantedShape?: string) {
+function firstObservation(S: State, w: Workout, entry: Entry, ex: Exercise) {
   const explicitBell = isBellEx(ex) && entryDbLoad(entry) !== 'as'
   const e = explicitBell ? entryAs(entry, 'each') as Entry : entry
   let ordinary = 0
   let fallback
   for (const row of e.sets || []) {
-    if (isWarmupRow(row) || setType(row) !== 'straight' || row.cluster || modeForSet(row, e.target) !== 'reps') continue
-    const ordinal = ordinary++
+    if (isWarmupRow(row) || setType(row) !== 'straight' || modeForSet(row, e.target) !== 'reps') continue
+    const ordinal = ordinary++ // workShape counts ordinary row positions, including unfinished rows.
+    if (row.cluster) continue
     const side = isSideSet(row)
     const limbs = side ? [row.sides!.L, row.sides!.R] : [row]
     if (!limbs.some(v => v.done === true && typeof v.r === 'number' && v.r > 0)) continue
     const mode = loadMode(e, ex, limbs[0]!)
     const bands = limbs.some(v => hasBands({}, e, row, v))
-    const shape = JSON.stringify([ex.eq, bands ? 'bands' : mode, explicitBell, side || !!e.target?.side, isBackoff(e.target),
-      e.target && isPyramid(e.target) ? pyramidTargetAt(e.target.pyramid, ordinal) : null, entryRoutineId(w, e)])
-    if (wantedShape !== undefined && shape !== wantedShape) continue
-    fallback ??= { shape, index: null }
+    const loadShape = [bands ? 'bands' : mode, explicitBell, side || !!e.target?.side]
+    fallback ??= { ordinal, loadShape, index: null }
     if (!mode || bands || (!side && (row.sides || e.target?.side))) continue
     const indexFor = (v: SetRow) => {
       if (v.done !== true || typeof v.r !== 'number' || v.r <= 0 || row.adpUnverified === true || v.adpUnverified === true ||
@@ -62,7 +60,7 @@ function firstObservation(S: State, w: Workout, entry: Entry, ex: Exercise, want
     }
     const first = indexFor(limbs[0]!)
     const second = side ? indexFor(limbs[1]!) : first
-    if (first !== null && second !== null) return { shape, index: (first + second) / 2 }
+    if (first !== null && second !== null) return { ordinal, loadShape, index: (first + second) / 2 }
   }
   return fallback
 }
@@ -80,7 +78,8 @@ export function strengthTrends(S: State, months: number, today: Date) {
   const last = new Date(year, month - months + 1, 0).getDate()
   const start = months ? +new Date(year, month - months, Math.min(today.getDate(), last)) : -Infinity
   const sessions = (S.workouts || []).map(w => ({ w, at: workoutAt(w) }))
-    .filter(({ w, at }) => at >= start && at < end && (!S.active?.id || w.id !== S.active.id))
+    .filter(({ w, at }) => at >= start && at < end &&
+      (!S.active?.id || w.id !== S.active.id || w.id === S.active.editingWorkoutId))
     .sort((a, b) => b.at - a.at)
   const chains = new Map<string, ReturnType<typeof chainFor>>()
   for (const { w, at } of sessions) {
@@ -98,10 +97,12 @@ export function strengthTrends(S: State, months: number, today: Date) {
           : sameGym && place.brand.toLocaleLowerCase() === chain.place.brand.toLocaleLowerCase()
         if (!samePlace) continue
       }
-      const sample = firstObservation(S, w, e, ex, chain?.shape)
+      const sample = firstObservation(S, w, e, ex)
       if (!sample) continue
+      const shape = JSON.stringify([ex.eq, ...sample.loadShape, isBackoff(e.target), workShape(e, sample.ordinal), entryRoutineId(w, e)])
+      if (chain && shape !== chain.shape) continue
       if (sample.index !== null || !picked.has(e.id)) picked.set(e.id, {
-        chain: chain || chainFor(w, e, ex, sample.shape), index: sample.index,
+        chain: chain || chainFor(w, e, ex, shape), index: sample.index,
       })
     }
     // An observed but unmeasurable new context must not resurrect an older machine.

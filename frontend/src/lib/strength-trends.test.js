@@ -3,6 +3,7 @@ import { strengthTrends, trendStatus } from './strength-trends.ts'
 import { primaryGroupsOf } from './muscles.js'
 import { convertStateUnit } from './units.js'
 import { registerCustom } from './exercises.js'
+import { editCompletedSession } from './session-edit.js'
 
 const today = new Date(2024, 2, 31, 12)
 const row = (w, r = 15, extra = {}) => ({ w, r, done: true, ...extra })
@@ -50,6 +51,46 @@ describe('strength trends from completed history', () => {
     expect(e.points[0].index).toBeCloseTo(91.9708, 3)
     expect(e.change).toBeCloseTo(8.3333)
     expect(ws).toEqual(before)
+  })
+  it('does not count a later matching pyramid set when the first valid set differs', () => {
+    const ws = log([60, 60, 60, 60])
+    for (const [i, w] of ws.entries()) {
+      w.entries = [entry([row(60, 12, { done: i < 2 }), row(70, 8)], { target: { pyramid: [12, 8] } })]
+    }
+    const result = lift(ws)
+    expect(result.points.map(p => new Date(p.at).getDate())).toEqual([3, 4])
+    expect(result.change).toBeNull()
+  })
+  it('keeps straight sets preceded by rest-pause separate from straight-only sessions', () => {
+    const ws = log([60, 60, 65, 65])
+    for (const w of ws.slice(2)) w.entries[0].sets.unshift(row(50, 12, { type: 'restpause' }))
+    const result = lift(ws)
+    expect(result.points.map(p => new Date(p.at).getDate())).toEqual([3, 4])
+    expect(result.change).toBeNull()
+  })
+  it('compares the pyramid through the first completed set, ignoring warmups and later sets', () => {
+    const ws = log([60, 60, 65, 65])
+    for (const w of ws) {
+      const e = w.entries[0]
+      e.sets.unshift(row(50, 12, { done: false }))
+      e.target = { pyramid: [12, 15] }
+    }
+    for (const w of ws.slice(2)) {
+      const e = w.entries[0]
+      e.sets.unshift(row(20, 10, { phase: 'warmup' }))
+      e.sets.push(row(70, 8))
+      e.target.pyramid.push(8)
+    }
+    expect(lift(ws).change).toBeCloseTo(8.3333)
+    for (const w of ws.slice(2)) w.entries[0].target.pyramid[0] = 10
+    expect(lift(ws).points).toHaveLength(2)
+  })
+  it('counts the saved weight while a native edit draft holds a different weight', () => {
+    const S = { workouts: log([50, 50, 55, 55]) }
+    editCompletedSession(S, S.workouts[3].id).entries[0].sets[0].w = 90
+    const result = strengthTrends(S, 3, today)[0].rows[0]
+    expect(result.points).toHaveLength(4)
+    expect(result.change).toBeCloseTo(10)
   })
   it('keeps the latest gym/brand and logging shape even when another machine has more history', () => {
     const ws = log([60, 60, 65, 65, 70])
