@@ -347,10 +347,12 @@ export function markAdpRepEdited(row, side) {
 
 // Coach and prescription growth reuse the seed and planned shape, not the source set's facts.
 export function freshSetSeed(row) {
-  const { sid, at, eat, planSec, repEntered, weightOrigin, adpWeight, adpReps, adpAnchor,
+  const { sid, at, eat, planSec, repEntered, weightOrigin, adpAnchor,
     adpZero, adpZeroIntent, adpUnverified, adpEffort, rir, rpe, effort, failure, drops, clusters,
     hr, restHr, note, media, video, ...seed } = row
   seed.done = false
+  if (seed.adpWeight && (weightOrigin === WEIGHT_ORIGIN_MANUAL || seed.w !== seed.adpWeight.after)) delete seed.adpWeight
+  if (seed.adpReps?.manual) delete seed.adpReps
   if (!isSideSet(seed)) return seed
   return syncSideAggregate({ ...seed, sides: { L: freshSetSeed(seed.sides.L), R: freshSetSeed(seed.sides.R) } })
 }

@@ -333,6 +333,19 @@ describe('ADP native explicit workout overrides', () => {
     expect(rows()[1].sid).not.toBe(shown.sid)
   })
 
+  it('restores the plan on a Coach-added set when its ADP anchor is undone', () => {
+    start([entry({ target: { weight: 50, inc: 2.5, reps: 12, repsMin: 8 }, sets: [row(), row({ r: 10 })] })])
+    const following = () => rows().slice(1).map(({ w, r }) => [w, r])
+    complete(0, { r: 6 })
+    expect(following()).toEqual([[45, 8]])
+    accept([{ type: 'sets', sets: 2 }])
+    expect(following()).toEqual([[45, 8], [45, 8]])
+    update(s => { s.active.entries[0].sets[0].done = false })
+    expect(following()).toEqual([[50, 10], [50, 10]])
+    complete(0, { r: 6 })
+    expect(following()).toEqual([[45, 8], [45, 8]])
+  })
+
   it('keeps a Coach change accepted before the first logged set when that anchor recommends something else', () => {
     start([entry()])
     accept([{ type: 'weight', pct: -20 }, { type: 'reps', reps: 9 }])
