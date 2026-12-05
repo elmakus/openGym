@@ -96,6 +96,9 @@ function currentForecastRow(S: State, entryIndex: number, rowIndex: number, side
   const mode = loadMode(entry, ex, value)
   const at = forecastStart(active)
   if (ordinal < 0 || !mode || !Number.isFinite(at)) return null
+  // An open zero may be intended load, or just an empty assistance/added-weight field.
+  if ((mode === 'assisted' || mode === 'weighted-body') && value.w === 0 &&
+    (value.adpUnverified === true || (value.adpZero !== true && value.adpZeroIntent !== true))) return null
   const load = effectiveLoad(S, active, value, mode)
   if (load === null) return null
 

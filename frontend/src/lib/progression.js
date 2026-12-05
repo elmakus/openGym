@@ -304,6 +304,15 @@ function adpSupported(S, cfg) {
     && !usesBands(S, cfg.id, cfg)
 }
 
+// Only a legal ADP zero gives replacing an unchanged load a meaning of its own.
+export function canConfirmAdpZero(S, entry, row, value = row) {
+  if (entry.planned?.policy !== 'adp' || S.active?.backfill || isWarmupRow(row)
+    || setType(row) !== 'straight' || setBandsOf(row).length
+    || setType(value) !== 'straight' || setBandsOf(value).length) return false
+  const cfg = { ...entry.target, id: entry.id }
+  return adpZeroAllowed(cfg) && adpSupported(S, cfg)
+}
+
 // Read a supported loaded rep set on the exercise's native load grid. The caller
 // supplies the exposure's frozen target and logging-time effort state, not today's settings.
 export function adpForSet(S, cfg, row, goal, effortEnabled, bodyweight = null) {

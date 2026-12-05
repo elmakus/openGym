@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Workout from './Workout.jsx'
 import { DEF, useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
+import { makeSideSet } from '../lib/workout-model.js'
 
 vi.mock('../lib/sound.js', () => ({ prepareAudio: vi.fn(), beep: vi.fn(), vibrate: vi.fn(), unlock: vi.fn() }))
 vi.mock('../lib/api.js', () => ({ api: vi.fn(() => Promise.resolve({})) }))
@@ -262,13 +263,67 @@ describe('Focus view cardio speed', () => {
 })
 
 describe('ADP load input evidence', () => {
-  const load = () => container.querySelector('input[aria-label="load"]')
+  const load = () => container.querySelector('input[aria-label="load"], .stp.w input')
   const type = value => act(() => {
     const input = load()
+    input.focus()
     Object.getOwnPropertyDescriptor(input.constructor.prototype, 'value').set.call(input, value)
-    input.dispatchEvent(new Event('input', { bubbles: true }))
+    input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: value ? 'insertText' : 'deleteContentBackward', data: value || null }))
   })
   const row = () => useStore.getState().S.active.entries[0].sets[0]
+  const entry = (id, w, side = false, policy = 'adp') => {
+    const target = { mode: 'reps', sets: 1, reps: 8, repsMin: 6, weight: w, side }
+    const set = { w, r: 8, done: false }
+    return { id, target, planned: { ...target, policy, adpGoal: null }, sets: [side ? makeSideSet(set) : set] }
+  }
+
+  it.each([['cards', false], ['focus', false], ['cards', true], ['focus', true]])(
+    'confirms a re-entered zero in %s (separate sides: %s)', (view, side) => {
+      mount(entry(side ? '0017' : '0841', 0, side), { unit: 'kg' }, view)
+      const edited = () => side ? row().sides.L : row()
+      expect(load().value).toBe('0')
+      act(() => { load().focus(); load().blur() })
+      expect(edited()).not.toHaveProperty('adpZero')
+      type('0')
+      act(() => {
+        load().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+        load().blur()
+      })
+      expect.soft(edited()).toMatchObject({ w: 0, adpZero: true, weightOrigin: 'manual', done: false })
+      if (side) {
+        expect(row().sides.R).not.toHaveProperty('adpZero')
+        expect(row()).not.toHaveProperty('adpZero')
+      }
+      type('')
+      expect(edited().w).toBe(0)
+      expect(edited()).not.toHaveProperty('adpZero')
+      type('0')
+      expect(edited()).toMatchObject({ w: 0, adpZero: true, weightOrigin: 'manual' })
+    })
+
+  it.each([['0841', 5, 'adp'], ['0025', 0, 'adp'], ['0841', 0, 'linear']])(
+    'leaves an unchanged load alone outside ADP zero entry (%s, %i, %s)', (id, w, policy) => {
+      mount(entry(id, w, false, policy), { unit: 'kg' }, 'cards')
+      type(String(w))
+      expect(row()).not.toHaveProperty('adpZero')
+      expect(row()).not.toHaveProperty('weightOrigin')
+    })
+
+  it.each([[false, '8'], [true, '14']])('reveals reps at zero assistance (entered: %s)', (entered, expected) => {
+    const lift = entry('0017', 0)
+    const workouts = [1, 2].map(days => {
+      const start = Date.now() - days * 86400000
+      return { id: 'past-' + days, start, d: new Date(start).toISOString().slice(0, 10), bw: 80,
+        entries: [{ ...lift, sets: [{ w: 0, r: 12, done: true, adpZero: true }] }] }
+    })
+    mount(lift, { unit: 'kg', workouts, bodyweight: [{ d: workouts[1].d, w: 80 }], wc: { hideSuggestedReps: true } })
+    if (entered) { type(''); type('0') }
+    expect(container.querySelector('input[aria-label="reps"]').value).toBe('')
+    act(() => container.querySelector('button[aria-label="Increase reps"]').click())
+    expect(container.querySelector('input[aria-label="reps"]').value).toBe(expected)
+    expect(row().done).toBe(false)
+  })
+
   it('distinguishes blank, typed zero, and a step from positive load', () => {
     mount({ id: '0017', target: { sets: 1, reps: 8, weight: 5 }, planned: { policy: 'adp', sets: 1, reps: 8, repsMin: 6, adpGoal: null },
       sets: [{ w: 5, r: 8, done: false }] })

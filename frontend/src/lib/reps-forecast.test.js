@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { estimatedRepsForRow, estimatedRepsForKeys } from './reps-forecast.ts'
+import { canReplayRepForecast, estimatedRepsForRow, estimatedRepsForKeys } from './reps-forecast.ts'
 import { convertStateUnit } from './units.js'
 import { registerCustom } from './exercises.js'
 
@@ -170,6 +170,40 @@ describe('estimated reps from comparable history', () => {
     const bw = sets => entry(sets, { id: '0652', target: { mode: 'reps', bodyweight: true } })
     expect(forecast(state([bw([row(0, 8, false)])], [1, 2].map(d => session(d, bw([row(0, 12)])))))).toBe(14)
   })
+  it.each(['0017', '0841'])('requires a known current zero for a body-load forecast and replay (%s)', id => {
+    const lift = sets => entry(sets, { id, planned: { policy: 'adp' } })
+    const current = row(0, 8, false)
+    const S = state([lift([current])], [1, 2].map(d =>
+      session(d, lift([{ ...row(0, 12), adpZero: true }]), { bw: 80 })))
+    S.active.bw = 80
+    const replay = () => canReplayRepForecast(S, 0, 0, ['set'], 0)
+    current.adpZero = true
+    expect(forecast(S)).toBe(14)
+    expect(replay()).toBe(true)
+    delete current.adpZero
+    current.adpZeroIntent = true
+    expect(forecast(S)).toBe(14)
+    expect(replay()).toBe(true)
+    delete current.adpZeroIntent
+    expect.soft(forecast(S)).toBeNull()
+    expect(replay()).toBe(false)
+    Object.assign(current, { adpZero: true, adpUnverified: true })
+    expect(forecast(S)).toBeNull()
+  })
+
+  it('does not borrow zero evidence from the opposite limb', () => {
+    const pair = (r, done) => ({ ...row(0, r * 2, done), sides: {
+      L: { ...row(0, r, done), adpZero: true }, R: { ...row(0, r, done), adpZero: true },
+    } })
+    const lift = set => entry([set], { id: '0017', planned: { policy: 'adp' }, target: { mode: 'reps', side: true } })
+    const current = pair(8, false)
+    delete current.sides.R.adpZero
+    const S = state([lift(current)], [1, 2].map(d => session(d, lift(pair(12, true)), { bw: 80 })))
+    S.active.bw = 80
+    expect(estimatedRepsForRow(S, 0, 0, 'L')).toBe(14)
+    expect(estimatedRepsForRow(S, 0, 0, 'R')).toBeNull()
+    expect(canReplayRepForecast(S, 0, 0, ['L', 'R'], 0)).toBe(false)
+  })
   it('does not mix different pyramid prefixes but allows changes to later rows', () => {
     const pyramid = (sets, values) => entry(sets, { target: { mode: 'reps', pyramid: values } })
     const current = pyramid([row(60, 8, false), row(60, 8, false)], [12, 8])
@@ -209,7 +243,7 @@ describe('estimated reps from comparable history', () => {
     S.bodyweight[0].ins = [S.bodyweight[0].ins[1]]
     expect(forecast(S)).toBeNull()
     S.active.bw = 90
-    S.active.entries[0].sets[0].w = 0
+    Object.assign(S.active.entries[0].sets[0], { w: 0, adpZero: true })
     S.workouts.forEach(w => { w.entries[0].sets[0].w = 0 })
     expect(forecast(S)).toBe(14)
   })
@@ -284,8 +318,10 @@ describe('estimated reps from comparable history', () => {
     expect(forecast(S)).toBe(11)
     S.workouts = [1, 2].map(d => session(d, assist([{ ...row(30, 12), adpUnverified: true }]), { bw: 90 }))
     expect(forecast(S)).toBeNull()
-    S.active.entries[0].sets[0].w = 0
+    Object.assign(S.active.entries[0].sets[0], { w: 0, adpZero: true })
     S.workouts = [1, 2].map(d => session(d, adp([row(0, 12)]), { bw: 90 }))
+    expect(forecast(S)).toBeNull()
+    S.workouts.forEach(w => { w.entries[0].sets[0].adpZeroIntent = true })
     expect(forecast(S)).toBeNull()
     S.workouts = [1, 2].map(d => session(d, adp([{ ...row(0, 12), adpZero: true }]), { bw: 90 }))
     expect(forecast(S)).toBe(14)

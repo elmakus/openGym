@@ -70,6 +70,35 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+it('saves a re-entered ADP zero as a fact only on a completed row', () => {
+  const entry = done('0841', 0)
+  entry.target.sets = 2
+  entry.planned = { ...entry.target, policy: 'adp', adpGoal: null }
+  entry.sets.push({ w: 0, r: 5, done: false })
+  renderEditor({ entries: [entry] })
+  const fields = container.querySelectorAll('.stp.w input')
+  expect(fields).toHaveLength(2)
+  for (const field of fields) {
+    expect(field.value).toBe('0')
+    act(() => field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '0' })))
+  }
+  const savedRows = () => S().workouts.find(w => w.id === 'saved').entries[0].sets
+  expect(savedRows()).toEqual(entry.sets)
+  tapSave()
+  expect(savedRows()[0]).toMatchObject({ done: true, w: 0, adpZero: true })
+  expect(savedRows()[1]).toMatchObject({ done: false, w: 0, adpZeroIntent: true })
+  expect(savedRows()[1]).not.toHaveProperty('adpZero')
+  act(() => useStore.getState().update(s => { editCompletedSession(s, 'saved') }))
+  const open = container.querySelectorAll('.stp.w input')[1]
+  act(() => {
+    Object.getOwnPropertyDescriptor(open.constructor.prototype, 'value').set.call(open, '')
+    open.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }))
+  })
+  tapSave()
+  expect(savedRows()[1]).not.toHaveProperty('adpZeroIntent')
+  expect(savedRows()[0].adpZero).toBe(true)
+})
+
 describe('saving an edit that leaves no set', () => {
   it('asks to delete the workout instead; Keep editing goes back with nothing saved', () => {
     renderEditor()

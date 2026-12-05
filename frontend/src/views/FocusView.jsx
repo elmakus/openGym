@@ -20,7 +20,7 @@ import {
   isFailureSet, isSideSet, isWarmupRow, nextBurstReps, toggleFailure, nextDropWeight, setClusterAt,
   setDropAt, setSideClusterAt, setSideDropAt, setSideField, markAdpRepEdited, stampAdpZero, syncSideAggregate, WEIGHT_ORIGIN_MANUAL,
 } from '../lib/workout-model.js'
-import { weightIncrement, stepWeight, lastEntryForPlan } from '../lib/progression.js'
+import { canConfirmAdpZero, weightIncrement, stepWeight, lastEntryForPlan } from '../lib/progression.js'
 import { speedUnitOf, toSpeed, fromSpeed } from '../lib/speed.js'
 import { effortPickerSheet, exerciseDetailSheet, exerciseHistorySheet, exerciseNoteSheet, menuSheet, barWeightSheet } from '../sheets.jsx'
 import { baseWeightFor, inventoryFor, loadKindFor, rowLoad } from '../lib/plates.js'
@@ -230,7 +230,8 @@ export default function FocusView({
             !sideSet.done && (set.sides.L.done || set.sides.R.done) ? onProgress : undefined)}><Icon name="check" /></button>
       </div>
       <Stepper label={t('Load ({0})', S.unit)} ariaLabel="load" value={sideSet.w || 0} step={loadStep} onStep={stepLoad} disabled={readOnly || sideSet.done}
-        reportInput onChange={(value, meta) => change('w', value, meta)} />
+        reportInput commitSame={(sideSet.w ?? 0) === 0 && canConfirmAdpZero(S, entry, set, sideSet)}
+        onChange={(value, meta) => change('w', value, meta)} />
       <Stepper label={t('Reps')} ariaLabel="reps" value={hidesSuggestedReps(S, set, side) ? '' : (sideSet.r || 0)} onStep={hidesSuggestedReps(S, set, side) ? () => estimatedRepsForRow(useStore.getState().S, entryIdx, setIdx, side) ?? (sideSet.r || 0) : undefined} step={1} decimal={false} disabled={readOnly || sideSet.done}
         commitSame={!readOnly && canEnterReps(S, set, side)}
         onChange={value => change('r', value)} />
@@ -390,7 +391,8 @@ export default function FocusView({
               onChange={value => onField(setIdx, 'level', clampLevel(value))} />}
           </> : <>
             <Stepper label={t('Load ({0})', S.unit)} ariaLabel="load" value={set.w || 0} step={loadStep} onStep={stepLoad} disabled={readOnly}
-              reportInput onChange={(value, meta) => onField(setIdx, 'w', value, meta)} />
+              reportInput commitSame={(set.w ?? 0) === 0 && canConfirmAdpZero(S, entry, set)}
+              onChange={(value, meta) => onField(setIdx, 'w', value, meta)} />
           {mode === 'time' ? <div className="focus-timed">
             <strong>{t('{0}s hold', set.sec || entry.target?.sec || 45)}</strong>
             <Button icon="play" aria-label={t('Start set')} disabled={readOnly || busy}

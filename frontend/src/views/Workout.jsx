@@ -56,7 +56,7 @@ import LinkSign, { showLinkSign } from '../components/LinkSign.jsx'
 import LiveCard from '../components/LiveCard.jsx'
 import Icon from '../components/Icon.jsx'
 import { Button, Check, NumberField } from '../components/ui.jsx'
-import { defaultIncrement, weightIncrement, stepWeight, lastEntryForPlan } from '../lib/progression.js'
+import { canConfirmAdpZero, defaultIncrement, weightIncrement, stepWeight, lastEntryForPlan } from '../lib/progression.js'
 import { progressionGuidance } from '../lib/progression-copy.js'
 import { rpeAs } from '../lib/programmes.js'
 import { buildPlannedEntry, buildSessionEntry, plannedConfigOf, builtOutOfProgression } from '../lib/session-start.js'
@@ -565,7 +565,8 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
     <div className={'stp ' + cls + (wc.steppers ? '' : ' plain')} role="group" aria-label={inSet(s, i, col.hd)}>
       {wc.steppers && <button aria-label={inSet(s, i, nameIn(col.hd, t('Decrease')))} onClick={() => bump(s, i, col, -1)}><Icon name="minus" /></button>}
       <span className="val"><NumberField decimal={col.dec} nullable={col.opt} value={col.f === 'r' && hidesSuggestedReps(S, s) ? '' : (viewOf(col, valueOf(col, s)) ?? '')} aria-label={inSet(s, i, col.hd)}
-        reportInput={col.f === 'w'} commitSame={col.f === 'r' && !editing && canEnterReps(S, s)}
+        reportInput={col.f === 'w'} commitSame={col.f === 'w' ? s.w === 0 && canConfirmAdpZero(S, entry, s)
+          : col.f === 'r' && !editing && canEnterReps(S, s)}
         onChange={(v, meta) => onField(i, col.f, col.store ? col.store(v) : v, meta)} /></span>
       {wc.steppers && <button aria-label={inSet(s, i, nameIn(col.hd, t('Increase')))} onClick={() => bump(s, i, col, 1)}><Icon name="plus" /></button>}
     </div>
@@ -878,7 +879,8 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
     <div className={'stp ' + cls + (wc.steppers ? '' : ' plain')} role="group" aria-label={inSet(s, i, col.hd, side)}>
       {wc.steppers && <button aria-label={inSet(s, i, nameIn(col.hd, t('Decrease')), side)} onClick={() => sideBump(i, side, col, -1)}><Icon name="minus" /></button>}
       <span className="val"><NumberField decimal={col.dec} value={col.f === 'r' && hidesSuggestedReps(S, s, side) ? '' : (sd[col.f] ?? '')} aria-label={inSet(s, i, col.hd, side)}
-        reportInput={col.f === 'w'} commitSame={col.f === 'r' && !editing && canEnterReps(S, s, side)}
+        reportInput={col.f === 'w'} commitSame={col.f === 'w' ? sd.w === 0 && canConfirmAdpZero(S, entry, s, sd)
+          : col.f === 'r' && !editing && canEnterReps(S, s, side)}
         onChange={(v, meta) => setSide(i, side, col.f, v, meta)} /></span>
       {wc.steppers && <button aria-label={inSet(s, i, nameIn(col.hd, t('Increase')), side)} onClick={() => sideBump(i, side, col, 1)}><Icon name="plus" /></button>}
     </div>

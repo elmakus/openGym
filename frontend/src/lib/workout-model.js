@@ -243,8 +243,9 @@ export function completedVolumeOf(set) {
 }
 
 // A missing/default zero is not a measured load. Preserve proof only on the same zero,
-// or record an explicit zero edit. An explicit false (cleared input) revokes the proof.
+// or record an explicit zero edit. Clearing it also revokes a saved unfinished row's intention.
 export function stampAdpZero(row, previousWeight, adp, zeroEntered) {
+  if (adp && zeroEntered === false) delete row.adpZeroIntent
   if (adp && row.w === 0 && (zeroEntered === true ||
     (zeroEntered !== false && previousWeight === 0 && row.adpZero === true))) row.adpZero = true
   else delete row.adpZero
