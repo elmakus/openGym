@@ -55,7 +55,7 @@ export interface Entry {
   sets: SetRow[]
   /** What the session prescribed; older workouts have none. */
   target?: RoutineSlot
-  planned?: { policy?: string; [key: string]: unknown }
+  planned?: { policy?: string; first?: boolean; [key: string]: unknown }
   muscleSnapshot?: Record<string, unknown>
   note?: string
   [key: string]: unknown
@@ -89,6 +89,7 @@ export interface RoutineSlot {
   sets?: number
   reps?: number
   repsMin?: number
+  pyramid?: (number | 'max')[]
   setsMax?: number
   sec?: number
   m?: number

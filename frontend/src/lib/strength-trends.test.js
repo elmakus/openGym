@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { strengthTrends, trendStatus } from './strength-trends.ts'
-import { primaryGroupsOf } from './muscles.js'
+import { exerciseMuscleSnapshot, primaryGroupsOf } from './muscles.js'
 import { convertStateUnit } from './units.js'
 import { registerCustom } from './exercises.js'
 import { editCompletedSession } from './session-edit.js'
+import { buildCombinedEntries } from './session-merge.js'
+import { buildCompletedWorkout } from './finish-workout.js'
+import { brandAt, withExGym } from './gym-split.js'
+import { withMeaning } from './dumbbells.js'
+import { syncSideAggregate } from './workout-model.js'
 
 const today = new Date(2024, 2, 31, 12)
 const row = (w, r = 15, extra = {}) => ({ w, r, done: true, ...extra })
@@ -12,6 +17,19 @@ const workout = (d, entries, extra = {}) => ({ id: d, d, entries, ...extra })
 const log = weights => weights.map((w, i) => workout(`2024-03-0${i + 1}`, [entry([row(w)])]))
 const groups = (workouts, months = 3, extra = {}) => strengthTrends({ workouts, ...extra }, months, today)
 const lift = (...args) => groups(...args)[0]?.rows[0]
+
+function loggedSlots(slots, days, reps) {
+  const routine = { id: 'two-slots', prog: 'off', ex: slots }
+  const S = { unit: 'kg', routines: [routine], workouts: [] }
+  for (const [i, weights] of days.entries()) {
+    const { entries, routineIds } = buildCombinedEntries(S, [routine.id])
+    weights.forEach((weight, j) => {
+      if (weight != null) Object.assign(entries[j].sets[0], row(weight, reps))
+    })
+    S.workouts.push(buildCompletedWorkout(workout(`2024-03-0${i + 1}`, entries, { routineIds }), { end: +today }))
+  }
+  return S.workouts
+}
 
 describe('strength trends from completed history', () => {
   it.each([[3, null], [4, 35], [5, 8.3333333333], [6, 8.3333333333]])('uses disjoint endpoint medians at %i sessions', (n, change) => {
@@ -68,6 +86,26 @@ describe('strength trends from completed history', () => {
     expect(result.points.map(p => new Date(p.at).getDate())).toEqual([3, 4])
     expect(result.change).toBeNull()
   })
+  it.each([
+    ['unfinished straight', row(10, 0, { done: false })],
+    ['invalid straight', row(0)],
+    ['unfinished rest-pause', row(50, 12, { type: 'restpause', done: false })],
+  ])('ignores a preceding %s row when comparing ordinary sessions', (_, skipped) => {
+    const ws = log([60, 60, 65, 65])
+    for (const w of ws.slice(0, 2)) w.entries[0].sets.unshift(skipped)
+    const result = lift(ws.map(w => buildCompletedWorkout(w, { end: +today })))
+    expect(result.points).toHaveLength(4)
+    expect(result.change).toBeCloseTo(8.3333)
+  })
+  it('does not use a rest-pause planned only on an unfinished limb as a performed prefix', () => {
+    const ws = log([60, 60, 65, 65])
+    const sides = { L: row(10, 5, { type: 'restpause', done: false }), R: row(10, 5) }
+    for (const w of ws.slice(0, 2)) w.entries[0].sets.unshift(syncSideAggregate({ sides }))
+    expect(lift(ws).change).toBeCloseTo(8.3333)
+    sides.L.done = true
+    for (const w of ws.slice(0, 2)) w.entries[0].sets[0] = syncSideAggregate({ sides })
+    expect(lift(ws).points).toHaveLength(2)
+  })
   it('compares the pyramid through the first completed set, ignoring warmups and later sets', () => {
     const ws = log([60, 60, 65, 65])
     for (const w of ws) {
@@ -111,6 +149,35 @@ describe('strength trends from completed history', () => {
     delete ws[3].entries[0].target
     expect(lift(ws).points).toHaveLength(1)
   })
+  it('does not let an unbranded split session join two known machines', () => {
+    const S = {}
+    const brands = ['Alpha', 'Alpha', 'Beta', '']
+    const ws = log([30, 30, 60, 60]).map((w, i) => {
+      S.exGym = withExGym(S.exGym, '0861', { split: true, gymId: 'N', brand: brands[i] })
+      return buildCompletedWorkout({ ...w, gym: { id: 'N' } }, { end: +today, brandFor: id => brandAt(S, id, 'N') })
+    })
+    const result = lift(ws, 3, S)
+    expect(result.points.map(p => new Date(p.at).getDate())).toEqual([3, 4])
+    expect(result.change).toBeNull()
+    expect(result.place.brand).toBe('')
+  })
+  it.each([['each', 'cable'], ['total', 'barbell']])('does not read historical %s bells as a custom %s', (meaning, equipment) => {
+    const custom = { id: 'garage', n: 'Garage curl', eq: 'dumbbell', primaries: ['biceps'] }
+    const ws = log([20, 20, 40, 40])
+    const save = (w, ex, cfg) => buildCompletedWorkout(workout(w.d, [entry(w.entries[0].sets, { id: ex.id, target: cfg })]),
+      { end: +today, snapshotFor: () => exerciseMuscleSnapshot(ex) })
+    registerCustom([custom])
+    try {
+      const bells = ws.slice(0, 2).map(w => save(w, custom, withMeaning({ dbLoad: { garage: meaning } }, { id: custom.id })))
+      const edited = { ...custom, eq: equipment }
+      registerCustom([edited])
+      const result = lift([...bells, ...ws.slice(2).map(w => save(w, edited, { id: edited.id }))])
+      expect(result.eq).toBe(equipment)
+      expect(result.points.map(p => new Date(p.at).getDate())).toEqual([3, 4])
+      expect(result.change).toBeNull()
+      expect(lift(bells)).toMatchObject({ eq: undefined, points: [], change: null })
+    } finally { registerCustom([]) }
+  })
   it('averages independent limb estimates and skips incomplete pairs', () => {
     const ws = log([60, 60, 60, 60])
     for (const [i, w] of ws.entries()) w.entries[0].sets = [row(500, 15, { sides: { L: row(90), R: row(50, 0) } }),
@@ -130,6 +197,38 @@ describe('strength trends from completed history', () => {
     expect(lift(ws).change).toBeCloseTo(8.3333)
     ws[3].entries[0].sets[0].bands = ['red']
     expect(lift(ws).points).toHaveLength(0)
+  })
+  it('counts a drawing alias and its exercise once per session and once per muscle', () => {
+    const slots = ['1066', '3359'].map(id => ({ id, sets: 1, weight: 40, reps: 15 }))
+    const ws = loggedSlots(slots, [[40, 70], [40, 70], [44, 70], [44, 70]], 15)
+    const before = structuredClone(ws)
+    const chest = groups(ws).find(g => g.muscle === 'chest')
+    expect(chest.rows.map(e => e.id)).toEqual(['3359'])
+    expect(chest.rows[0].points).toHaveLength(4)
+    expect(chest.rows[0].change).toBeCloseTo(10)
+    expect(chest.valid).toBe(1)
+    expect(chest.change).toBeNull()
+    expect(ws).toEqual(before)
+  })
+  it('keeps a drawing separate when a custom shadows its catalogue destination', () => {
+    registerCustom([{ id: '3359', n: 'My cable press', eq: 'cable', primaries: ['chest'] }])
+    try {
+      const entries = ['1066', '3359'].map(id => entry([row(40)], { id }))
+      const chest = groups([workout('2024-03-01', entries)]).find(g => g.muscle === 'chest')
+      expect(chest.rows.map(e => e.id)).toEqual(['1066', '3359'])
+    } finally { registerCustom([]) }
+  })
+  it('uses the recorded first or later routine slot even when finish drops the skipped one', () => {
+    const slots = [{ id: '0861', sets: 1, weight: 60, reps: 8 }, { id: '0861', sets: 1, weight: 80, reps: 6 }]
+    const ws = loggedSlots(slots, [[60, null], [60, null], [null, 80], [null, 80], [60, null]], 10)
+    const result = lift(ws)
+    expect(result.points.map(p => new Date(p.at).getDate())).toEqual([1, 2, 5])
+    expect(result.change).toBeNull()
+    // An otherwise compatible legacy entry has no first/later marker.
+    const legacy = workout('2024-03-06', [entry([row(60, 10)], { rid: 'two-slots' })])
+    const withLegacy = lift([...ws, legacy])
+    expect(withLegacy.points.map(p => new Date(p.at).getDate())).toEqual([1, 2, 5, 6])
+    expect(withLegacy.change).toBeCloseTo(0)
   })
   it('keeps a deleted snapshot’s primary assignments without guessing at lost equipment', () => {
     const gone = entry([row(60)], { id: 'gone', muscleSnapshot: { n: 'Custom press', primaries: ['chest'], secondaries: ['triceps'] } })

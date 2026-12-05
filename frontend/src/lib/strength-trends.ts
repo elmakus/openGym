@@ -1,14 +1,15 @@
 import type { State, Entry, Workout, SetRow } from '../types/model.ts'
 import { entryExcluded, entryRoutineId, workoutAt } from './history.js'
-import { exerciseOf } from './exercises.js'
+import { canonicalExId, exerciseOf } from './exercises.js'
 import { bodyLoadOf } from './bw-load.js'
 import { entryAs, entryDbLoad, isBellEx } from './dumbbells.js'
 import { entryContext, isGymSplit, matchesContext } from './gym-split.js'
 import { isSideSet, isWarmupRow, modeForSet, setType } from './workout-model.js'
-import { curveFor, effectiveLoad, hasBands, loadMode, priorBodyweight, workShape } from './reps-forecast.ts'
+import { curveFor, effectiveLoad, hasBands, loadMode, priorBodyweight } from './reps-forecast.ts'
 import { nuzzoFraction } from './nuzzo.ts'
 import { MUSCLES, primaryGroupsOf } from './muscles.js'
 import { isBackoff } from './backoff.js'
+import { isPyramid, pyramidTargetAt } from './pyramid.js'
 
 interface Point { at: number; index: number }
 
@@ -31,21 +32,37 @@ export const trendStatus = (change: number) => change >= threshold ? 'Rising' : 
 interface Exercise { eq?: string; n?: string }
 
 function firstObservation(S: State, w: Workout, entry: Entry, ex: Exercise) {
-  const explicitBell = isBellEx(ex) && entryDbLoad(entry) !== 'as'
-  const e = explicitBell ? entryAs(entry, 'each') as Entry : entry
+  const explicitBell = entryDbLoad(entry) !== 'as'
+  const conflictingBell = explicitBell && !isBellEx(ex)
+  const eq = conflictingBell ? undefined : ex.eq
+  const e = explicitBell && !conflictingBell ? entryAs(entry, 'each') as Entry : entry
+  const pyramid = isPyramid(e.target) ? e.target?.pyramid : undefined
+  const prefix: (string | boolean | number)[][] = []
   let ordinary = 0
   let fallback
   for (const row of e.sets || []) {
-    if (isWarmupRow(row) || setType(row) !== 'straight' || modeForSet(row, e.target) !== 'reps') continue
-    const ordinal = ordinary++ // workShape counts ordinary row positions, including unfinished rows.
-    if (row.cluster) continue
+    if (isWarmupRow(row)) continue
     const side = isSideSet(row)
     const limbs = side ? [row.sides!.L, row.sides!.R] : [row]
+    const type = setType(row), rowMode = modeForSet(row, e.target)
+    if (type !== 'straight' || row.cluster || rowMode !== 'reps') {
+      // A side row's summary can carry the special type of an unfinished limb.
+      for (const [i, v] of limbs.entries()) {
+        if (v.done !== true) continue
+        const kind = v.cluster ? 'cluster' : setType(v)
+        if (rowMode !== 'reps' || (kind !== 'straight' && typeof v.r === 'number' && v.r > 0)) {
+          prefix.push([rowMode, kind, side ? i : 'both'])
+        }
+      }
+      continue
+    }
+    // Only a pyramid gives a skipped ordinary position a distinct planned target.
+    if (pyramid) prefix.push([pyramidTargetAt(pyramid, ordinary++), side])
     if (!limbs.some(v => v.done === true && typeof v.r === 'number' && v.r > 0)) continue
-    const mode = loadMode(e, ex, limbs[0]!)
+    const mode = conflictingBell ? null : loadMode(e, ex, limbs[0]!)
     const bands = limbs.some(v => hasBands({}, e, row, v))
     const loadShape = [bands ? 'bands' : mode, explicitBell, side || !!e.target?.side]
-    fallback ??= { ordinal, loadShape, index: null }
+    fallback ??= { eq, prefix: prefix.slice(), loadShape, index: null }
     if (!mode || bands || (!side && (row.sides || e.target?.side))) continue
     const indexFor = (v: SetRow) => {
       if (v.done !== true || typeof v.r !== 'number' || v.r <= 0 || row.adpUnverified === true || v.adpUnverified === true ||
@@ -60,15 +77,16 @@ function firstObservation(S: State, w: Workout, entry: Entry, ex: Exercise) {
     }
     const first = indexFor(limbs[0]!)
     const second = side ? indexFor(limbs[1]!) : first
-    if (first !== null && second !== null) return { ordinal, loadShape, index: (first + second) / 2 }
+    if (first !== null && second !== null) return { eq, prefix, loadShape, index: (first + second) / 2 }
   }
   return fallback
 }
 
-function chainFor(w: Workout, e: Entry, ex: Exercise, shape: string) {
-  const place = entryContext(w, e)
-  return { id: e.id, name: ex.n || e.id, eq: ex.eq, place, gym: w.gym?.name || place.gym,
-    muscles: primaryGroupsOf(ex), shape, points: [] as Point[] }
+interface Chain {
+  id: string; name: string; eq?: string
+  place: ReturnType<typeof entryContext>; gym: string | null
+  muscles: string[]; shape: string; points: Point[]
+  knownBrand: string; knownFirst?: boolean
 }
 
 /** All values are in the profile's stored unit, including exercises pinned to another display unit. */
@@ -81,33 +99,46 @@ export function strengthTrends(S: State, months: number, today: Date) {
     .filter(({ w, at }) => at >= start && at < end &&
       (!S.active?.id || w.id !== S.active.id || w.id === S.active.editingWorkoutId))
     .sort((a, b) => b.at - a.at)
-  const chains = new Map<string, ReturnType<typeof chainFor>>()
+  const chains = new Map<string, Chain>()
   for (const { w, at } of sessions) {
     // Pick once per session, in logged order. Prefer a measurable occurrence to a missing load.
-    const picked = new Map<string, { chain: ReturnType<typeof chainFor>; index: number | null }>()
+    const picked = new Map<string, { chain: Chain; index: number | null; brand: string; first?: boolean }>()
     for (const e of w.entries || []) {
-      if (!e?.id || picked.get(e.id)?.index != null || entryExcluded(w, e)) continue
+      if (!e?.id || entryExcluded(w, e)) continue
       const ex = exerciseOf(e.id) || { ...e, ...e.muscleSnapshot }
-      const chain = chains.get(e.id)
+      const canonical = canonicalExId(e.id)
+      // A custom may shadow the destination while an old drawing still names the built-in.
+      const id = canonical !== e.id && exerciseOf(canonical) !== ex ? e.id : canonical
+      if (picked.get(id)?.index != null) continue
+      const chain = chains.get(id)
+      const first = typeof e.planned?.first === 'boolean' ? e.planned.first : undefined
+      const place = entryContext(w, e)
+      const brand = place.brand.toLocaleLowerCase()
       if (chain) {
-        const place = entryContext(w, e)
+        if (first !== undefined && chain.knownFirst !== undefined && first !== chain.knownFirst) continue
+        if (brand && chain.knownBrand && brand !== chain.knownBrand) continue
         const sameGym = place.gym === chain.place.gym
-        const samePlace = isGymSplit(S, e.id)
+        const samePlace = isGymSplit(S, id)
           ? matchesContext(place, chain.place) || (sameGym && !place.brand && !chain.place.brand)
-          : sameGym && place.brand.toLocaleLowerCase() === chain.place.brand.toLocaleLowerCase()
+          : sameGym && brand === chain.knownBrand
         if (!samePlace) continue
       }
       const sample = firstObservation(S, w, e, ex)
       if (!sample) continue
-      const shape = JSON.stringify([ex.eq, ...sample.loadShape, isBackoff(e.target), workShape(e, sample.ordinal), entryRoutineId(w, e)])
+      const shape = JSON.stringify([sample.eq, ...sample.loadShape, isBackoff(e.target), sample.prefix, entryRoutineId(w, e)])
       if (chain && shape !== chain.shape) continue
-      if (sample.index !== null || !picked.has(e.id)) picked.set(e.id, {
-        chain: chain || chainFor(w, e, ex, shape), index: sample.index,
+      if (sample.index !== null || !picked.has(id)) picked.set(id, {
+        chain: chain || { id, name: ex.n || id, eq: sample.eq, place, gym: w.gym?.name || place.gym,
+          muscles: primaryGroupsOf(ex), shape, points: [], knownBrand: '' },
+        index: sample.index, brand, first,
       })
     }
     // An observed but unmeasurable new context must not resurrect an older machine.
-    for (const [id, { chain, index }] of picked) {
+    for (const [id, { chain, index, brand, first }] of picked) {
       if (index !== null) chain.points.push({ at, index })
+      // A missing label can match known evidence, but cannot bridge two conflicting labels.
+      chain.knownBrand ||= brand
+      chain.knownFirst ??= first
       chains.set(id, chain)
     }
   }
