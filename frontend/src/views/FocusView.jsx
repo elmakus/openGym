@@ -3,7 +3,7 @@ import { TempoTag, tempoGuideSheet } from '../components/Tempo.jsx'
 import { tempoOf, guideReps } from '../lib/tempo.js'
 import { useEffect, useState } from 'react'
 import { useStore } from '../store/useStore.js'
-import { hasSuggestedReps, tracksRepEntry, hidesSuggestedReps, withEnteredReps } from '../lib/workout-controls.js'
+import { canEnterReps, hidesSuggestedReps, withEnteredReps } from '../lib/workout-controls.js'
 import { useUI } from '../store/useUI.js'
 import { exOr } from '../lib/exercises.js'
 import { clampIncline, INCLINE_MAX, INCLINE_STEP, clampLevel, LEVEL_MAX, cardioCol } from '../lib/incline.js'
@@ -217,7 +217,7 @@ export default function FocusView({
         return syncSideAggregate(next)
       }
       const edited = field === 'r' && entry.planned?.policy === 'adp' && !isWarmupRow(row) ? markAdpRepEdited(next, side) : next
-      return field === 'r' && !readOnly && tracksRepEntry(S) && hasSuggestedReps(row, side) ? withEnteredReps(edited, side) : edited
+      return field === 'r' && !readOnly && canEnterReps(S, row, side) ? withEnteredReps(edited, side) : edited
     })
     const sideDrops = dropsOf(sideSet).length ? dropsOf(sideSet) : Array.isArray(sideSet.drops) ? sideSet.drops : []
     const sideBursts = clustersOf(sideSet).length ? clustersOf(sideSet) : Array.isArray(sideSet.clusters) ? sideSet.clusters : []
@@ -232,7 +232,7 @@ export default function FocusView({
       <Stepper label={t('Load ({0})', S.unit)} ariaLabel="load" value={sideSet.w || 0} step={loadStep} onStep={stepLoad} disabled={readOnly || sideSet.done}
         reportInput onChange={(value, meta) => change('w', value, meta)} />
       <Stepper label={t('Reps')} ariaLabel="reps" value={hidesSuggestedReps(S, set, side) ? '' : (sideSet.r || 0)} onStep={hidesSuggestedReps(S, set, side) ? () => estimatedRepsForRow(useStore.getState().S, entryIdx, setIdx, side) ?? (sideSet.r || 0) : undefined} step={1} decimal={false} disabled={readOnly || sideSet.done}
-        commitSame={!readOnly && tracksRepEntry(S) && hasSuggestedReps(set, side)}
+        commitSame={!readOnly && canEnterReps(S, set, side)}
         onChange={value => change('r', value)} />
       <div className="focus-extras">
         {sideDrops.map((drop, index) => <div className="focus-extra" key={`drop-${index}`}>
@@ -398,7 +398,7 @@ export default function FocusView({
           </div> : mode === 'distance' ? <Stepper label={t('Metres')} ariaLabel="metres" value={set.m || 0} step={5} decimal={false} disabled={readOnly}
             onChange={value => onField(setIdx, 'm', value)} />
             : <Stepper label={t('Reps')} ariaLabel="reps" value={hidesSuggestedReps(S, set) ? '' : (set.r || 0)} onStep={hidesSuggestedReps(S, set) ? () => estimatedRepsForRow(useStore.getState().S, entryIdx, setIdx) ?? (set.r || 0) : undefined} step={1} decimal={false} disabled={readOnly}
-              commitSame={!readOnly && tracksRepEntry(S) && hasSuggestedReps(set)}
+              commitSame={!readOnly && canEnterReps(S, set)}
             onChange={value => onField(setIdx, 'r', value)} />}</>}
         </>}
         <div className="focus-extras">

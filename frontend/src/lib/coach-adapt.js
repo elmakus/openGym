@@ -14,7 +14,7 @@
 // the time the answer is read the session may have moved on (a set ticked, an exercise added on
 // the watch), so each change finds its exercise again first (resolveEntry) and is marked stale
 // when it cannot: never applied to whatever now sits at that index.
-import { isWarmupRow, isSideSet, syncSideAggregate, hasCompletedWork, WEIGHT_ORIGIN_MANUAL, markAdpRepEdited } from './workout-model.js'
+import { isWarmupRow, isSideSet, syncSideAggregate, hasCompletedWork, WEIGHT_ORIGIN_MANUAL, markAdpRepEdited, freshSetSeed } from './workout-model.js'
 import { supersetUnits, modeOf, barFloor, liveReramp } from './history.js'
 import { insertionIndexAfterCurrentUnit } from './supersetFlow.js'
 import { buildSessionEntry, plannedConfigOf, builtOutOfProgression } from './session-start.js'
@@ -29,10 +29,6 @@ export const ADAPT_TYPES = ['swap', 'sets', 'reps', 'weight', 'add', 'skip', 'mo
 
 const openWorkIdx = entry => (entry?.sets || []).map((s, i) => (!isWarmupRow(s) && !hasCompletedWork(s) ? i : -1)).filter(i => i >= 0)
 const hasLogged = entry => (entry?.sets || []).some(s => hasCompletedWork(s))
-const strip = row => {
-  const { done, rir, rpe, effort, at, drops, clusters, video, weightOrigin, adpZero, adpZeroIntent, adpEffort, adpAnchor, adpUnverified, ...rest } = row || {}
-  return { ...rest, done: false }
-}
 
 /** Whether a proposal was made for the session running now. */
 export const adaptFor = (S, p) => !!p && p.kind === 'adapt' && !!S?.active && !S.active.editingWorkoutId && (!p.activeId || p.activeId === S.active.id)
@@ -104,7 +100,7 @@ const HANDLERS = {
     const work = entry.sets.filter(r => !isWarmupRow(r))
     const last = work[work.length - 1]
     if (!last) return
-    for (let n = open.length; n < want; n++) entry.sets.push(isSideSet(last) ? syncSideAggregate({ ...strip(last), sides: { L: strip(last.sides.L), R: strip(last.sides.R) } }) : strip(last))
+    for (let n = open.length; n < want; n++) entry.sets.push(freshSetSeed(last))
   },
   reps(s, entry, c) {
     for (const i of openWorkIdx(entry)) {

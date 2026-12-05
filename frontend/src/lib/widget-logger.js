@@ -241,7 +241,7 @@ function widgetNumbers(entry, row, nums, entered, rating = null, effort) {
   if (!adp) return next
   // ADP side rows are rejected by both widget entry points.
   if (nums.w == null) delete next.adpZero
-  if (nums.r != null && !isWarmupRow(row)) next = markAdpRepEdited(next)
+  if (nums.r != null && !nums.blankR?.includes('set') && !isWarmupRow(row)) next = markAdpRepEdited(next)
   stampAdpUnverified(next, nums.w, nums.r)
   delete next.adpEffort
   if (typeof effort === 'boolean') next.adpEffort = effort

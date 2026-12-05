@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Workout, { _resetHintQuiet } from './Workout.jsx'
 import { DEF, useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
-import { applyEvents, _resetWatchSync } from '../lib/watch-sync.js'
+import { applyEvents, bindWatchAppActions, ensureWatchSet, _resetWatchSync } from '../lib/watch-sync.js'
 import { applyLiveEvents, liveActionEvent } from '../lib/live-activity.js'
 import { applyWidgetEvents } from '../lib/widget-logger.js'
 
@@ -159,6 +159,100 @@ describe('sets of every kind from the watch', () => {
     load([{ id: 'plank', target: { sets: 1, sec: 45, mode: 'time' }, sets: [{ sec: 45, done: false }] }])
     act(() => { applyEvents([{ id: 'h', type: 'setDone', wid: 'w-watch', exId: 'plank', entryIdx: 0, setIdx: 0, sec: 52, at: 30 }], () => useStore.getState()) })
     expect(useStore.getState().S.active.entries[0].sets[0]).toMatchObject({ sec: 52, done: true })
+  })
+})
+
+describe('undoing a hidden blank in the mounted workout', () => {
+  const state = () => useStore.getState().S
+  const row = () => state().active.entries[0].sets[0]
+  const reps = () => container.querySelector('input[aria-label="Set 1: Reps"]')
+  const toggle = () => act(() => container.querySelector('[aria-label="Set 1 done"]').click())
+  const step = () => act(() => reps().closest('.stp').querySelector('button').click())
+  const configure = adp => act(() => useStore.getState().update(s => {
+    Object.assign(s.wc, { hideSuggestedReps: true, hideSuggestedRepsWidgets: true, hideSuggestedRepsWatches: true })
+    if (adp) s.active.entries[0].planned = { policy: 'adp', reps: 10, repsMin: 6, adpGoal: null }
+  }))
+
+  it.each(['phone', 'widget', 'watch', 'live'])('restores an untouched blank after a %s completion', surface => {
+    configure(surface !== 'phone')
+    expect(reps().value).toBe('')
+    const event = { id: 'blank', wid: 'w-watch', type: 'setDone', exId: '0025', sid: row().sid,
+      entryIdx: 0, setIdx: 0, unit: 'kg', w: 60, r: 0, at: Date.now() }
+    if (surface === 'phone') toggle()
+    if (surface === 'widget') act(() => applyWidgetEvents([{ ...event, blankR: ['set'] }], useStore.getState))
+    if (surface === 'watch') act(() => applyEvents([{ ...event, blankR: true }], useStore.getState))
+    if (surface === 'live') act(() => applyLiveEvents([liveActionEvent('log', state())], useStore.getState))
+    expect(row()).toMatchObject({ done: true, r: 0 })
+    expect(reps().value).toBe('0')
+    toggle()
+    expect(row().done).toBe(false)
+    expect(reps().value).toBe('')
+    expect(row()).not.toHaveProperty('repEntered')
+    expect(row().adpReps?.manual).not.toBe(true)
+    if (surface === 'phone') act(() => useStore.getState().update(s => {
+      s.workouts = [1, 2].map(d => {
+        const start = s.active.start - d * 86400000
+        return { id: 'past-' + d, start, d: new Date(start).toISOString().slice(0, 10),
+          entries: [{ id: '0025', sets: [{ w: 60, r: 12, done: true }] }] }
+      })
+    }))
+    step()
+    expect(reps().value).toBe(surface === 'phone' ? '14' : '8')
+    toggle(); toggle()
+    expect(reps().value).toBe(surface === 'phone' ? '14' : '8')
+  })
+
+  it('undoes a blank watch completion on a new active row', () => {
+    configure(true)
+    const unbind = bindWatchAppActions({ ensureSet: (where, fields, opts) =>
+      useStore.getState().update(s => ensureWatchSet(s, where, null, fields, null, opts)) })
+    try {
+      const ev = { id: 'watch-added', wid: 'w-watch', type: 'setDone', exId: '0025', sid: 'new-row',
+        entryIdx: 0, setIdx: 2, unit: 'kg', w: 60, r: 0, blankR: true, at: Date.now() }
+      act(() => applyEvents([ev], useStore.getState))
+      expect(state().active.entries[0].sets[2]).toMatchObject({ sid: 'new-row', done: true, r: 0 })
+      act(() => container.querySelector('[aria-label="Set 3 done"]').click())
+      expect(container.querySelector('input[aria-label="Set 3: Reps"]').value).toBe('')
+      expect(state().active.entries[0].sets[2]).toMatchObject({ sid: 'new-row', done: false, r: 8 })
+    } finally { unbind() }
+  })
+
+  it('keeps a typed zero on its own limb when the other blank is undone', () => {
+    configure(true)
+    act(() => useStore.getState().update(s => {
+      const e = s.active.entries[0]
+      e.target.side = true
+      e.sets[0].sides = { L: { r: 5, w: 60, done: false }, R: { r: 7, w: 60, done: false } }
+    }))
+    const fields = () => [...container.querySelectorAll('input[aria-label*="Reps"]')]
+    act(() => {
+      const left = fields()[0]
+      Object.getOwnPropertyDescriptor(left.constructor.prototype, 'value').set.call(left, '0')
+      left.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const click = side => act(() => container.querySelector(`[aria-label="Set 1 (${side}) done"]`).click())
+    click('Left'); click('Right')
+    expect(row()).toMatchObject({ r: 0, done: true })
+    click('Right'); click('Left')
+    expect(fields().slice(0, 2).map(x => x.value)).toEqual(['0', ''])
+    expect(row().sides.R.r).toBe(7)
+  })
+
+  it('keeps the zero visible if phone hiding is turned off before undo', () => {
+    configure(true)
+    toggle()
+    act(() => useStore.getState().update(s => { s.wc.hideSuggestedReps = false }))
+    toggle()
+    expect(row()).toMatchObject({ done: false, r: 0 })
+    expect(reps().value).toBe('0')
+  })
+
+  it('keeps a zero explicitly re-entered over the completed blank', () => {
+    configure(true)
+    toggle()
+    act(() => reps().dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: '0' })))
+    toggle()
+    expect(reps().value).toBe('0')
   })
 })
 

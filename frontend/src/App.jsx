@@ -551,10 +551,10 @@ export default function App() {
       // A set from the watch for a row the running workout does not have (the exercise taken out
       // here meanwhile, a routine changed since the watch last heard): the workout gets the row with
       // the set in it, the exercise built as adding it by hand builds it. Not for an exercise this phone does not know.
-      ensureSet: (where, fields) => {
+      ensureSet: (where, fields, opts) => {
         let ok = false
         useStore.getState().update(s => {
-          ok = ensureWatchSet(s, where, exId => (EXIDX[exId] ? buildSessionEntry(s, exId, pickedExerciseConfig(exId, undefined, s), null, null) : null), fields)
+          ok = ensureWatchSet(s, where, exId => (EXIDX[exId] ? buildSessionEntry(s, exId, pickedExerciseConfig(exId, undefined, s), null, null) : null), fields, null, opts)
         })
         return ok
       },

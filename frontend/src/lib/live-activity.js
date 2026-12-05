@@ -39,7 +39,7 @@ import { t } from './i18n.js'
 import { exerciseNameText, fmtNum } from './format.js'
 import { supersetUnits, fmtSec, fmtMetres } from './history.js'
 import { viewRow, exUnitOf } from './ex-unit.js'
-import { estimatedRepsForKeys } from './reps-forecast.ts'
+import { canReplayRepForecast } from './reps-forecast.ts'
 import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited, stampAdpZero, stampAdpUnverified, WEIGHT_ORIGIN_MANUAL, sidOk, uniqueRowBySid } from './workout-model.js'
 import { convertStoredLoad } from './units.js'
 import { newerAdpEdit } from './watch-sync.js'
@@ -228,7 +228,7 @@ function snapshotWeight (S, exId, w, from) {
  * Completed facts are left alone. A weight that was not captured, or a zero nobody entered,
  * proves nothing: only the intended zero is cleared, never turned into a logged fact.
  */
-export function applyLiveSnapshot (s, idx, setIdx, snapshot, side = null) {
+export function applyLiveSnapshot (s, idx, setIdx, snapshot, side = null, blankR = []) {
   const e = s?.active?.entries?.[idx]
   const row = e?.sets?.[setIdx]
   if (!row || e.planned?.policy !== 'adp' || isWarmupRow(row)) return false
@@ -251,7 +251,7 @@ export function applyLiveSnapshot (s, idx, setIdx, snapshot, side = null) {
   }
   if (num(snap?.v) != null) writeRating(fact, snap.f, snap.v)
   stampAdpUnverified(fact, w, num(snap?.r))
-  if (num(snap?.r) != null) {
+  if (num(snap?.r) != null && !blankR.includes(side || 'set')) {
     fact.r = Math.max(0, Math.round(snap.r))
     if (perSide) e.sets[setIdx] = markAdpRepEdited(syncSideAggregate(row), side)
     else e.sets[setIdx] = markAdpRepEdited(row)
@@ -577,7 +577,7 @@ export function applyAdjust (s, idx, setIdx, field, value, ev = {}) {
     // already entered its displayed draft, even if comparable history changed.
     const useForecast = forecast && eo.sid && row.sid === eo.sid && Number.isInteger(v) && v > 0 && forecast.r === v &&
       forecast.unit === (s.unit === 'lb' ? 'lb' : 'kg') && matched &&
-      (perSide ? rSides === keys.join('') : !rSides) && estimatedRepsForKeys(s, idx, setIdx, keys, forecast.w) !== null
+      (perSide ? rSides === keys.join('') : !rSides) && canReplayRepForecast(s, idx, setIdx, keys, forecast.w)
     next = useForecast ? (perSide ? withNumbers(row, { r: v, rSides }) : { ...row, r: v }) : row
     for (const key of eo.revealR) {
       const at = perSide ? (key === 'L' || key === 'R' ? key : undefined) : key === 'set' ? null : undefined
@@ -688,12 +688,13 @@ export function applyLiveEvents (events, getState) {
           !set.sides[k].done && (!(snapshot?.L || snapshot?.R) || (snapshot[k] && snapshot[k].d !== true))
           && !newerAdpEdit(set, k, at)) : null
         if (!adp || (sides ? sides.length > 0 : !newerAdpEdit(set, null, at))) {
+          const blankR = Array.isArray(ev.blankR) && !A.backfill ? ev.blankR : []
           handlers.setDone(idx, i, {
             at,
             ...(typeof effort === 'boolean' ? { effort } : {}),
-            ...(adp ? { beforeTick: (s, side) => applyLiveSnapshot(s, idx, i, snapshot, side),
+            ...(adp ? { beforeTick: (s, side) => applyLiveSnapshot(s, idx, i, snapshot, side, blankR),
               ...(sides ? { sides } : {}) } : {}),
-            ...(Array.isArray(ev.blankR) && !A.backfill ? { blankR: ev.blankR } : {}),
+            ...(blankR.length ? { blankR } : {}),
           })
         }
       }

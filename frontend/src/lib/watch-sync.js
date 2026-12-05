@@ -46,7 +46,7 @@ import { loadOf, MUSCLES, MUSCLE_NAME } from './muscles.js'
 import { modeOf, setLabel, effectiveRoutineIds, isBw, isPerSide, EFFORT, effortOf } from './history.js'
 import { isWarmupRow, isSideSet, syncSideAggregate, stampAdpZero, stampAdpUnverified, sidOk, needsSetIds, ensureSetIds, rowBySid, deferRemovedAdpRows, uniqueRowBySid } from './workout-model.js'
 import { estimatedRepsForRow } from './reps-forecast.ts'
-import { hasSuggestedReps, hidesSuggestedReps } from './workout-controls.js'
+import { hasSuggestedReps, hidesSuggestedReps, tracksRepEntry, withBlankReps } from './workout-controls.js'
 import { bestSetFor } from './exercise-history.js'
 import { weightIncrement, lastEntryForPlan, stampAdpAnchor } from './progression.js'
 import { sessionHistory } from './backfill.js'
@@ -863,8 +863,9 @@ function applyEach (events, getState, now = Date.now()) {
             // count is also factual evidence, not an inferred prescription.
             const entered = e.planned?.policy === 'adp' && !A.backfill && row.repEntered?.[side || 'set'] === true
               ? num(side ? row.sides?.[side]?.r : row.r) : null
-            const r = ev.blankR === true && (A.backfill || !hasSuggestedReps(row, side)) ? entered : num(ev.r)
-            handlers.setDone(hit[0], hit[1], { w, ...(e.planned?.policy === 'adp' && num(ev.w) != null && w == null ? { weightUnverified: true } : {}), r, at: num(ev.at), hr: sanitizeHr(ev.hr), ...extraOf(ev), ...zeroOf(ev), ...(ev.restEnd === 0 || num(ev.restEnd) ? { restEnd: num(ev.restEnd) } : {}) })
+            const blank = ev.blankR === true && !A.backfill && hasSuggestedReps(row, side)
+            const r = ev.blankR === true && !blank ? entered : num(ev.r)
+            handlers.setDone(hit[0], hit[1], { w, ...(e.planned?.policy === 'adp' && num(ev.w) != null && w == null ? { weightUnverified: true } : {}), r, ...(blank && r === 0 ? { blankR: true } : {}), at: num(ev.at), hr: sanitizeHr(ev.hr), ...extraOf(ev), ...zeroOf(ev), ...(ev.restEnd === 0 || num(ev.restEnd) ? { restEnd: num(ev.restEnd) } : {}) })
           }
         }
         // The workout here has no such row: the exercise was taken out on the phone while the watch
@@ -873,7 +874,7 @@ function applyEach (events, getState, now = Date.now()) {
         // workout gets the row with the set in it, in one change (ensureWatchSet), as a set for a
         // workout already saved does. Only an exercise this phone does not know is let go of.
         else if (hit !== false && !badSid && !A.editingWorkoutId && appHandlers?.ensureSet) {
-          appHandlers.ensureSet(whereOf(ev, A.id), tickFields(ev))
+          appHandlers.ensureSet(whereOf(ev, A.id), tickFields(ev), { blankR: !A.backfill && ev.blankR === true })
           // The rest the watch started for it is the phone's too, as for a set the screen ticks.
           if (uiRef && (ev.restEnd === 0 || num(ev.restEnd))) {
             const t = uiRef.getState().timer
@@ -1560,6 +1561,8 @@ export function patchSetIn (s, where, fields, stamp, { ifNewer = null, recount =
     if (blankR && !hasSuggestedReps(set, side)) {
       if (adp && set.repEntered?.[side || 'set'] === true && Number.isFinite(cur.r)) f.r = cur.r
       else delete f.r
+    } else if (blankR && f.done === true && f.r === 0 && s.active?.id === wid && tracksRepEntry(s)) {
+      Object.assign(set, withBlankReps(set, [side || 'set']))
     }
     // A warm-up whose numbers the watch changed is set by hand, as on the phone (#525).
     // A current phone suggestion is not evidence of what a delayed watch tick saw.

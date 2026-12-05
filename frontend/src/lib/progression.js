@@ -18,7 +18,7 @@
 
 import { modeOf, repStep, rerampWarmups, isBw, isPerSide, barFloor, entryExcluded, entryRoutineId, lastAcrossRoutines, lastEntryFor, restPauseGoal } from './history.js'
 import { EXIDX, isAssisted, isLoadedEq, isBodyweightEq, defaultIncrement } from './exercises.js'
-import { isWarmupRow, isSideSet, syncSideAggregate, makeSideSet, isRestPauseSet, isFailureSet, setType, WEIGHT_ORIGIN_MANUAL } from './workout-model.js'
+import { isWarmupRow, isSideSet, syncSideAggregate, makeSideSet, freshSetSeed, isRestPauseSet, isFailureSet, setType, WEIGHT_ORIGIN_MANUAL } from './workout-model.js'
 import { rirOf } from './effort.js'
 import { normalizeRepRange } from './rep-range.js'
 import { targetRirOf } from './target-rir.ts'
@@ -563,8 +563,8 @@ function adpRepHints(anchor, cfg) {
   return { total, L: per, R: per }
 }
 
-function adpOpenReps(row, hint) {
-  if (row.done || row.adpReps?.manual) return row
+function adpOpenReps(row, hint, entered = row.repEntered?.set) {
+  if (row.done || entered || row.adpReps?.manual) return row
   const prior = row.adpReps
   if (hint == null && !prior) return row
   const before = prior ? prior.before : row.r
@@ -579,18 +579,18 @@ function adpOpenReps(row, hint) {
 }
 
 // Clear only ADP-owned live provenance when an entry leaves the policy.
-function adpLeaveWeight(row) {
+function adpLeaveWeight(row, entered = row?.repEntered?.set) {
   if (!row) return row
   const openEvidence = !row.done && (row.adpZero === true || row.adpZeroIntent === true || typeof row.adpEffort === 'boolean' || row.adpUnverified === true)
   if (isSideSet(row)) {
-    const L = adpLeaveWeight(row.sides.L), R = adpLeaveWeight(row.sides.R)
+    const L = adpLeaveWeight(row.sides.L, row.repEntered?.L), R = adpLeaveWeight(row.sides.R, row.repEntered?.R)
     if (L === row.sides.L && R === row.sides.R && !row.adpWeight && !row.adpReps && !row.adpAnchor && !openEvidence) return row
     const { adpWeight, adpReps, adpAnchor, ...kept } = row
     if (openEvidence) { delete kept.adpZero; delete kept.adpZeroIntent; delete kept.adpEffort; delete kept.adpUnverified }
     return syncSideAggregate({ ...kept, sides: { L, R } })
   }
   if (!row.adpWeight && !row.adpReps && !row.adpAnchor && !openEvidence) return row
-  const { adpWeight, adpReps, adpAnchor, ...kept } = adpOpenReps(adpOpenWeight(null, null, row, null), null)
+  const { adpWeight, adpReps, adpAnchor, ...kept } = adpOpenReps(adpOpenWeight(null, null, row, null), null, entered)
   if (!kept.done) { delete kept.adpZero; delete kept.adpZeroIntent; delete kept.adpEffort; delete kept.adpUnverified }
   return kept
 }
@@ -613,7 +613,7 @@ export function applyAdpLiveWeights(S) {
   if (!active || active.editingWorkoutId) return
   for (const entry of active.entries || []) {
     if (entry.planned?.policy !== 'adp') {
-      if (entry.sets) entry.sets = entry.sets.map(adpLeaveWeight)
+      if (entry.sets) entry.sets = entry.sets.map(row => adpLeaveWeight(row))
       if (entry.planned) delete entry.planned.adpGoal
       if (entry.plan && Object.hasOwn(entry.plan, 'liveWhy')) {
         const { liveWhy: _, ...kept } = entry.plan
@@ -647,8 +647,8 @@ export function applyAdpLiveWeights(S) {
     entry.sets = (entry.sets || []).map(row => {
       const d = !isWarmupRow(row) && setType(row) === 'straight' && !setBandsOf(row).length ? decision : null
       if (!isSideSet(row)) return adpOpenReps(adpOpenWeight(S, entry.id, row, d?.remaining), d ? hints.total : null)
-      const L = adpOpenReps(adpOpenWeight(S, entry.id, row.sides.L, d?.sides ? d.sides.L.remaining : d?.remaining), d ? hints.L : null)
-      const R = adpOpenReps(adpOpenWeight(S, entry.id, row.sides.R, d?.sides ? d.sides.R.remaining : d?.remaining), d ? hints.R : null)
+      const L = adpOpenReps(adpOpenWeight(S, entry.id, row.sides.L, d?.sides ? d.sides.L.remaining : d?.remaining), d ? hints.L : null, row.repEntered?.L)
+      const R = adpOpenReps(adpOpenWeight(S, entry.id, row.sides.R, d?.sides ? d.sides.R.remaining : d?.remaining), d ? hints.R : null, row.repEntered?.R)
       return L === row.sides.L && R === row.sides.R ? row : syncSideAggregate({ ...row, sides: { L, R } })
     })
   }
@@ -1651,17 +1651,12 @@ export function applyPrescription(sets, p, step = 2.5, floor = 0, assisted = fal
     // would both invent work and never terminate the loop. Leave the entry untouched.
     if (!workRows.length) return rerampWarmups(out, step, floor, assisted)
     const seed = workRows[workRows.length - 1]
-    // A freshly appended row hasn't been performed, so it never inherits a seed's already-
-    // logged drops/clusters — that would invent extra work the row never actually did. Its
-    // `type` is kept: that's the exercise's plan (every set is a drop-set/rest-pause), not
-    // something this particular row logged.
-    const { drops, clusters, adpZero, adpEffort, adpAnchor, adpUnverified, ...plainSeed } = seed
     while (out.filter(s => !isWarmupRow(s)).length < p.sets) {
       if (isSideSet(seed)) {
         const row = makeSideSet({ w: p.weight ?? seed.w, r: p.reps ?? seed.r })
         out.push(syncSideAggregate({ ...row, sides: Object.fromEntries(['L', 'R'].map(side =>
           [side, prescribeWeight(row.sides[side], p.sides?.[side]?.weight ?? p.weight)])) }))
-      } else out.push(prescribeWeight({ ...plainSeed, done: false }, p.weight))
+      } else out.push(prescribeWeight(freshSetSeed(seed), p.weight))
     }
   }
   // Triple progression's per-set aims, one per open work row in order (the rows grown above

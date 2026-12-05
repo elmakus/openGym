@@ -62,11 +62,13 @@ describe('applying the Coach’s changes to the workout in progress', () => {
     e.sets = [
       row(14, 10, true),
       row(0, 12),
-      row(0, 12, true, { adpZero: true, adpEffort: true, adpAnchor: true }),
+      row(0, 12, true, { repEntered: { set: true }, adpReps: { manual: true }, eat: 20, note: 'last set',
+        adpZero: true, adpEffort: true, adpAnchor: true }),
     ]
     const p = proposal([{ type: 'sets', entry: 1, exId: CURL, sets: 2 }])
     expect(applyAdapt(S, p, ids(p)).applied).toEqual(['a0'])
     expect(S.active.entries[1].sets[3]).toEqual({ w: 0, r: 12, done: false })
+    expect(e.sets[2]).toMatchObject({ done: true, repEntered: { set: true }, adpReps: { manual: true }, eat: 20 })
   })
 
   it('reps and rest are today’s numbers only; the routine keeps its own', () => {

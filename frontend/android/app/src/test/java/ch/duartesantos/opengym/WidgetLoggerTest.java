@@ -49,6 +49,51 @@ public class WidgetLoggerTest {
     }
 
     @Test
+    public void logConfirmsTheScalarFallbackAtTheShownWeight() throws Exception {
+        JSONObject lg = logger().put("unit", "kg").put("revision", "eight");
+        JSONObject row = lg.getJSONArray("sets").getJSONObject(0);
+        row.put("sid", "bench").put("blankR", new JSONArray().put("set"));
+        row.getJSONObject("r").put("step", 1);
+        JSONObject[] event = new JSONObject[1];
+        JSONObject st = press(lg, null, "r-", "reveal", 1, null);
+        assertEquals("8", WidgetLogger.view(lg, st).rText);
+        press(lg, st, "log", "confirmed", 2, event);
+        assertEquals(60, event[0].getDouble("w"), 0);
+        assertEquals(8, event[0].getInt("r"));
+        assertFalse(event[0].has("blankR"));
+    }
+
+    @Test
+    public void refreshedHintKeepsOnlyTheSameRowsRepDraft() throws Exception {
+        JSONObject lg = logger().put("unit", "kg").put("revision", "ten");
+        JSONObject row = lg.getJSONArray("sets").getJSONObject(0);
+        row.put("sid", "bench").put("blankR", new JSONArray().put("set"));
+        row.getJSONObject("r").put("step", 1).put("v", 10);
+        JSONObject st = press(lg, null, "r+", "reveal", 0, null);
+        assertEquals("10", WidgetLogger.view(lg, st).rText);
+        st = press(lg, st, "w+", "weight", 0, null);
+        String oldButton = WidgetLogger.view(lg, st).identity;
+        row.getJSONObject("r").put("v", 12);
+        lg.put("revision", "twelve");
+        JSONObject refreshed = WidgetLogger.stateFor(lg, st);
+        assertEquals("10", WidgetLogger.view(lg, refreshed).rText);
+        assertEquals("60 kg", WidgetLogger.view(lg, refreshed).wText);
+        JSONObject[] event = new JSONObject[1];
+        WidgetLogger.press(lg, refreshed, oldButton, "log", "stale", 1, event);
+        assertNull(event[0]);
+        press(lg, refreshed, "log", "current", 2, event);
+        assertEquals(10, event[0].getInt("r"));
+        assertEquals("bench", event[0].getString("sid"));
+        row.put("sid", "replacement");
+        assertEquals("", WidgetLogger.view(lg, WidgetLogger.stateFor(lg, st)).rText);
+        row.remove("sid");
+        assertEquals("", WidgetLogger.view(lg, WidgetLogger.stateFor(lg, st)).rText);
+        row.put("sid", "bench");
+        lg.put("unit", "lb");
+        assertEquals("", WidgetLogger.view(lg, WidgetLogger.stateFor(lg, st)).rText);
+    }
+
+    @Test
     public void ordinaryForecastDraftKeepsItsRowIdentityAfterToggleAndRefresh() throws Exception {
         JSONObject lg = logger();
         JSONObject row = lg.getJSONArray("sets").getJSONObject(0);

@@ -345,6 +345,16 @@ export function markAdpRepEdited(row, side) {
   return syncSideAggregate({ ...row, sides: { L: mark('L'), R: mark('R') } })
 }
 
+// Coach and prescription growth reuse the seed and planned shape, not the source set's facts.
+export function freshSetSeed(row) {
+  const { sid, at, eat, planSec, repEntered, weightOrigin, adpWeight, adpReps, adpAnchor,
+    adpZero, adpZeroIntent, adpUnverified, adpEffort, rir, rpe, effort, failure, drops, clusters,
+    hr, restHr, note, media, video, ...seed } = row
+  seed.done = false
+  if (!isSideSet(seed)) return seed
+  return syncSideAggregate({ ...seed, sides: { L: freshSetSeed(seed.sides.L), R: freshSetSeed(seed.sides.R) } })
+}
+
 // Flip one side's done tick, resyncing the row's own done (true only when both sides are).
 export function toggleSide(row, side) {
   const base = objectOf(row)

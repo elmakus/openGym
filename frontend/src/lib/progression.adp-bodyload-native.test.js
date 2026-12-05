@@ -297,11 +297,13 @@ describe('intended zero is not a completed fact until the row is logged', () => 
   })
 
   it('does not copy proof from a completed row when a native prescription grows the plan', () => {
-    const factual = row(0, 8, { adpZero: true, adpEffort: true, adpAnchor: true })
+    const factual = row(0, 8, { repEntered: { set: true }, adpReps: { manual: true }, at: 12, eat: 20, note: 'last set',
+      adpZero: true, adpEffort: true, adpAnchor: true })
     const rows = applyPrescription([factual], { policy: 'double', kind: 'hold', sets: 2 })
     expect(rows[0]).toEqual(factual)
     expect(rows[1]).toMatchObject({ done: false, w: 0 })
     for (const key of ['adpZero', 'adpEffort', 'adpAnchor']) expect(rows[1]).not.toHaveProperty(key)
+    expect(rows[1]).toEqual({ w: 0, r: 8, done: false })
   })
 
   it('prescribes zero independently to only the correct limb', () => {

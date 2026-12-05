@@ -51,6 +51,22 @@ export function withEnteredReps(row, side) {
   return { ...row, repEntered: { ...row.repEntered, [side || 'set']: true } }
 }
 
+// Typing over a completed blank (even with the same zero) makes it an actual entry.
+export function canEnterReps(S, row, side) {
+  return tracksRepEntry(S) && (hasSuggestedReps(row, side) || row?.repEntered?.[side || 'set']?.beforeBlank != null)
+}
+
+export function withUndoneReps(row, side, hide) {
+  const key = side || 'set'
+  const seed = row.repEntered?.[key]?.beforeBlank
+  if (!hide || seed == null) return withEnteredReps(row, side)
+  const next = side ? setSideField(row, side, 'r', seed) : { ...row, r: seed }
+  const { [key]: _, ...entered } = row.repEntered
+  if (Object.keys(entered).length) next.repEntered = entered
+  else delete next.repEntered
+  return next
+}
+
 // A queued blank tick must not erase reps entered on another surface in the meantime.
 export function withBlankReps(row, keys) {
   if (!Array.isArray(keys)) return row
@@ -58,7 +74,10 @@ export function withBlankReps(row, keys) {
     const side = key === 'set' && !isSideSet(row) ? null : key === 'L' || key === 'R' ? key : undefined
     if (side === undefined || !hasSuggestedReps(row, side)) continue
     const r = numberInputValue('')
-    row = withEnteredReps(side ? setSideField(row, side, 'r', r) : { ...row, r }, side)
+    // A blank tick and a typed zero log the same number; only the blank has a seed to restore.
+    const beforeBlank = (side ? row.sides[side].r : row.r) ?? 0
+    row = side ? setSideField(row, side, 'r', r) : { ...row, r }
+    row.repEntered = { ...row.repEntered, [key]: { beforeBlank } }
   }
   return row
 }

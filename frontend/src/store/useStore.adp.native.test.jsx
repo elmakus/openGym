@@ -11,6 +11,7 @@ import { makeSideSet, setSideField, toggleSide, WEIGHT_ORIGIN_MANUAL } from '../
 import { plannedOf } from '../lib/progression.js'
 import { plannedConfigOf } from '../lib/session-start.js'
 import { addWatchSet } from '../lib/watch-sync.js'
+import { applyLiveEvents, liveActionEvent } from '../lib/live-activity.js'
 import { applyAdapt } from '../lib/coach-adapt.js'
 import { buildCompletedWorkout } from '../lib/finish-workout.js'
 import { withSessionTarget } from '../lib/session-targets.js'
@@ -53,6 +54,30 @@ beforeEach(() => {
 })
 
 describe('ADP through the native manual cascade', () => {
+  it.each(['fallback', 'forecast', 'Hide off'])('updates only inherited rep hints after an anchor correction (%s)', source => {
+    start([entry()])
+    update(s => {
+      s.wc.hideSuggestedRepsWidgets = source !== 'Hide off'
+      s.active.start = Date.UTC(2026, 11, 3, 12)
+      if (source === 'forecast') s.workouts = [1, 2].map(d => ({
+        id: 'past-' + d, start: s.active.start - d * 86400000, entries: [entry({ sets: [row({ done: true }), row({ done: true })] })],
+      }))
+    })
+    complete(0, { r: 10 })
+    expect(rows()[1].r).toBe(10)
+    const revealed = source === 'forecast' ? 14 : 10
+    if (source !== 'Hide off') {
+      const tap = liveActionEvent('rUp', state(), { workoutScreen: false })
+      expect(tap).toMatchObject({ sid: rows()[1].sid, value: revealed, revealR: ['set'] })
+      applyLiveEvents([tap], useStore.getState)
+      expect(rows()[1]).toMatchObject({ r: revealed, repEntered: { set: true }, done: false })
+    }
+    editReps(0, 6)
+    expect(rows().map(r => [r.w, r.r, r.done])).toEqual([
+      [50, 6, true], [45, source === 'Hide off' ? 8 : revealed, false], [45, 8, false],
+    ])
+  })
+
   it('lets a later manual row cascade without freezing the inherited rows after it', () => {
     start([entry({ sets: [row(), row(), row(), row()] })])
     complete(0, { r: 14, rir: 2 })
@@ -293,6 +318,19 @@ describe('ADP native explicit workout overrides', () => {
   const accept = changes => update(s => {
     const p = { kind: 'adapt', activeId: s.active.id, changes: changes.map((c, i) => ({ ...c, id: String(i), entry: 0, exId: '0025' })) }
     expect(applyAdapt(s, p, p.changes.map(c => c.id)).applied).toHaveLength(changes.length)
+  })
+
+  it('adds a fresh Coach set beside a revealed one through the native row allocator', () => {
+    start([entry({ sets: [row({ r: 10 })] })])
+    update(s => { s.wc.hideSuggestedRepsWidgets = true })
+    const tap = liveActionEvent('rUp', state(), { workoutScreen: false })
+    applyLiveEvents([tap], useStore.getState)
+    const shown = structuredClone(rows()[0])
+    expect(shown).toMatchObject({ r: 10, done: false, repEntered: { set: true } })
+    accept([{ type: 'sets', sets: 2 }])
+    expect(rows()[0]).toEqual(shown)
+    expect(rows()[1]).toEqual({ w: 50, r: 10, done: false, sid: expect.any(String) })
+    expect(rows()[1].sid).not.toBe(shown.sid)
   })
 
   it('keeps a Coach change accepted before the first logged set when that anchor recommends something else', () => {

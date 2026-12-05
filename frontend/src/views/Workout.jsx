@@ -6,7 +6,7 @@ import SwipeRow from '../components/SwipeRow.jsx'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { askLayout, shouldAskLayout } from '../components/LayoutPick.jsx'
-import { workoutControls, blankRepKeys, hasSuggestedReps, tracksRepEntry, hidesSuggestedReps, withBlankReps, withEnteredReps } from '../lib/workout-controls.js'
+import { workoutControls, blankRepKeys, canEnterReps, tracksRepEntry, hidesSuggestedReps, withBlankReps, withEnteredReps, withUndoneReps } from '../lib/workout-controls.js'
 import { liveTarget } from '../lib/live-tiles.js'
 import { numberInputValue } from '../lib/number-input.js'
 import { useUI } from '../store/useUI.js'
@@ -319,7 +319,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
         && row.sides?.[side]?.done && row.sides[side][field] != null)
         next.sides[side].eat = Math.max(Date.now(), limbStamp(row, side) + 1)
       const edited = field === 'r' && entry.planned?.policy === 'adp' && !isWarmupRow(row) ? markAdpRepEdited(next, side) : next
-      return field === 'r' && tracksRepEntry(S) && hasSuggestedReps(row, side) ? withEnteredReps(edited, side) : edited
+      return field === 'r' && canEnterReps(S, row, side) ? withEnteredReps(edited, side) : edited
     })
     update(s => inEntryUnit(s, entryIdx, e => {
       const prev = e.sets[i]?.sides?.[side]?.w
@@ -565,7 +565,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
     <div className={'stp ' + cls + (wc.steppers ? '' : ' plain')} role="group" aria-label={inSet(s, i, col.hd)}>
       {wc.steppers && <button aria-label={inSet(s, i, nameIn(col.hd, t('Decrease')))} onClick={() => bump(s, i, col, -1)}><Icon name="minus" /></button>}
       <span className="val"><NumberField decimal={col.dec} nullable={col.opt} value={col.f === 'r' && hidesSuggestedReps(S, s) ? '' : (viewOf(col, valueOf(col, s)) ?? '')} aria-label={inSet(s, i, col.hd)}
-        reportInput={col.f === 'w'} commitSame={col.f === 'r' && !editing && tracksRepEntry(S) && hasSuggestedReps(s)}
+        reportInput={col.f === 'w'} commitSame={col.f === 'r' && !editing && canEnterReps(S, s)}
         onChange={(v, meta) => onField(i, col.f, col.store ? col.store(v) : v, meta)} /></span>
       {wc.steppers && <button aria-label={inSet(s, i, nameIn(col.hd, t('Increase')))} onClick={() => bump(s, i, col, 1)}><Icon name="plus" /></button>}
     </div>
@@ -878,7 +878,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
     <div className={'stp ' + cls + (wc.steppers ? '' : ' plain')} role="group" aria-label={inSet(s, i, col.hd, side)}>
       {wc.steppers && <button aria-label={inSet(s, i, nameIn(col.hd, t('Decrease')), side)} onClick={() => sideBump(i, side, col, -1)}><Icon name="minus" /></button>}
       <span className="val"><NumberField decimal={col.dec} value={col.f === 'r' && hidesSuggestedReps(S, s, side) ? '' : (sd[col.f] ?? '')} aria-label={inSet(s, i, col.hd, side)}
-        reportInput={col.f === 'w'} commitSame={col.f === 'r' && !editing && tracksRepEntry(S) && hasSuggestedReps(s, side)}
+        reportInput={col.f === 'w'} commitSame={col.f === 'r' && !editing && canEnterReps(S, s, side)}
         onChange={(v, meta) => setSide(i, side, col.f, v, meta)} /></span>
       {wc.steppers && <button aria-label={inSet(s, i, nameIn(col.hd, t('Increase')), side)} onClick={() => sideBump(i, side, col, 1)}><Icon name="plus" /></button>}
     </div>
@@ -1688,7 +1688,7 @@ function ActiveWorkout() {
   // Clearing an optional field drops the key rather than storing null, so a set only carries
   // what was actually logged — in the session, in history and in a backup.
   const setField = (idx, i, field, v, meta) => mutEntry(idx, e => {
-    if (field === 'r' && !editing && tracksRepEntry(useStore.getState().S) && hasSuggestedReps(e.sets[i])) e.sets[i] = withEnteredReps(e.sets[i])
+    if (field === 'r' && !editing && canEnterReps(useStore.getState().S, e.sets[i])) e.sets[i] = withEnteredReps(e.sets[i])
     const prev = e.sets[i]?.w
     if (v == null && (field === 'rir' || field === 'rpe') && e.planned?.policy === 'adp'
       && e.sets[i].done && e.sets[i][field] != null) e.sets[i].eat = Math.max(Date.now(), setStamp(e.sets[i]) + 1)
@@ -2450,11 +2450,9 @@ function ActiveWorkout() {
       const e = s.active.entries[idx]
       const row = e.sets[i]
       if (m === 'reps' && !editing && tracksRepEntry(s) && (side ? row.sides[side].done : row.done)) {
-        e.sets[i] = withEnteredReps(row, side)
+        e.sets[i] = withUndoneReps(row, side, s.wc?.hideSuggestedReps)
       } else if (blankR?.includes(side || 'set')) {
-        // A blank tick logs its own zero, not the prescription: an ADP row's reps are edited.
-        const blanked = withBlankReps(row, [side || 'set'])
-        e.sets[i] = e.planned?.policy === 'adp' && !isWarmupRow(row) ? markAdpRepEdited(blanked, side || undefined) : blanked
+        e.sets[i] = withBlankReps(row, [side || 'set'])
       }
       // A per-side tick flips just that side; the row's own `done` (both sides) is then
       // recomputed by toggleSide, so every completion check below still reads a single boolean.
@@ -2618,7 +2616,6 @@ function ActiveWorkout() {
     const e = st.active?.entries?.[idx]
     let row = side ? e?.sets?.[i]?.sides?.[side] : e?.sets?.[i]
     if (editing || !row || modeAt(idx) !== 'reps') return toggle(idx, i, side, opts)
-    // A completed result stays visible if its tick is undone (including a set logged on a watch).
     if (row.done) return toggle(idx, i, side, opts)
     // An untouched blank is the same as clearing NumberField: log 0 through the normal
     // typo check and tick below, never the hidden prescription. No additional validation.
@@ -2651,7 +2648,7 @@ function ActiveWorkout() {
   // The time is the watch's: the phone may hear of the set much later (lib/finish-workout.js
   // sessionEnd reads the sets' times). The watch's Finish runs the phone's Finish and save.
   useEffect(() => bindWatchActions({
-    setDone: (idx, i, { w, r, sec, side, at, hr, rpe, rir, restEnd, zeroEntered, weightUnverified }) => {
+    setDone: (idx, i, { w, r, blankR, sec, side, at, hr, rpe, rir, restEnd, zeroEntered, weightUnverified }) => {
       if (useStore.getState().S.active?.editingWorkoutId) return   // a saved workout being edited is not the session
       const entry = useStore.getState().S.active?.entries?.[idx]
       const now = entry?.sets?.[i]
@@ -2684,6 +2681,9 @@ function ActiveWorkout() {
         return
       }
       const writeNumbers = en => {
+        if (wasDone && r != null && canEnterReps(useStore.getState().S, en.sets[i], oneSide)) {
+          en.sets[i] = withEnteredReps(en.sets[i], oneSide)
+        }
         const set = en.sets[i]
         if (!set) return
         if (adp) {
@@ -2698,7 +2698,7 @@ function ActiveWorkout() {
             stampAdpZero(next.sides[oneSide], prev, en.planned?.policy === 'adp', w === 0 && zeroEntered === true ? true : !wasDone ? false : undefined)
             en.sets[i] = syncSideAggregate(next)
           }
-          if (r != null) {
+          if (r != null && !blankR) {
             en.sets[i] = setSideField(en.sets[i], oneSide, 'r', r)
             if (en.planned?.policy === 'adp') en.sets[i] = markAdpRepEdited(en.sets[i], oneSide)
           }
@@ -2719,7 +2719,7 @@ function ActiveWorkout() {
           set.w = w
           stampAdpZero(set, prev, en.planned?.policy === 'adp', w === 0 && zeroEntered === true ? true : !wasDone ? false : undefined)
         }
-        if (r != null) { set.r = r; if (en.planned?.policy === 'adp') set.adpReps = { manual: true } }
+        if (r != null && !blankR) { set.r = r; if (en.planned?.policy === 'adp') set.adpReps = { manual: true } }
         if (sec != null) set.sec = sec   // a hold: the seconds it lasted on the watch
         if (eff) { delete set.rpe; delete set.rir; set[eff[0]] = eff[1] }
         if (adp) {
@@ -2732,6 +2732,7 @@ function ActiveWorkout() {
         const before = useUI.getState().timer
         toggleRef.current(idx, i, oneSide || undefined, {
           logEffort: null,
+          ...(blankR ? { blankR: [oneSide || 'set'] } : {}),
           ...(adp ? { beforeTick: s => inEntryUnit(s, idx, writeNumbers), loggedAt: at } : {}),
         })
         // The rest is the watch's: it ends when the one the watch started for this set ends (or

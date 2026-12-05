@@ -83,9 +83,7 @@ function comparablePlace(S: State, w: Workout, e: Entry, id: string) {
 const hasBands = (S: unknown, entry: Entry, row: SetRow, value: SetRow) =>
   usesBands(S, entry.id, cfgOf(entry)) || setBandsOf(row).length > 0 || setBandsOf(value).length > 0
 
-// Read-only estimate for one unfinished ordinary row, in the profile's stored weight unit.
-// Callers keep the existing seed when the result is null.
-export function estimatedRepsForRow(S: State, entryIndex: number, rowIndex: number, side: Side | null = null): number | null {
+function currentForecastRow(S: State, entryIndex: number, rowIndex: number, side: Side | null) {
   const active = S?.active
   const entry = active?.entries?.[entryIndex]
   const row = entry?.sets?.[rowIndex]
@@ -101,10 +99,26 @@ export function estimatedRepsForRow(S: State, entryIndex: number, rowIndex: numb
   const load = effectiveLoad(S, active, value, mode)
   if (load === null) return null
 
+  const rid = entryRoutineId(active, entry)
+  if (entriesForExercise(active, entry.id).filter((e: Entry) => entryRoutineId(active, e) === rid).length !== 1) return null
+  return { active, entry, ex, value, ordinal, mode, at, load, rid }
+}
+
+// History selected the count at the tap. Only the current row and captured load matter on replay.
+export function canReplayRepForecast(S: State, entryIndex: number, rowIndex: number, keys: (Side | 'set')[], load: number) {
+  return Number.isFinite(load) && keys.length > 0 && keys.every(key =>
+    currentForecastRow(S, entryIndex, rowIndex, key === 'set' ? null : key)?.value.w === load)
+}
+
+// Read-only estimate for one unfinished ordinary row, in the profile's stored weight unit.
+// Callers keep the existing seed when the result is null.
+export function estimatedRepsForRow(S: State, entryIndex: number, rowIndex: number, side: Side | null = null): number | null {
+  const current = currentForecastRow(S, entryIndex, rowIndex, side)
+  if (!current) return null
+  const { active, entry, ex, ordinal, mode, at, load } = current
   const id = entry.id
-  let rid = entryRoutineId(active, entry)
+  let rid = current.rid
   let selected = rid != null
-  if (entriesForExercise(active, id).filter((e: Entry) => entryRoutineId(active, e) === rid).length !== 1) return null
   const curve = curveFor(ex)
   const meaning = entryDbLoad(entry)
   const shape = JSON.stringify(workShape(entry, ordinal))

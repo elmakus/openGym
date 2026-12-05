@@ -98,6 +98,13 @@ it('reveals a matching forecast as a draft, preserves newer input, and logs thro
   expect(LA.liveActionEvent('rUp', revised, { workoutScreen: false }).value).toBe(11)
   expect(LA.applyAdjust(revised, 0, 0, 'r', reveal.value, reveal)).toBe(true)
   expect(revised.active.entries[0].sets[0]).toMatchObject({ r: 14, done: false, repEntered: { set: true } })
+  const fewer = make()
+  const queued = LA.liveActionEvent('rDown', fewer, { workoutScreen: false })
+  expect(queued.value).toBe(14)
+  fewer.workouts.pop()
+  expect(LA.liveActionEvent('rDown', fewer, { workoutScreen: false }).value).toBe(8)
+  LA.applyLiveEvents([queued], () => ({ S: fewer, update: fn => fn(fewer) }))
+  expect(fewer.active.entries[0].sets[0]).toMatchObject({ r: 14, done: false, repEntered: { set: true } })
   const unit = make(); unit.unit = 'lb'
   LA.applyAdjust(unit, 0, 0, 'r', reveal.value, reveal)
   expect(unit.active.entries[0].sets[0].r).toBe(8)
