@@ -1137,6 +1137,14 @@ describe('progression guidance', () => {
     expect(container.textContent).not.toContain('Target RIR 1–4')
     expect(container.querySelector('.progline').textContent).toContain('No heavier weight is available.')
   })
+  it('shows a fractional slot target alongside the programme RPE aim', async () => {
+    await mount([exercise('plain-bench', [false], {
+      planned: { sets: 1, reps: 10, rirMin: 1.25, rirMax: 9.9 },
+      plan: { kind: 'programme', why: ['Week 1'], prog: { rpe: 7 } },
+    })], 0, { targetRirEnabled: true, effort: 'rpe' })
+    expect(container.textContent).toContain('Target RPE 0.1–8.75')
+    expect(container.querySelector('.progline').textContent).toContain('aim for RPE 7')
+  })
 
   it('is a keyboard-accessible button that opens settings for the pressed grouped entry', async () => {
     const plan = {

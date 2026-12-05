@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { targetRirOf, targetRirLabel } from './target-rir.ts'
+import { setWeightDecimals } from './format.js'
+import { _setLangState } from './i18n-core.js'
 import { plannedOf, planChanged } from './progression.js'
 import { plannedConfigOf, buildSessionEntries } from './session-start.js'
 import { buildCompletedWorkout } from './finish-workout.js'
@@ -26,6 +28,24 @@ describe('target RIR is an optional plan, not actual effort', () => {
     expect(targetRirLabel(goal, 'rpe')).toBe('RPE 8–10')
     expect(targetRirLabel({ rirMin: 0, rirMax: 0 }, 'rir')).toBe('RIR 0')
     expect(targetRirLabel({}, 'rir')).toBe('')
+  })
+  it.each([1, 2])('shows the prescribed decimals at weight precision %i', decimals => {
+    setWeightDecimals(decimals)
+    try {
+      const exact = { rirMin: 1.25, rirMax: 1.25 }
+      expect(targetRirLabel(exact, 'rpe')).toBe('RPE 8.75')
+      expect(targetRirLabel(exact, 'rir')).toBe('RIR 1.25')
+      _setLangState('de', {}, null, null)
+      const close = { rirMin: 1.251, rirMax: 1.252 }
+      expect(targetRirLabel(close, 'rir')).toBe('RIR 1,251–1,252')
+      expect(targetRirLabel(close, 'rpe')).toBe('RPE 8,748–8,749')
+    } finally {
+      setWeightDecimals(1)
+      _setLangState('en', null, null, null)
+    }
+  })
+  it('keeps distinct bounds even when subtracting them from 10 would round to the same number', () => {
+    expect(targetRirLabel({ rirMin: 0, rirMax: 1e-16 }, 'rpe')).toBe('RPE 9.9999999999999999–10')
   })
   it('stamps a prescribed pair without changing existing plan grading', () => {
     const old = plannedOf(slot)

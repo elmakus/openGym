@@ -302,7 +302,17 @@ export function updateRoutine(S, routineId, patch) {
   const days = patch?.weekdays == null ? { days: null } : weekdaysOf(patch.weekdays)
   if (days.problem) problems.push({ field: 'weekdays', problem: days.problem })
   if (problems.length) return { problems }
-  if (next.ex !== old.ex) { next.ex = next.ex.map(s => ({ ...s })); cleanupSg(next.ex) }
+  if (next.ex !== old.ex) {
+    next.ex = next.ex.map(s => ({ ...s }))
+    cleanupSg(next.ex)
+    // Legacy PUT can refill a missing target, even from a different duplicate after a reorder.
+    const sameOrder = next.ex.every((s, i) => s.id === oldEx[i]?.id)
+    const targets = oldEx.filter(s => s?.rirMin !== undefined || s?.rirMax !== undefined)
+    for (const [i, slot] of next.ex.entries()) {
+      if (slot.rirMin !== undefined || slot.rirMax !== undefined) delete slot.rirClear
+      else if (sameOrder ? targets.includes(oldEx[i]) : targets.some(s => s.id === slot.id)) slot.rirClear = true
+    }
+  }
   const routines = [...S.routines]
   routines[i] = next
   S.routines = routines

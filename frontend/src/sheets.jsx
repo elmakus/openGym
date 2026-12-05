@@ -2988,9 +2988,9 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
         </Row>
       </div>
       {rirGoal && <div className="row cfgrow" style={{ marginBottom: 18 }}>
-        <Stepper label={t('From')} of={t('Target RIR')} value={rirGoal.rirMin} step={EFFORT.rir.step} min={0} max={rirGoal.rirMax}
+        <Stepper label={t('From')} of={t('Target RIR')} value={rirGoal.rirMin} step={EFFORT.rir.step} min={0} max={rirGoal.rirMax} keepOnBlank
           onChange={v => setC(x => ({ ...x, rirMin: Math.max(0, Math.min(x.rirMax, v)) }))} />
-        <Stepper label={t('To')} of={t('Target RIR')} value={rirGoal.rirMax} step={EFFORT.rir.step} min={rirGoal.rirMin} max={10}
+        <Stepper label={t('To')} of={t('Target RIR')} value={rirGoal.rirMax} step={EFFORT.rir.step} min={rirGoal.rirMin} max={10} keepOnBlank
           onChange={v => setC(x => ({ ...x, rirMax: Math.min(10, Math.max(x.rirMin, v)) }))} />
       </div>}
     </>}

@@ -1,5 +1,7 @@
 import { describe, test, expect } from 'vitest'
 import { createRoutine, updateRoutine, removeRoutine, weekdaysOf, routineWeekdays } from './routine-write.js'
+import { stampPut } from '../../../api/sync-stamps.js'
+import { mergeScoped, scopedState } from '../../../api/tokens.js'
 
 const base = () => ({
   unit: 'kg',
@@ -260,6 +262,49 @@ describe('bands on a slot (#1371)', () => {
 })
 
 describe('prescribed RIR through routine writes', () => {
+  test('an unstamped save reopens with only the requested occurrence cleared', () => {
+    const stored = base()
+    const [first, second] = stored.routines[0].ex
+    Object.assign(first, { rirMin: 0, rirMax: 0 })
+    const cleared = { ...second }
+    Object.assign(second, { rirMin: 0, rirMax: 2 })
+    stored.routines.push({ id: 'other', ex: [structuredClone(second)] })
+    const scopes = { plans: 'apply' }
+    const next = structuredClone(scopedState(stored, scopes))
+    const edit = updateRoutine(next, 'r1', { exercises: [
+      { exercise: '0025' }, { exercise: '0025', rir_min: null, rir_max: null },
+    ] })
+    expect(edit.problems).toBeUndefined()
+    const put = mergeScoped(stored, JSON.parse(JSON.stringify(next)), scopes)
+    const reopened = JSON.parse(JSON.stringify(stampPut(stored, put.next, { overRead: true })))
+    expect(reopened.routines[0].ex).toEqual([first, cleared])
+    expect(reopened.routines[1]).toEqual(stored.routines[1])
+  })
+  test('a stale clear respects the stored exercise list winner', () => {
+    const read = base()
+    read.routines[0]._f = { ex: 20 }
+    Object.assign(read.routines[0].ex[0], { rirMin: 0, rirMax: 2 })
+    const stored = structuredClone(read)
+    stored.routines[0]._f.ex = 21
+    Object.assign(stored.routines[0].ex[0], { reps: 8, rirMax: 4 })
+    updateRoutine(read, 'r1', { exercises: [
+      { exercise: '0025', rir_min: null, rir_max: null }, { exercise: '0025' },
+    ] })
+    expect(stampPut(stored, read, { overRead: true }).routines[0].ex).toEqual(stored.routines[0].ex)
+  })
+  test('clearing a moved duplicate does not copy its target onto the other occurrence', () => {
+    const stored = base()
+    const [first, second] = stored.routines[0].ex
+    const squat = { id: '0043', mode: 'reps', sets: 2, reps: 8 }
+    stored.routines[0].ex.splice(1, 0, squat)
+    const cleared = { ...second }
+    Object.assign(second, { rirMin: 1, rirMax: 2 })
+    const next = structuredClone(stored)
+    updateRoutine(next, 'r1', { exercises: [
+      { exercise: squat.id }, { exercise: first.id }, { exercise: second.id, rir_min: null, rir_max: null },
+    ] })
+    expect(stampPut(stored, next, { overRead: true }).routines[0].ex).toEqual([squat, first, cleared])
+  })
   test('sets, preserves and clears independent slot targets, including zero', () => {
     const S = base()
     const r = updateRoutine(S, 'r1', { exercises: [{ exercise: '0025', rir_min: 0, rir_max: 0 }, { exercise: '0025', rir_min: 1.5, rir_max: 3 }] })
@@ -271,7 +316,7 @@ describe('prescribed RIR through routine writes', () => {
     expect(next.routine.ex[1]).not.toHaveProperty('rirMin')
     expect(next.routine.ex[1]).not.toHaveProperty('rirMax')
   })
-  test.each([{ rir_min: 0 }, { rir_min: null, rir_max: 2 }, { rir_min: 3, rir_max: 2 }, { rir_min: -1, rir_max: 2 }, { rir_min: 0, rir_max: 11 }, { rir_min: '0', rir_max: 2 }])('rejects an invalid pair without any write: %j', goal => {
+  test.each([{ rir_min: 0 }, { rir_min: null, rir_max: 2 }, { rir_min: 3, rir_max: 2 }, { rir_min: -1, rir_max: 2 }, { rir_min: 0, rir_max: 11 }, { rir_min: '0', rir_max: 2 }, { rir_min: NaN, rir_max: 2 }, { rir_min: 0, rir_max: Infinity }])('rejects an invalid pair without any write: %j', goal => {
     const S = base(), before = JSON.stringify(S)
     const r = updateRoutine(S, 'r1', { exercises: [{ exercise: '0025', ...goal }] })
     expect(r.problems).toBeTruthy()

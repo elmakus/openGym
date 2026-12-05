@@ -764,6 +764,10 @@ export function stampPut(cur, next, { overRead = false, stamped = false, now = D
   const prevOwn = isMap(cur?._unstamped) ? cur._unstamped : null;
   delete next._unstamped;
   delete next._prior;
+  // Consume the routine writer's explicit clear on the submitted occurrence, before comparing stamps.
+  const clearTargets = stamped ? [] : list(next.routines).flatMap(r => list(r?.ex).filter(slot =>
+    slot?.rirClear === true && slot.rirMin === undefined && slot.rirMax === undefined));
+  for (const slot of clearTargets) delete slot.rirClear;
   if (cur && !reset) {
     const d = mergeDeletions(cur.deleted, next.deleted);
     if (d) next.deleted = d; else delete next.deleted;
@@ -774,7 +778,13 @@ export function stampPut(cur, next, { overRead = false, stamped = false, now = D
     if (e && Object.keys(e).length) next.edited = e; else delete next.edited;
     const before = !stamped && report ? content(next) : null;
     const repairs = !stamped && overRead ? new Map() : null;
-    if (!stamped) keepUnknown(cur, next, repairs);
+    if (!stamped) {
+      keepUnknown(cur, next, repairs);
+      for (const slot of clearTargets) {
+        delete slot.rirMin;
+        delete slot.rirMax;
+      }
+    }
     if (!stamped && overRead) {
       const fp = fingerprint(sent);
       const own = isMap(cur._unstamped) && cur._unstamped.fp === fp ? cur._unstamped : null;

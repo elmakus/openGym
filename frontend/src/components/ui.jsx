@@ -38,7 +38,7 @@ export const numWidthCh = s => Math.max(1, [...s].reduce((n, c) => n + (c === '.
 // logged 0 is a set taken to failure). Those clear back to null instead of snapping to 0.
 // `fit` sizes the field to the digits on screen instead of filling its cell — for the big
 // weight read-out, where the unit sits right beside the number.
-export function NumberField({ value, onChange, reportInput = false, commitSame = false, decimal = true, nullable = false, fit = false, step, className = '', onPaste, onKeyDown, ...rest }) {
+export function NumberField({ value, onChange, reportInput = false, commitSame = false, keepOnBlank = false, decimal = true, nullable = false, fit = false, step, className = '', onPaste, onKeyDown, ...rest }) {
   // Re-render on a language switch even under a memoised parent: the separator shown is the language's.
   useLang()
   const [draft, setDraft] = useState(null)
@@ -93,8 +93,10 @@ export function NumberField({ value, onChange, reportInput = false, commitSame =
     const n = numberInputValue(whole, nullable)
     const next = localiseNumber(s)
     if (next !== raw && next.length === raw.length && typeof e.target.selectionStart === 'number') caret.current = { el: e.target, at: e.target.selectionStart }
-    committed.current = n
+    const draftOnly = keepOnBlank && blank
+    committed.current = draftOnly ? value : n
     setDraft(s)
+    if (draftOnly) return
     if (reportInput) onChange(n, { blank })
     else onChange(n)
   }
@@ -217,7 +219,7 @@ export function Segmented({ options, value, onChange, className = '', tour, aria
 // `min` and `max` hold for the buttons at once, but for typing only once the field is left:
 // clamped on every keystroke, a field emptied to type a new number snapped to the minimum, and
 // the digits typed next landed after it (a 48 retyped as 75 saved 175).
-export function Stepper({ value, step = 1, min = 0, max = Infinity, onChange, reportInput = false, commitSame, decimal = true, className = '', label, unit, invalid = false, disabled = false, onStep, ariaLabel, display, of }) {
+export function Stepper({ value, step = 1, min = 0, max = Infinity, onChange, reportInput = false, commitSame, keepOnBlank, decimal = true, className = '', label, unit, invalid = false, disabled = false, onStep, ariaLabel, display, of }) {
   const clamp = v => Math.min(max, Math.max(min, v))
   const set = v => onChange(clamp(Math.round((v || 0) * 100) / 100))
   // Holding a button repeats the step; the latest value/step live in a ref so
@@ -268,7 +270,7 @@ export function Stepper({ value, step = 1, min = 0, max = Infinity, onChange, re
         {/* `display`: a word instead of the number at a special value ("Bar" for an empty bar), the
             +/- still step from `value`. */}
         {display != null ? <span className="stp-word">{display}</span>
-          : <NumberField value={value} decimal={decimal} step={step} onChange={onChange} reportInput={reportInput} commitSame={commitSame} disabled={disabled} aria-invalid={invalid ? 'true' : undefined}
+          : <NumberField value={value} decimal={decimal} step={step} onChange={onChange} reportInput={reportInput} commitSame={commitSame} keepOnBlank={keepOnBlank} disabled={disabled} aria-invalid={invalid ? 'true' : undefined}
             aria-label={ariaLabel || own || undefined} />}
         {display == null && unit && <i>{unit}</i>}
       </span>

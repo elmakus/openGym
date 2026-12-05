@@ -125,7 +125,7 @@ test('PUT /api/data: an older app\'s push does not wipe the records, and its del
 test('an older app saving a routine keeps the pyramid it does not know', () => {
   const cur = stored();
   cur.routines[0].ex = [
-    { id: '0025', sets: 4, mode: 'reps', reps: 12, weight: 40, pyramid: [12, 10, 8, 'max'], pyramidRest: [60, 90, 120, 0] },
+    { id: '0025', sets: 4, mode: 'reps', reps: 12, weight: 40, pyramid: [12, 10, 8, 'max'], pyramidRest: [60, 90, 120, 0], rirMin: 0, rirMax: 2 },
     { id: '0032', sets: 3, mode: 'reps', reps: 8, weight: 100, sg: 'g1' },
   ];
   const next = clone(cur);
@@ -135,7 +135,7 @@ test('an older app saving a routine keeps the pyramid it does not know', () => {
     { id: '0032', sets: 3, mode: 'reps', reps: 8, weight: 100 },  // it took the superset apart: that stays
   ];
   stampPut(cur, next, { overRead: true, stamped: false, now: NOW });
-  assert.deepEqual(next.routines[0].ex[0], { id: '0025', sets: 4, mode: 'reps', reps: 12, weight: 45, pyramid: [12, 10, 8, 'max'], pyramidRest: [60, 90, 120, 0] });
+  assert.deepEqual(next.routines[0].ex[0], { id: '0025', sets: 4, mode: 'reps', reps: 12, weight: 45, pyramid: [12, 10, 8, 'max'], pyramidRest: [60, 90, 120, 0], rirMin: 0, rirMax: 2 });
   assert.equal('sg' in next.routines[0].ex[1], false);
   assert.ok(next.routines[0]._f.ex >= NOW);   // its weight change is still an edit of its own
 });
