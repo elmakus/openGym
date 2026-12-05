@@ -11,6 +11,7 @@ import { useUI } from '../store/useUI.js'
 import { fmtDate, isoOf } from '../lib/format.js'
 import Modals from '../components/Modals.jsx'
 import { buildCompletedWorkout } from '../lib/finish-workout.js'
+import { pauseWorkout, resumeWorkout } from '../lib/workout-pause.js'
 import { exerciseMuscleSnapshot } from '../lib/muscles.js'
 import { setLang } from '../lib/i18n.js'
 
@@ -100,6 +101,29 @@ function openTrendSheet(workouts) {
   act(() => host.querySelector('[data-card="strength-trends"] button.lrow').click())
   return host.querySelector('#modal-root [role="dialog"]')
 }
+
+it('shows saved local days in the selected month after pauses cross midnight', () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 2, 31, 12) })
+  const workouts = ['2026-02-27', '2026-02-28', '2026-03-01', '2026-03-28', '2026-03-31'].map(d => {
+    const start = +new Date(`${d}T23:45:00`)
+    const active = { ...session(0, 60), id: d, d, start }
+    pauseWorkout(active, start + 5 * 60000)
+    resumeWorkout(active, start + 35 * 60000)
+    return buildCompletedWorkout(active, { end: start + 45 * 60000 })
+  })
+  mount(workouts, <Modals />)
+  try {
+    const card = host.querySelector('[data-card="strength-trends"]')
+    pickFrom(card, 'Period', '1 month')
+    act(() => card.querySelector('button.lrow').click())
+    const text = host.querySelector('#modal-root [role="dialog"]').textContent
+    expect(text).toContain('Sessions: 4')
+    expect(text).toContain('28 Feb 2026, 1 Mar 2026 → 28 Mar 2026, 31 Mar 2026')
+  } finally {
+    localStorage.removeItem('gym_strength_trends_months')
+    act(() => useUI.getState().closeAll())
+  }
+})
 
 function chestHistory(lifts) {
   return [4, 3, 2, 1].map((ago, i) => ({ ...session(ago, 0), entries: lifts.map(([id, r, early, recent]) =>

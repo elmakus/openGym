@@ -604,7 +604,7 @@ function StrengthTrendsCard({ S }) {
   const percent = new Intl.NumberFormat(dateLocale(), { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'exceptZero' })
   const result = change => change === null ? t('Insufficient data')
     : `${t(trendStatus(change))} · ${percent.format(trendRatio(change))}`
-  const dates = points => [...new Set(points.map(p => fmtDate(isoOf(new Date(p.at)), false, true)))].join(', ')
+  const dates = points => [...new Set(points.map(p => fmtDate(p.d, false, true)))].join(', ')
   const description = t('Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.', profileUnit(S))
   const details = group => useUI.getState().openSheet(close => <>
     <h2>{group.muscle ? t(MUSCLE_NAME[group.muscle]) : t('Other')}</h2>

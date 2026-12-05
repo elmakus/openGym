@@ -1,10 +1,12 @@
 import type { State, Entry, Workout, SetRow } from '../types/model.ts'
-import { entryExcluded, entryRoutineId, workoutAt } from './history.js'
+import { entryExcluded, entryRoutineId, workoutAt, workoutDay } from './history.js'
+import { isoOf } from './format.js'
 import { canonicalExId, exerciseOf, isBuiltinEx, isOneLimb } from './exercises.js'
 import { bodyLoadOf } from './bw-load.js'
 import { entryAs, entryDbLoad, isBellEx } from './dumbbells.js'
 import { entryContext, isGymSplit, matchesContext } from './gym-split.js'
 import { hasCompletedWork, isSideSet, isWarmupRow, modeForSet, setType } from './workout-model.js'
+import { legacySyncKey } from './workout-date.js'
 import { curveFor, forecastStart, loadMode, priorBodyweight } from './reps-forecast.ts'
 import { nuzzoFraction } from './nuzzo.ts'
 import { MUSCLES, primaryGroupsOf } from './muscles.js'
@@ -14,7 +16,7 @@ import { setBandsOf, usesBands } from './bands.js'
 import { plannedOf } from './progression.js'
 import { EXACT_STORE } from './units.js'
 
-interface Point { at: number; index: number }
+interface Point { at: number; d: string; index: number }
 type Gap = 'missingBodyweight' | 'incomparable'
 
 function endpoints(points: Point[]) {
@@ -44,6 +46,12 @@ export function trendStatus(change: number) {
 // A pause can move the saved start past a real tick. The tick bounds the weigh-in, not the workout date.
 function workoutForMassLookup(w: Workout): Workout {
   if (!Number.isFinite(w.start) || Object.hasOwn(w, 'adpBw')) return w
+  // The first move of an id-less record can freeze its old clock without stamping _f.start.
+  if (typeof w.id === 'string' && w.id.includes('|') && w.id !== legacySyncKey(w)) {
+    const [d, time] = w.id.split('|')
+    const start = new Date(Number(time)).getTime()
+    if (workoutDay({ d }) && Number.isFinite(start) && w.id === legacySyncKey({ d, start })) return w
+  }
   const start = forecastStart(w)
   let cutoff = start
   // A saved start correction retains old ticks, even when it only moved the time of day.
@@ -84,11 +92,11 @@ function trendLoad(ex: Exercise, mode: NonNullable<ReturnType<typeof loadMode>>,
   return mode === 'assisted' ? assistedLoad(mass, weight) : mass + weight
 }
 
-function firstObservation(S: State, bodyweight: () => number | null, entry: Entry, ex: Exercise, at: number, samePlace: boolean) {
+function firstObservation(S: State, bodyweight: () => number | null, entry: Entry, ex: Exercise, at: number, samePlace: boolean, equipmentKnown: boolean) {
   const explicitBell = entryDbLoad(entry) !== 'as'
-  const conflictingBell = explicitBell && !isBellEx(ex)
-  const eq = conflictingBell ? undefined : ex.eq
-  const e = explicitBell && !conflictingBell ? entryAs(entry, 'each') as Entry : entry
+  const known = equipmentKnown && (!explicitBell || isBellEx(ex))
+  const eq = known ? ex.eq : undefined
+  const e = explicitBell && known ? entryAs(entry, 'each') as Entry : entry
   const needsPair = e.target?.side || (isBuiltinEx(ex) && isOneLimb(ex))
   const laterSwitch = (S.edited?.[`bandEx.${e.id}`] ?? 0) > at
   const bandSetup = usesBands(laterSwitch ? {} : S, e.id, e.target) || setBandsOf(e.target).length > 0
@@ -96,13 +104,15 @@ function firstObservation(S: State, bodyweight: () => number | null, entry: Entr
   const weightedSetup = explicitBell || (typeof weight === 'number' && Number.isFinite(weight) && weight > 0)
   const pyramid = isPyramid(e.target) ? e.target?.pyramid : undefined
   const prefix: (string | boolean | number)[][] = []
-  let backoffOrdinal = isBackoff(e.target) ? 0 : null
-  let ordinary = 0
+  const backoff = isBackoff(e.target)
+  let work = 0
   let fallback
   for (const row of e.sets || []) {
     if (isWarmupRow(row)) continue
-    if (backoffOrdinal !== null) backoffOrdinal++
+    work++
     const side = isSideSet(row)
+    // Every work row occupies a pyramid position, even an unchecked drop or rest-pause.
+    if (pyramid) prefix.push([pyramidTargetAt(pyramid, work - 1), side])
     const limbs = side ? [row.sides!.L, row.sides!.R] : [row]
     const type = setType(row), rowMode = modeForSet(row, e.target)
     if (type !== 'straight' || row.cluster || rowMode !== 'reps') {
@@ -116,15 +126,13 @@ function firstObservation(S: State, bodyweight: () => number | null, entry: Entr
       }
       continue
     }
-    // A pyramid also distinguishes the planned rep targets through this position.
-    if (pyramid) prefix.push([pyramidTargetAt(pyramid, ordinary++), side])
     if (!hasCompletedWork(row)) continue
     if (!samePlace) return 'otherPlace'
     // Chips and plan defaults do not record a band selection. A bare scalar in that context is ambiguous.
     const bands = setBandsOf(row).length > 0 || (side && limbs.some(v => setBandsOf(v).length > 0))
     const ambiguous = bandSetup && !(weightedSetup && limbs.every(v => typeof v.w === 'number' && v.w > 0))
-    const mode = conflictingBell || ambiguous ? null : loadMode(e, ex, limbs[0]!)
-    const loadShape = [bands ? 'bands' : mode, explicitBell, side || !!e.target?.side, backoffOrdinal]
+    const mode = known && !ambiguous ? loadMode(e, ex, limbs[0]!) : null
+    const loadShape = [bands ? 'bands' : mode, explicitBell, side || !!e.target?.side, backoff ? work : null]
     const indexFor = (v: SetRow) => {
       if (!mode || bands || (!side && (row.sides || needsPair))) return null
       if (v.done !== true || typeof v.r !== 'number' || v.r <= 0 || row.adpUnverified === true || v.adpUnverified === true ||
@@ -149,55 +157,86 @@ function firstObservation(S: State, bodyweight: () => number | null, entry: Entr
 interface Chain {
   key: string; id: string; name: string; catalogue?: Exercise; eq?: string
   place: ReturnType<typeof entryContext>; gym: string | null
-  muscles: string[]; shape: string; points: (Point & { plan?: string })[]
+  muscles: string[]; shape: string; points: (Point & { plan?: string; dated?: boolean })[]
   reasons: Set<Gap>
   missingOnOtherPlan?: boolean
   knownBrand: string; knownFirst?: boolean
-  repeated: boolean; plan?: string
+  rid: string | null; repeated: boolean; plan?: string; rank: number; copies: number; possiblyCompacted?: boolean
 }
 
 const archivedCustom = (e: Entry) => e.muscleSnapshot && Object.keys(e.muscleSnapshot).length > 0 && isBuiltinEx(exerciseOf(e.id))
 
-// The frozen request, not the prescribed target or the weight the lifter actually used.
-const planKey = (p: Entry['planned']) => p && JSON.stringify([p.sets, p.reps, p.repsMin, p.setsMax, p.weight])
+// Only the frozen request and saved setup, never a prescribed or achieved weight.
+const planKey = (p: Entry['planned'], target: Entry['target']) => p && JSON.stringify([
+  p.sets, p.reps, p.repsMin, p.setsMax, p.weight, !!target?.side, isPyramid(target) ? target?.pyramid : null,
+])
 
-// Only use plan numbers to distinguish known repeats. Finish can drop an entire unticked occurrence.
-function routineSlot(S: State, w: Workout, occurrences: Entry[], e: Entry, rid: string | null, key?: string, first?: boolean) {
+// Deferred ADP occurrences occupy gaps in entries (watch-sync.js restoreDeferredAdpEntry).
+// An explicitly removed occurrence is evidence of a peer, but has no original position.
+function orderAmongPeers(w: Workout, e: Entry, peers: Entry[]) {
+  const index = w.entries.indexOf(e)
+  let before = 0
+  for (const peer of peers) {
+    const visible = w.entries.indexOf(peer)
+    if (visible >= 0) {
+      if (visible < index) before++
+    } else {
+      const pos = peer.position
+      if (peer.removed || typeof pos !== 'number' || !Number.isInteger(pos) || pos < 0 || !Array.isArray(w.adpDeferred)) return
+      const earlier = w.adpDeferred.filter(p => Number.isInteger(p?.position) && p.position < pos).length
+      if (pos - earlier <= index) before++
+    }
+  }
+  return before
+}
+
+function routineSlot(S: State, w: Workout, occurrences: Entry[], e: Entry, rid: string | null, setupAt: number, key?: string, first?: boolean) {
   if (!rid || !e.id) return
   const ex = exerciseOf(e.id)
   const sameExercise = (id: string) => id === e.id || (ex && exerciseOf(id) === ex)
   const peers = occurrences.filter(other => other && other !== e && sameExercise(other.id) &&
     !archivedCustom(other) && entryRoutineId(w, other) === rid)
-  if (!key && peers.some(other => other.planned)) return 'ambiguous'
-  if (key && first !== true && peers.some(other => !(first === false && other.planned?.first === true) &&
-    (!other.planned || planKey(other.planned) === key))) return 'ambiguous'
+  const candidates = peers.filter(other => first !== true && !(first === false && other.planned?.first === true))
+  if ((!key && peers.some(other => other.planned)) || (key && candidates.some(other => !other.planned))) return { kind: 'ambiguous' }
+  const tied = key ? candidates.filter(other => planKey(other.planned, other.target) === key) : []
+  const copies = tied.length + 1
 
   // A routine edited later (or never dated) cannot identify slots in an older workout.
   const routine = S.routines?.find(r => r.id === rid)
   const since = routine?._f?.ex ?? routine?._ts
-  if (Array.isArray(routine?.ex) && typeof since === 'number' && since > 0 && since <= (w.start ?? Date.parse(`${w.d}T00:00:00`))) {
+  let dated = false
+  if (Array.isArray(routine?.ex) && typeof since === 'number' && since > 0 && since <= setupAt) {
     const slots = routine.ex.filter(slot => sameExercise(slot.id))
-    if (slots.length === 1 && !peers.length) return 'single'
+    if (slots.length === 1 && !peers.length) return { kind: 'single', dated: true }
     if (slots.length > 1) {
-      const matches = slots.filter(slot => !(first === false && slot === routine.ex[0]) && planKey(plannedOf(slot)) === key)
-      return matches.length === 1 || (first === true && matches.length > 0) ? 'repeated' : 'ambiguous'
+      const matches = slots.filter(slot => !(first === false && slot === routine.ex[0]) && planKey(plannedOf(slot), slot) === key)
+      if (!matches.length || (first !== true && matches.length !== copies)) return { kind: 'ambiguous' }
+      dated = true
     }
   }
-  if (key && peers.length) return 'repeated'
+  if (key && (peers.length || dated)) {
+    const rank = orderAmongPeers(w, e, tied)
+    if (rank === undefined) return { kind: 'ambiguous' }
+    return { kind: 'repeated', copies, rank, dated }
+  }
 }
 
 /** All values are in the profile's stored unit, including exercises pinned to another display unit. */
 export function strengthTrends(S: State, months: number, today: Date) {
   const year = today.getFullYear(), month = today.getMonth()
-  const end = +new Date(year, month, today.getDate() + 1)
+  const end = isoOf(today)
   const last = new Date(year, month - months + 1, 0).getDate()
-  const start = months ? +new Date(year, month - months, Math.min(today.getDate(), last)) : -Infinity
-  const sessions = (S.workouts || []).map(w => ({ w, at: workoutAt(w) }))
-    .filter(({ w, at }) => at >= start && at < end &&
-      (!S.active?.id || w.id !== S.active.id || w.id === S.active.editingWorkoutId))
-    .sort((a, b) => b.at - a.at)
+  const start = months ? isoOf(new Date(year, month - months, Math.min(today.getDate(), last))) : ''
+  const sessions = (S.workouts || []).flatMap(w => {
+    const d = workoutDay(w)
+    if (!d || d < start || d > end || (S.active?.id && w.id === S.active.id && w.id !== S.active.editingWorkoutId)) return []
+    // workoutDay could only recover a malformed day from an actual start.
+    return [{ w, d, at: d === w.d ? workoutAt(w) : Number(w.start) }]
+  }).sort((a, b) => b.at - a.at)
   const chains = new Map<string, Chain>()
-  for (const { w, at } of sessions) {
+  for (const { w, at, d } of sessions) {
+    // With no recorded clock, only a setup already in effect at the start of the day is certain.
+    const setupAt = Number.isFinite(w.start) ? at : Date.parse(`${d}T00:00:00`)
     let mass: number | null | undefined
     const bodyweight = () => {
       if (mass === undefined) mass = priorBodyweight(S, workoutForMassLookup(w))
@@ -207,7 +246,7 @@ export function strengthTrends(S: State, months: number, today: Date) {
     const occurrences: Entry[] = Array.isArray(w.adpDeferred)
       ? entries.concat(w.adpDeferred.filter(e => e && !e.rowRemoval)) : entries
     // Pick once per session, in logged order. Prefer a measurable occurrence to a missing load.
-    const picked = new Map<string, { chain: Chain; value: number | Gap; brand: string; first?: boolean; plan?: string }>()
+    const picked = new Map<string, { chain: Chain; value: number | Gap; brand: string; first?: boolean; plan?: string; dated?: boolean }>()
     const observedChains = new Set<Chain>()
     for (const e of entries) {
       if (!e?.id || entryExcluded(w, e)) continue
@@ -229,32 +268,43 @@ export function strengthTrends(S: State, months: number, today: Date) {
       const samePlace = !chain || ((!brand || !chain.knownBrand || brand === chain.knownBrand) &&
         (sameGym || (!archived && isGymSplit(S, id))) &&
         (matchesContext(place, chain.place) || (sameGym && !place.brand && !chain.place.brand)))
-      const sample = firstObservation(S, bodyweight, observed, ex, at, samePlace)
-      if (!sample) continue
-      if (chain) observedChains.add(chain)
-      if (sample === 'otherPlace') continue
-      const plan = planKey(e.planned)
+      const eqSince = catalogue?._f?.eq
+      const equipmentKnown = eqSince === undefined || (typeof eqSince === 'number' && eqSince <= setupAt)
+      const sample = firstObservation(S, bodyweight, observed, ex, at, samePlace, equipmentKnown)
+      if (sample && chain) observedChains.add(chain)
+      if (sample === 'otherPlace' || (chain && chain.rid !== rid)) continue
+      if (!sample && (!chain || !samePlace)) continue
+      const plan = planKey(e.planned, e.target)
       // On A+B, B's first slot is stamped false even if it would lead B alone.
       const lead = w.routineIds?.[0] ?? w.routineId
       const position = (!lead || lead === rid) && typeof e.planned?.first === 'boolean' ? e.planned.first : undefined
-      const slot = routineSlot(S, w, occurrences, observed, rid, plan, position)
-      const first = slot === 'single' ? undefined : position
+      const slot = routineSlot(S, w, occurrences, observed, rid, setupAt, plan, position)
+      const first = slot?.kind === 'single' ? undefined : position
       if (first !== undefined && chain?.knownFirst !== undefined && first !== chain.knownFirst) continue
-      const shape = JSON.stringify([sample.eq, ...sample.loadShape, sample.prefix, rid, slot === 'ambiguous'])
+      const copies = slot?.copies ?? 1, rank = slot?.rank ?? 0
+      // Both requests survived Finish even if neither performed the latest work shape.
+      if (chain && plan === chain.plan && copies > chain.copies) {
+        chain.repeated = true
+        chain.possiblyCompacted = true
+      }
+      if (!sample) continue
+      const shape = JSON.stringify([sample.eq, ...sample.loadShape, sample.prefix, slot?.kind === 'ambiguous'])
       if (chain && shape !== chain.shape) continue
-      if (chain && slot === 'repeated') chain.repeated = true
+      if (chain && slot?.kind === 'repeated') chain.repeated = true
       if (chain?.repeated && chain.plan !== plan) continue
-      const value = slot === 'ambiguous' ? 'incomparable' : sample.value
+      if (chain && (rank !== chain.rank || copies !== chain.copies)) continue
+      const value = slot?.kind === 'ambiguous' ? 'incomparable' : sample.value
       if (typeof value === 'number' || !picked.has(key)) picked.set(key, {
         chain: chain || { key, id, catalogue, name: ex.n || id, eq: sample.eq, place, gym: w.gym?.name || place.gym,
-          muscles: primaryGroupsOf(ex), shape, points: [], reasons: new Set(), knownBrand: '', repeated: slot === 'repeated', plan },
-        value, brand, first, plan,
+          muscles: primaryGroupsOf(ex), shape, points: [], reasons: new Set(), knownBrand: '', repeated: slot?.kind === 'repeated',
+          rid, plan, rank, copies },
+        value, brand, first, plan, dated: slot?.dated,
       })
     }
     // A rejected occurrence is a gap only if no comparable occurrence replaced it in that session.
     for (const chain of observedChains) if (!picked.has(chain.key)) chain.reasons.add('incomparable')
-    for (const [key, { chain, value, brand, first, plan }] of picked) {
-      if (typeof value === 'number') chain.points.push({ at, index: value, plan })
+    for (const [key, { chain, value, brand, first, plan, dated }] of picked) {
+      if (typeof value === 'number') chain.points.push({ at, d, index: value, plan, dated })
       else if (value === 'missingBodyweight' && plan !== chain.plan) chain.missingOnOtherPlan = true
       else chain.reasons.add(value)
       // A missing label can match known evidence, but cannot bridge two conflicting labels.
@@ -265,7 +315,7 @@ export function strengthTrends(S: State, months: number, today: Date) {
   }
   const exercises = [...chains.values()].map(({ missingOnOtherPlan, ...chain }) => {
     // An older workout may be the first one where both competing requests survived Finish.
-    const points = (chain.repeated ? chain.points.filter(p => p.plan === chain.plan) : chain.points).reverse()
+    const points = (chain.repeated ? chain.points.filter(p => p.plan === chain.plan && (!chain.possiblyCompacted || p.dated)) : chain.points).reverse()
     if (points.length !== chain.points.length) chain.reasons.add('incomparable')
     if (missingOnOtherPlan) chain.reasons.add(chain.repeated ? 'incomparable' : 'missingBodyweight')
     const result = endpoints(points)

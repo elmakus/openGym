@@ -3,19 +3,19 @@ import { strengthTrends, trendStatus } from './strength-trends.ts'
 import { exerciseMuscleSnapshot, primaryGroupsOf } from './muscles.js'
 import { convertStateUnit } from './units.js'
 import { registerCustom } from './exercises.js'
-import { editCompletedSession } from './session-edit.js'
+import { editCompletedSession, saveWorkoutEdit } from './session-edit.js'
 import { buildCombinedEntries } from './session-merge.js'
 import { buildCompletedWorkout } from './finish-workout.js'
 import { parseWorkoutCSV } from './import-csv.js'
 import { buildLoggedWorkout } from './log-workout.js'
-import { stampChange, stampEdits, stampRoutines } from './sync-merge.js'
+import { stampChange, stampCustomEx, stampEdits, stampRoutines } from './sync-merge.js'
 import { brandAt, isGymSplit, withExGym } from './gym-split.js'
 import { withMeaning } from './dumbbells.js'
 import { setBandsOf, toggleSetBand, usesBands, withBandEx } from './bands.js'
-import { ensureSetIds, syncSideAggregate } from './workout-model.js'
+import { addDrop, deferActiveAdpEntry, ensureSetIds, syncSideAggregate } from './workout-model.js'
 import { pauseWorkout, resumeWorkout } from './workout-pause.js'
 import { patchSetIn } from './watch-sync.js'
-import { moveWorkout, retimeWorkout, setWorkoutDuration } from './workout-date.js'
+import { legacySyncKey, moveWorkout, retimeWorkout, setWorkoutDuration } from './workout-date.js'
 import { addWeighIn } from './weigh-ins.js'
 import { bodyweightForAdp } from './bw-load.js'
 
@@ -77,6 +77,28 @@ describe('strength trends from completed history', () => {
     expect(strengthTrends({ workouts: ['2023-02-27', '2023-02-28'].map(d => workout(d, [entry([row(60)])])) }, 1,
       new Date(2023, 2, 31))[0].rows[0].points).toHaveLength(1)
   })
+  it('uses the saved workout day on both sides of a month while ordering by the workout clock', () => {
+    const saved = ['2026-02-27', '2026-02-28', '2026-03-31'].map(d => {
+      const start = +new Date(`${d}T23:45:00`)
+      const active = workout(d, [entry([row(60)])], { start })
+      pauseWorkout(active, start + 5 * 60000)
+      resumeWorkout(active, start + 35 * 60000)
+      return buildCompletedWorkout(active, { end: start + 45 * 60000 })
+    })
+    const earlier = workout('2026-03-01', [entry([row(65)])], { start: +new Date('2026-03-01T00:05:00') })
+    const points = strengthTrends({ workouts: [...saved, earlier] }, 1, new Date(2026, 2, 31))[0].rows[0].points
+    expect(points.map(p => p.at)).toEqual([earlier.start, saved[1].start, saved[2].start])
+    expect(points.map(p => p.d)).toEqual(['2026-03-01', '2026-02-28', '2026-03-31'])
+  })
+  it('falls back to a recorded start for an invalid or missing day, and omits undatable history', () => {
+    const ws = [undefined, 'bad', '2024-02-30'].map((d, i) =>
+      workout(d, [entry([row(60)])], { start: +new Date(2024, 2, i + 1, 0, 5) }))
+    ws[2].start = String(ws[2].start)
+    ws.push(workout('2024-02-30', [entry([row(100)])]))
+    const { points } = lift(ws, 0)
+    expect(points.map(p => p.d)).toEqual(['2024-03-01', '2024-03-02', '2024-03-03'])
+    expect(points.map(p => p.at)).toEqual(ws.slice(0, 3).map(w => Number(w.start)))
+  })
   it('selects the first valid ordinary row and occurrence, ignoring effort, best sets and deloads', () => {
     const ws = log([60, 60, 65, 65])
     for (const w of ws) {
@@ -104,6 +126,25 @@ describe('strength trends from completed history', () => {
     const result = lift(ws)
     expect(result.points.map(p => new Date(p.at).getDate())).toEqual([3, 4])
     expect(result.change).toBeNull()
+  })
+  it('keeps the pyramid position of an unchecked drop set before a completed Max set', () => {
+    const slot = { id: '0861', sets: 2, reps: 12, weight: 50, pyramid: [12, 'max'] }
+    const S = { routines: [{ id: 'P', ex: [slot], prog: 'off' }], workouts: [] }
+    const save = (i, max, drop) => {
+      const { entries, routineIds } = buildCombinedEntries(S, ['P'])
+      const sets = entries[0].sets
+      if (drop) sets[0] = addDrop(sets[0], { w: 40, r: 8 })
+      expect(sets[1].max).toBe(true)
+      Object.assign(sets[max ? 1 : 0], row(max ? 60 : 50, 12))
+      return buildCompletedWorkout(workout(`2024-03-0${i}`, entries, { routineIds }), { end: +today })
+    }
+    const first = [1, 2].map(i => save(i, false, false))
+    const straight = [1, 2].map(i => save(i, true, false))
+    const drop = [3, 4].map(i => save(i, true, true))
+    expect(drop[0].entries[0].sets[0]).toMatchObject({ done: false, type: 'dropset' })
+    expect(lift([...first, ...drop]).points.map(p => new Date(p.at).getDate())).toEqual([3, 4])
+    expect(lift([...first, ...drop]).change).toBeNull()
+    expect(lift([...straight, ...drop]).change).toBe(0)
   })
   it('compares a back-off set only with the same work ordinal', () => {
     const routine = { id: 'B', prog: 'off', ex: [{ id: '0861', sets: 2, reps: 15, weight: 50, inc: 5, backoff: true }] }
@@ -283,6 +324,33 @@ describe('strength trends from completed history', () => {
       expect(lift(bells)).toMatchObject({ eq: undefined, points: [], change: null })
     } finally { registerCustom([]) }
   })
+  it('uses a custom equipment field stamp only for workouts known to follow that edit', () => {
+    const cable = { id: 'garage', n: 'Garage press', eq: 'cable', primaries: ['chest'] }
+    const save = (ex, day, weight) => buildLoggedWorkout({ customEx: [ex], unit: 'kg' }, {
+      date: `2024-03-0${day}`, start: '12:00', exercises: [{ exercise: ex.id, sets: [{ weight, reps: 15 }] }],
+    }, { now: +today }).workout
+    registerCustom([cable])
+    try {
+      const old = [1, 2].map(d => save(cable, d, 30))
+      expect(old[0].entries[0].muscleSnapshot).not.toHaveProperty('eq')
+      const [renamed] = stampCustomEx([cable], [{ ...cable, n: 'Home press' }], 1709424000000)
+      registerCustom([renamed])
+      expect(renamed._f).toEqual({ n: 1709424000000 })
+      expect(lift([...old, save(renamed, 3, 30), save(renamed, 4, 30)]).change).toBe(0)
+      const [bar] = stampCustomEx([cable], [{ ...cable, eq: 'barbell' }], 1709424000000)
+      registerCustom([bar])
+      expect(bar._f).toEqual({ eq: 1709424000000 })
+      const ws = [...old, save(bar, 3, 60), save(bar, 4, 60)]
+      const result = lift(ws)
+      expect(result.points.map(p => p.at)).toEqual(ws.slice(2).map(w => w.start))
+      expect(result).toMatchObject({ eq: 'barbell', change: null, reasons: ['incomparable'] })
+      expect(lift(old)).toMatchObject({ eq: undefined, name: cable.n, muscles: ['chest'], points: [], change: null })
+      const [midday] = stampCustomEx([cable], [{ ...bar }], at('10:00'))
+      registerCustom([midday])
+      expect(lift([{ ...ws[3], start: undefined }]).points).toEqual([]) // No clock on the edit day.
+      expect(lift([{ ...ws[3], start: at('10:00') }]).points).toHaveLength(1)
+    } finally { registerCustom([]) }
+  })
   it('averages independent limb estimates and skips incomplete pairs', () => {
     const ws = log([60, 60, 60, 60])
     for (const [i, w] of ws.entries()) w.entries[0].sets = [row(500, 15, { sides: { L: row(90), R: row(50, 0) } }),
@@ -398,6 +466,92 @@ describe('strength trends from completed history', () => {
     expect(lift(ws).change).toBeCloseTo(8.3333)
     const compacted = loggedSlots(slots, [[null, 60, 90], [null, 60, null], [null, null, 90], [null, null, 90]], 15)
     expect(lift(compacted).points.map(p => new Date(p.at).getDate())).toEqual([1, 3, 4])
+  })
+  it('takes the earliest of equal non-leading requests in retained order, never a compacted substitute', () => {
+    const slot = { id: '0861', sets: 1, reps: 15, weight: 60 }
+    const slots = [{ ...slot, id: '0025' }, slot, { ...slot }]
+    const routines = stampRoutines([], [{ id: 'two-slots', prog: 'off', ex: slots }], +new Date(2024, 1, 20))
+    const ws = loggedSlots(slots, [[null, 60, 90], [10, 60, 90], [null, 66, 90], [10, 66, 90]], 15)
+    const cable = (ws, routines) => groups(ws, 3, { routines }).flatMap(g => g.rows).find(e => e.id === slot.id)
+    expect(ws[0].entries.map(e => e.planned.first)).toEqual([false, false])
+    for (const snapshot of [routines, []]) {
+      const result = cable(ws, snapshot)
+      expect(result.points).toHaveLength(4)
+      expect(result.change).toBeCloseTo(10, 10)
+      // Only the later occurrence was measurable in an older session, with or without its neighbour.
+      for (const first of [null, 0]) {
+        const [partial] = loggedSlots(slots, [[null, first, 90]], 15)
+        expect(cable([partial, ...ws.slice(1)], snapshot).points.map(p => new Date(p.at).getDate())).toEqual([2, 3, 4])
+      }
+    }
+    const three = stampRoutines([], [{ ...routines[0], ex: [...slots, { ...slot }] }], +new Date(2024, 1, 20))
+    expect(cable(ws, three)).toMatchObject({ points: [], change: null })
+    const compacted = loggedSlots(slots, [[null, 60, 90], [null, 60, null], [null, null, 90], [null, 66, null], [null, null, 90]], 15)
+    expect(cable(compacted, [])).toMatchObject({ points: [], change: null })
+  })
+  it('uses the native gap position when one of two equal requests survives only in ADP context', () => {
+    const slot = { id: '0861', sets: 1, reps: 15, weight: 60 }
+    const routines = [{ id: 'C', prog: 'adp', ex: [{ ...slot, id: '0025' }, slot, { ...slot }] }]
+    const save = (d, removeFirst = false) => {
+      const { entries, routineIds } = buildCombinedEntries({ routines, workouts: [] }, ['C'])
+      Object.assign(entries[d <= 2 ? 1 : 2].sets[0], row(d <= 2 ? 60 : 90))
+      const active = workout(`2024-03-0${d}`, entries, { routineIds })
+      ensureSetIds(active)
+      if (removeFirst) {
+        Object.assign(entries[1].sets[0], row(60))
+        deferActiveAdpEntry(active, entries.splice(1, 1)[0], 'kg')
+      }
+      return buildCompletedWorkout(active, { end: +today, unit: 'kg' })
+    }
+    const ws = [1, 2, 3, 4].map(d => save(d))
+    expect(ws.map(w => w.adpDeferred.at(-1).position)).toEqual([2, 2, 1, 1])
+    expect(lift(ws).points.map(p => new Date(p.at).getDate())).toEqual([3, 4])
+    const removed = save(5, true)
+    expect(removed.adpDeferred.at(-1).removed).toBe(true)
+    expect(lift([removed])).toMatchObject({ points: [], change: null })
+  })
+  it('does not borrow the other equal request when the first slot performed a different work shape', () => {
+    const slot = { id: '0861', sets: 2, reps: 15, weight: 60 }
+    const routine = { id: 'C', prog: 'off', ex: [{ ...slot, id: '0025' }, slot, { ...slot }] }
+    const save = (day, shapes) => {
+      const { entries, routineIds } = buildCombinedEntries({ routines: [routine], workouts: [] }, ['C'])
+      for (const [i, shape] of shapes.entries()) {
+        if (!shape) continue
+        const sets = entries[i + 1].sets, weight = i ? 90 : 60
+        Object.assign(sets[0], row(weight))
+        if (shape === 'drop') {
+          sets[0] = addDrop(sets[0], { w: 40, r: 8 })
+          Object.assign(sets[1], row(weight))
+        }
+      }
+      return buildCompletedWorkout(workout(`2024-03-0${day}`, entries, { routineIds }), { end: +today })
+    }
+    const ws = [1, 2, 3, 4].map(d => save(d, [d <= 2 ? 'drop' : 'straight', 'straight']))
+    expect(lift(ws).points.map(p => p.d)).toEqual(['2024-03-03', '2024-03-04'])
+    const compacted = [save(1, ['drop', 'drop']), save(2, ['straight']), save(3, ['straight']),
+      save(4, [null, 'straight']), save(5, [null, 'straight'])]
+    expect(lift(compacted)).toMatchObject({ points: [], change: null })
+  })
+  it.each([
+    ['side', {}, { side: true }],
+    ['pyramid', { pyramid: [12, 8] }, { pyramid: [12, 'max'] }],
+  ])('uses the saved %s setup to identify otherwise equal compacted requests', (_, a, b) => {
+    const slot = { id: '0861', sets: 2, weight: 30, reps: 12 }
+    const ex = [{ ...slot, id: '0025' }, { ...slot, ...a }, { ...slot, ...b }]
+    const routines = stampRoutines([], [{ id: 'C', prog: 'off', ex }], +new Date(2024, 1, 20))
+    const ws = [1, 2, 3, 4, 5, 6].map(d => {
+      const { entries, routineIds } = buildCombinedEntries({ workouts: [], routines }, ['C'])
+      const e = entries[d <= 2 ? 1 : 2]
+      const set = e.sets[0]
+      if (set.sides) {
+        for (const v of Object.values(set.sides)) Object.assign(v, row(30, 12))
+        e.sets[0] = syncSideAggregate(set)
+      } else Object.assign(set, row(30, 12))
+      return buildCompletedWorkout(workout(`2024-03-0${d}`, entries, { routineIds }), { end: +today })
+    })
+    const result = lift(ws, 3, { routines })
+    expect(result.points.map(p => new Date(p.at).getDate())).toEqual([3, 4, 5, 6])
+    expect(result.change).toBe(0)
   })
   it('keeps normal edits to a unique non-leading slot and ignores a future duplicate', () => {
     const lead = { id: '0025', sets: 1, reps: 10 }
@@ -525,6 +679,44 @@ describe('strength trends from completed history', () => {
     const points = lift(moved.workouts, 3, moved).points
     expect(points.map(p => p.at)).toEqual(mass ? [at('10:00')] : [])
     if (mass) expect(points[0].index).toBeCloseTo(107.29927007, 7)
+  })
+  it('uses the saved start after an id-less move and later retimes of its frozen key', () => {
+    const active = workout(day, [entry([row(20, 15, { at: at('09:05') })], { id: '0017' })], { start: at('09:00') })
+    const saved = buildCompletedWorkout(active, { end: at('09:15') })
+    delete saved.id
+    const original = { workouts: [saved] }
+    for (const [time, w] of [['08:30', 80], ['09:30', 90], ['10:01', 100]]) addWeighIn(original, { d: day, at: time, w, t: at(time) })
+    const move = (S, time, now) => {
+      const next = { ...S, workouts: moveWorkout(S.workouts, S.workouts[0], day, time, at(now)) }
+      stampChange(S, next, at(now))
+      return next
+    }
+    const moved = move(original, '10:00', '12:00'), w = moved.workouts[0]
+    expect(w.id).toBe(legacySyncKey(saved))
+    expect(w._f?.start).toBeUndefined()
+    expect(w.entries[0].sets[0].at).toBe(at('09:05'))
+    expect(lift([w], 0, moved).points[0].index).toBeCloseTo(107.299270073, 8)
+    expect(lift([w], 0, { bodyweight: [{ d: '2024-02-03', ins: [{ id: 'limit', at: '10:00', w: 90 }] }] }).points).toHaveLength(1)
+    expect(lift([w], 0, { bodyweight: [{ d: '2024-02-03', ins: [{ id: 'old', at: '09:30', w: 80 }] }] }).points).toEqual([])
+    expect(lift([{ ...w, adpBw: null, bw: 90 }], 0, { bodyweight: original.bodyweight }).points).toEqual([])
+    const later = move(moved, '11:00', '13:00')
+    expect(later.workouts[0].id).toBe(w.id)
+    expect(lift(later.workouts, 0, later).points[0].index).toBeCloseTo(122.62773723, 7)
+  })
+  it('keeps real pause ticks when a note edit freezes the unchanged day and start', () => {
+    const active = workout(day, [entry([row(20, 15, { at: at('10:05') })], { id: '0017' })], { start: at('10:00') })
+    pauseWorkout(active, at('10:10'))
+    resumeWorkout(active, at('10:40'))
+    const saved = buildCompletedWorkout(active, { end: at('10:50') })
+    delete saved.id
+    const state = { workouts: [saved] }
+    editCompletedSession(state, saved).note = 'Corrected note'
+    const edited = saveWorkoutEdit(state, at('12:00'))
+    expect(edited.id).toBe(legacySyncKey(edited))
+    for (const id of [edited.id, 'note|123', `${day}|0${at('09:00')}`, `${day}|${at('09:00')}|copy`,
+      `2024-02-31|${at('09:00')}`, `${day}|8640000000000001`]) {
+      expect(lift([{ ...edited, id }], 0, weighIns).points[0].index).toBeCloseTo(91.97080292, 7)
+    }
   })
   it.each([
     ['limb tick', at('10:45'), row(10, 8, { at: at('10:05') }), row(10, 8, { at: at('10:45') })],
