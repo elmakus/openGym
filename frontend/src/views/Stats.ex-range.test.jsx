@@ -9,6 +9,10 @@ import Stats from './Stats.jsx'
 import { pickFrom, pickerOptions } from './stats-pick.test-util.js'
 import { useUI } from '../store/useUI.js'
 import { fmtDate } from '../lib/format.js'
+import Modals from '../components/Modals.jsx'
+import { buildCompletedWorkout } from '../lib/finish-workout.js'
+import { exerciseMuscleSnapshot } from '../lib/muscles.js'
+import { setLang } from '../lib/i18n.js'
 
 const mocks = vi.hoisted(() => ({ charts: [], S: null }))
 vi.mock('../store/useStore.js', () => ({ useStore: selector => selector({ S: mocks.S }) }))
@@ -33,14 +37,14 @@ const session = (ago, w) => {
   }
 }
 let root, host
-afterEach(() => { act(() => root.unmount()); host.remove(); mocks.charts = [] })
+afterEach(() => { act(() => root.unmount()); useUI.getState().closeAll(); host.remove(); mocks.charts = [] })
 
-function mount(workouts) {
+function mount(workouts, extra = null) {
   mocks.S = { body: 'male', effort: 'none', unit: 'kg', targetW: null, bodyweight: [], routines: [], exWeights: {}, workouts }
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
-  act(() => root.render(<Stats />))
+  act(() => root.render(<><Stats />{extra}</>))
 }
 // The exercise card's chart (150 tall) is the last one drawn; Body weight's is 160 and Effort's 140.
 const exChart = () => mocks.charts.filter(c => c.h === 150).at(-1)
@@ -75,6 +79,56 @@ it('remembers the strength trends period and opens actual comparable dates and e
     localStorage.removeItem('gym_strength_trends_months')
     useUI.getState().closeAll()
   }
+})
+
+function openTrendSheet(workouts) {
+  mount(workouts, <Modals />)
+  act(() => host.querySelector('[data-card="strength-trends"] button.lrow').click())
+  return host.querySelector('#modal-root [role="dialog"]')
+}
+
+function chestHistory(lifts) {
+  return [4, 3, 2, 1].map((ago, i) => ({ ...session(ago, 0), entries: lifts.map(([id, r, early, recent]) =>
+    ({ id, sets: [{ done: true, w: i < 2 ? early : recent, r }] })) }))
+}
+
+it.each([
+  ['+1.25%', [['0289', 5, 40, 40.5], ['3359', 12, 40, 40.5]], '+1.3%'],
+  ['-1.25%', [['0025', 10, 80, 79], ['0151', 10, 80, 79]], '-1.3%'],
+  ['-1.96%', [['0289', 5, 100, 98.04], ['3359', 12, 100, 98.04]], '-2.0%'],
+  ['rounded zero', [['0289', 5, 100, 99.96], ['3359', 12, 100, 100]], '0.0%'],
+])('shows consistent signed strength percentages for %s', (_, lifts, expected) => {
+  const sheet = openTrendSheet(chestHistory(lifts))
+  const label = `Stable · ${expected}`
+  expect([...sheet.querySelectorAll('.card p')].map(p => p.textContent)).toEqual([label, label])
+  expect(host.querySelector('[data-card="strength-trends"]').textContent).toContain(label)
+})
+
+it('classifies the muscle using the unrounded mean of +1.96% and +2.01%', () => {
+  const sheet = openTrendSheet(chestHistory([['0289', 5, 100, 101.96], ['3359', 12, 100, 102.01]]))
+  expect([...sheet.querySelectorAll('.card p')].map(p => p.textContent)).toEqual(['Stable · +2.0%', 'Rising · +2.0%'])
+  expect(host.querySelector('[data-card="strength-trends"]').textContent).toContain('Stable · +2.0%')
+})
+
+it('shows an exact -2% for the muscle and its exercises in the selected language', async () => {
+  const workouts = [49, 51, 48, 50].map((w, i) => ({ ...session(4 - i, w),
+    entries: ['0289', '3359'].map(id => ({ id, sets: [{ w, r: 15, done: true }] })) }))
+  await setLang('pl')
+  try {
+    const sheet = openTrendSheet(workouts)
+    const label = 'Spadek · -2,0%'
+    expect([...sheet.querySelectorAll('.card p')].map(p => p.textContent)).toEqual([label, label])
+    expect(host.querySelector('[data-card="strength-trends"]').textContent).toContain(label)
+  } finally { await setLang('en') }
+})
+
+it('keeps the spelling of an archived custom exercise in the strength detail sheet', () => {
+  const w = session(1, 20)
+  w.entries[0].id = 'archived-curl'
+  const saved = buildCompletedWorkout(w, { end: w.end,
+    snapshotFor: () => exerciseMuscleSnapshot({ n: 'am Turm DB', primaries: ['biceps'] }) })
+  const sheet = openTrendSheet([saved])
+  expect(sheet.querySelector('h3').textContent).toBe('am Turm DB')
 })
 
 describe('Stats: exercise progress date range', () => {

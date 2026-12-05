@@ -5,7 +5,7 @@ import { bodyLoadOf } from './bw-load.js'
 import { entryAs, entryDbLoad, isBellEx } from './dumbbells.js'
 import { entryContext, isGymSplit, matchesContext } from './gym-split.js'
 import { isSideSet, isWarmupRow, modeForSet, setType } from './workout-model.js'
-import { curveFor, effectiveLoad, hasBands, loadMode, priorBodyweight } from './reps-forecast.ts'
+import { curveFor, effectiveLoad, forecastStart, hasBands, loadMode, priorBodyweight } from './reps-forecast.ts'
 import { nuzzoFraction } from './nuzzo.ts'
 import { MUSCLES, primaryGroupsOf } from './muscles.js'
 import { isBackoff } from './backoff.js'
@@ -25,13 +25,36 @@ function endpoints(points: Point[]) {
   return { early, recent, change: 100 * (median(recent) / base - 1) }
 }
 
-// Allow machine rounding at the inclusive boundary after scaling the ratio by 100.
-const threshold = 2 - 100 * Number.EPSILON
-export const trendStatus = (change: number) => change >= threshold ? 'Rising' : change <= -threshold ? 'Falling' : 'Stable'
+// Subtracting near-full assistance magnifies binary noise. Clean only the final ratio, never the muscle mean's inputs.
+export const trendRatio = (change: number) => Number((change / 100).toFixed(13))
+export function trendStatus(change: number) {
+  const ratio = trendRatio(change)
+  return ratio >= 0.02 ? 'Rising' : ratio <= -0.02 ? 'Falling' : 'Stable'
+}
+
+// A pause can move the saved start past a real tick. The tick bounds the weigh-in, not the workout date.
+function workoutForMassLookup(w: Workout): Workout {
+  if (!Number.isFinite(w.start) || Object.hasOwn(w, 'adpBw')) return w
+  const start = forecastStart(w)
+  let cutoff = start
+  // Moving a workout to another date retains its old row stamps.
+  const dayStart = Date.parse(`${w.d}T00:00:00`) || 0
+  const tick = (at?: number) =>
+    typeof at === 'number' && Number.isFinite(at) && at > 0 && at >= dayStart ? at : undefined
+  for (const e of w.entries || []) {
+    for (const row of e?.sets || []) {
+      const limbs = isSideSet(row) ? [row.sides!.L, row.sides!.R] : [row]
+      for (const limb of limbs) {
+        if (limb?.done === true) cutoff = Math.min(cutoff, tick(limb.at) ?? tick(row.at) ?? start)
+      }
+    }
+  }
+  return cutoff < start ? { ...w, start: cutoff, pausedMs: 0 } : w
+}
 
 interface Exercise { eq?: string; n?: string }
 
-function firstObservation(S: State, w: Workout, entry: Entry, ex: Exercise) {
+function firstObservation(S: State, massLookup: Workout, entry: Entry, ex: Exercise) {
   const explicitBell = entryDbLoad(entry) !== 'as'
   const conflictingBell = explicitBell && !isBellEx(ex)
   const eq = conflictingBell ? undefined : ex.eq
@@ -70,8 +93,8 @@ function firstObservation(S: State, w: Workout, entry: Entry, ex: Exercise) {
         setType(v) !== 'straight' || v.cluster || isWarmupRow(v) || modeForSet(v, e.target) !== 'reps' ||
         loadMode(e, ex, v) !== mode) return null
       const load = mode === 'bodyweight'
-        ? bodyLoadOf(ex)?.share === 1 ? priorBodyweight(S, w) : null
-        : effectiveLoad(S, w, v, mode)
+        ? bodyLoadOf(ex)?.share === 1 ? priorBodyweight(S, massLookup) : null
+        : effectiveLoad(S, massLookup, v, mode)
       const fraction = nuzzoFraction(v.r + 2, curveFor(ex))
       return load && fraction && Number.isFinite(load / fraction) ? load / fraction : null
     }
@@ -101,6 +124,7 @@ export function strengthTrends(S: State, months: number, today: Date) {
     .sort((a, b) => b.at - a.at)
   const chains = new Map<string, Chain>()
   for (const { w, at } of sessions) {
+    const massLookup = workoutForMassLookup(w)
     // Pick once per session, in logged order. Prefer a measurable occurrence to a missing load.
     const picked = new Map<string, { chain: Chain; index: number | null; brand: string; first?: boolean }>()
     for (const e of w.entries || []) {
@@ -123,7 +147,7 @@ export function strengthTrends(S: State, months: number, today: Date) {
           : sameGym && brand === chain.knownBrand
         if (!samePlace) continue
       }
-      const sample = firstObservation(S, w, e, ex)
+      const sample = firstObservation(S, massLookup, e, ex)
       if (!sample) continue
       const shape = JSON.stringify([sample.eq, ...sample.loadShape, isBackoff(e.target), sample.prefix, entryRoutineId(w, e)])
       if (chain && shape !== chain.shape) continue

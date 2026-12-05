@@ -9,6 +9,9 @@ import { buildCompletedWorkout } from './finish-workout.js'
 import { brandAt, withExGym } from './gym-split.js'
 import { withMeaning } from './dumbbells.js'
 import { syncSideAggregate } from './workout-model.js'
+import { pauseWorkout, resumeWorkout } from './workout-pause.js'
+import { patchSetIn } from './watch-sync.js'
+import { retimeWorkout } from './workout-date.js'
 
 const today = new Date(2024, 2, 31, 12)
 const row = (w, r = 15, extra = {}) => ({ w, r, done: true, ...extra })
@@ -17,6 +20,9 @@ const workout = (d, entries, extra = {}) => ({ id: d, d, entries, ...extra })
 const log = weights => weights.map((w, i) => workout(`2024-03-0${i + 1}`, [entry([row(w)])]))
 const groups = (workouts, months = 3, extra = {}) => strengthTrends({ workouts, ...extra }, months, today)
 const lift = (...args) => groups(...args)[0]?.rows[0]
+const day = '2024-03-04'
+const at = time => +new Date(`${day}T${time}:00`)
+const weighIns = { bodyweight: [{ d: day, ins: [{ id: 'a', at: '09:00', w: 80 }, { id: 'b', at: '10:20', w: 90 }] }] }
 
 function loggedSlots(slots, days, reps) {
   const routine = { id: 'two-slots', prog: 'off', ex: slots }
@@ -251,6 +257,39 @@ describe('strength trends from completed history', () => {
     ['0017', row(95)], ['0861', row(60, 15, { bands: ['red'] })]])('omits unsupported load or capacity for %s', (id, value) => {
     expect(lift([workout('2024-03-01', [entry([value], { id })], { bw: 90 })]).points).toEqual([])
   })
+  it('bounds historical body mass by the real tick before a pause, without moving the session', () => {
+    const active = workout(day, [entry([row(20, 15, { done: false })], { id: '0017' })], { start: at('10:00') })
+    patchSetIn({ unit: 'kg', active }, { wid: active.id, exId: '0017', entryIdx: 0, setIdx: 0 },
+      { done: true, w: 20, r: 15, unit: 'kg', at: at('10:05') })
+    pauseWorkout(active, at('10:10'))
+    resumeWorkout(active, at('10:40'))
+    const saved = buildCompletedWorkout(active, { end: at('10:50') })
+    const before = structuredClone(saved)
+    expect(saved.start).toBe(at('10:30'))
+    expect(saved.pausedMs).toBeUndefined()
+    const [point] = lift([saved], 3, weighIns).points
+    expect(point.index).toBeCloseTo(91.97080292, 7) // 80 kg at 09:00, less 20 kg help
+    expect(point.at).toBe(saved.start)
+    expect(saved).toEqual(before)
+  })
+  it.each([
+    ['limb tick', at('10:45'), row(10, 8, { at: at('10:05') }), row(10, 8, { at: at('10:45') })],
+    ['legacy row tick', at('10:05'), row(10), row(10, 8, { done: false, at: at('08:00') })],
+    ['row tick with no positive limb time', at('10:05'), row(10, 8, { at: 0 }), row(10, 8, { done: false })],
+  ])('uses the completed %s of another exercise, ignoring unchecked timestamps', (_, stamp, L, R) => {
+    const pair = syncSideAggregate({ at: stamp, sides: { L, R } })
+    const other = entry([pair, row(10, 8, { done: false, at: at('08:00') })], { noProg: true })
+    const pull = entry([row(20, 15, { at: at('10:45') })], { id: '0017' })
+    const w = workout(day, [pull, other], { start: at('10:30') })
+    expect(lift([w], 3, weighIns).points[0].index).toBeCloseTo(91.97080292, 7)
+    expect(lift([{ ...w, bw: 85, adpBw: null }], 3, weighIns).points).toEqual([])
+  })
+  it('does not use an old tick to fetch body mass after the workout date was corrected', () => {
+    const saved = workout(day, [entry([row(20, 15, { at: at('10:05') })], { id: '0017' })], { start: at('10:00') })
+    const moved = retimeWorkout(saved, '2024-05-04', '10:00')
+    const result = strengthTrends({ workouts: [moved], ...weighIns }, 3, new Date(2024, 4, 5))
+    expect(result[0].rows[0].points).toEqual([]) // The only weigh-ins are now over 30 days old.
+  })
   it('weights distinct valid primary exercises equally and keeps incomplete and unassigned rows', () => {
     const custom = [1, 2, 3].map(i => ({ id: `cx${i}`, n: `Lift ${i}`, eq: 'barbell', primaries: ['pectorals', 'abs'], secondaries: ['triceps'] }))
     registerCustom(custom)
@@ -274,5 +313,23 @@ describe('strength trends from completed history', () => {
   })
   it.each([[98, 'Falling'], [102, 'Rising'], [101.99, 'Stable']])('classifies actual endpoint loads at %i', (loadKg, status) => {
     expect(trendStatus(lift(log([100, 100, loadKg, loadKg])).change)).toBe(status)
+  })
+  it.each([
+    [[49, 51, 48, 50], 15, 'Falling'],
+    [[105, 107.5, 106.25, 110.5], 7, 'Rising'],
+  ])('classifies unequal endpoint medians %j at the inclusive threshold', (weights, reps, status) => {
+    const ws = log(weights)
+    ws.forEach(w => { w.entries[0].sets[0].r = reps })
+    expect(trendStatus(lift(ws).change)).toBe(status)
+  })
+  it.each([
+    [70, 75, 75.1, 'kg', 'Rising'], [70, 75, 74.9, 'kg', 'Falling'],
+    [150, 150.5, 150.51, 'lb', 'Rising'], [150, 150.5, 150.49, 'lb', 'Falling'],
+  ])('classifies the exact assisted boundary with %s help, %s → %s %s', (help, base, recent, unit, status) => {
+    const ws = [base, base, recent, recent].map((bw, i) => workout(`2024-03-0${i + 1}`,
+      ['0015', '0017'].map(id => entry([row(help, 10)], { id })), { bw }))
+    const group = groups(ws, 3, { unit }).find(g => g.valid === 2)
+    expect(group.rows.map(e => trendStatus(e.change))).toEqual([status, status])
+    expect(trendStatus(group.change)).toBe(status)
   })
 })

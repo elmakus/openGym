@@ -49,7 +49,7 @@ export function loadMode(entry: Entry, ex: CatalogueEx, value: SetRow) {
 }
 
 // The native workout clock advances start by the accumulated pause time.
-function forecastStart(workout: Workout): number {
+export function forecastStart(workout: Workout): number {
   const paused = typeof workout.pausedMs === 'number' && Number.isFinite(workout.pausedMs) ? Math.max(0, workout.pausedMs) : 0
   return workoutAt(workout) - paused
 }
