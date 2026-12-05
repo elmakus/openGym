@@ -64,7 +64,7 @@ export function priorBodyweight(S: State, workout: Workout): number | null {
   return bw > 0 ? bw : null
 }
 
-export function effectiveLoad(S: State, workout: Workout, value: SetRow, mode: string) {
+function effectiveLoad(S: State, workout: Workout, value: SetRow, mode: string) {
   const w = value.w
   if (mode === 'bodyweight') return w == null || w === 0 ? 0 : null
   if (typeof w !== 'number' || !Number.isFinite(w) || w < 0) return null
@@ -82,7 +82,7 @@ function comparablePlace(S: State, w: Workout, e: Entry, id: string) {
   return here.gym === there.gym && (matchesContext(there, here) || (!here.brand && !there.brand))
 }
 
-export const hasBands = (S: unknown, entry: Entry, row: SetRow, value: SetRow) =>
+const hasBands = (S: unknown, entry: Entry, row: SetRow, value: SetRow) =>
   usesBands(S, entry.id, cfgOf(entry)) || setBandsOf(row).length > 0 || setBandsOf(value).length > 0
 
 // Read-only estimate for one unfinished ordinary row, in the profile's stored weight unit.

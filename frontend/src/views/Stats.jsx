@@ -612,7 +612,7 @@ function StrengthTrendsCard({ S }) {
     {group.rows.map(e => <div className="card" key={e.key}>
       <h3>{e.catalogue ? exerciseNameText(e.catalogue) : e.name}</h3>
       <p>{result(e.change)}</p>
-      <div>{t('Equipment')}: {[e.eq && t(e.eq), e.gym, e.place.brand].filter(Boolean).join(' · ') || '–'}</div>
+      <div>{t('Equipment')}: {[e.eq && t(e.eq), e.gym, e.knownBrand].filter(Boolean).join(' · ') || '–'}</div>
       <div>{e.change === null
         ? `${t('Compatible workouts')}: ${t('{0} of {1}', e.points.length, 4)}`
         : `${t('Sessions')}: ${e.points.length}`}</div>

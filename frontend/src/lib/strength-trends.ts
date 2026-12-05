@@ -2,7 +2,8 @@ import type { State, Entry, Workout, SetRow } from '../types/model.ts'
 import { entryExcluded, entryRoutineId, workoutAt, workoutDay } from './history.js'
 import { isoOf } from './format.js'
 import { canonicalExId, exerciseOf, isBuiltinEx, isOneLimb } from './exercises.js'
-import { bodyLoadOf } from './bw-load.js'
+import { bodyLoadOf, recordedAdpBw } from './bw-load.js'
+import { readingAt } from './weigh-ins.js'
 import { entryAs, entryDbLoad, isBellEx } from './dumbbells.js'
 import { entryContext, isGymSplit, matchesContext } from './gym-split.js'
 import { hasCompletedWork, isSideSet, isWarmupRow, modeForSet, setType } from './workout-model.js'
@@ -18,6 +19,9 @@ import { EXACT_STORE } from './units.js'
 
 interface Point { at: number; d: string; index: number }
 type Gap = 'missingBodyweight' | 'incomparable'
+
+const DAY = 86400000
+const weekBucket = (at: number) => Math.floor(at / (7 * DAY))
 
 function endpoints(points: Point[]) {
   const n = points.length >= 6 ? 3 : 2
@@ -92,11 +96,11 @@ function trendLoad(ex: Exercise, mode: NonNullable<ReturnType<typeof loadMode>>,
   return mode === 'assisted' ? assistedLoad(mass, weight) : mass + weight
 }
 
-function firstObservation(S: State, bodyweight: () => number | null, entry: Entry, ex: Exercise, at: number, samePlace: boolean, equipmentKnown: boolean) {
+function firstObservation(S: State, bodyweight: () => number | null, entry: Entry, ex: Exercise, at: number, samePlace: boolean) {
   const explicitBell = entryDbLoad(entry) !== 'as'
-  const known = equipmentKnown && (!explicitBell || isBellEx(ex))
-  const eq = known ? ex.eq : undefined
-  const e = explicitBell && known ? entryAs(entry, 'each') as Entry : entry
+  const conflictingBell = explicitBell && !isBellEx(ex)
+  const eq = conflictingBell ? undefined : ex.eq
+  const e = explicitBell && !conflictingBell ? entryAs(entry, 'each') as Entry : entry
   const needsPair = e.target?.side || (isBuiltinEx(ex) && isOneLimb(ex))
   const laterSwitch = (S.edited?.[`bandEx.${e.id}`] ?? 0) > at
   const bandSetup = usesBands(laterSwitch ? {} : S, e.id, e.target) || setBandsOf(e.target).length > 0
@@ -131,7 +135,7 @@ function firstObservation(S: State, bodyweight: () => number | null, entry: Entr
     // Chips and plan defaults do not record a band selection. A bare scalar in that context is ambiguous.
     const bands = setBandsOf(row).length > 0 || (side && limbs.some(v => setBandsOf(v).length > 0))
     const ambiguous = bandSetup && !(weightedSetup && limbs.every(v => typeof v.w === 'number' && v.w > 0))
-    const mode = known && !ambiguous ? loadMode(e, ex, limbs[0]!) : null
+    const mode = conflictingBell || ambiguous ? null : loadMode(e, ex, limbs[0]!)
     const loadShape = [bands ? 'bands' : mode, explicitBell, side || !!e.target?.side, backoff ? work : null]
     const indexFor = (v: SetRow) => {
       if (!mode || bands || (!side && (row.sides || needsPair))) return null
@@ -233,13 +237,35 @@ export function strengthTrends(S: State, months: number, today: Date) {
     // workoutDay could only recover a malformed day from an actual start.
     return [{ w, d, at: d === w.d ? workoutAt(w) : Number(w.start) }]
   }).sort((a, b) => b.at - a.at)
+  let weighInsByWeek: Map<number, unknown[]> | undefined
+  function massFor(w: Workout) {
+    if (Object.hasOwn(w, 'adpBw') || recordedAdpBw(w)) return priorBodyweight(S, w)
+    if (!Array.isArray(S.bodyweight) || !S.bodyweight.length) return null
+    const lookup = workoutForMassLookup(w)
+    const at = Number.isFinite(lookup.start) ? forecastStart(lookup) : Date.parse(`${lookup.d}T00:00:00`)
+    if (!Number.isFinite(at)) return null
+    if (!weighInsByWeek) {
+      weighInsByWeek = new Map()
+      for (const b of S.bodyweight) {
+        const noon = readingAt(b?.d, null)
+        // Allow either side of local noon plus 30 days. Native lookup keeps exact clocks and first ties in log order.
+        const last = weekBucket(noon + 31 * DAY)
+        for (let week = weekBucket(noon - DAY); week <= last; week++) {
+          const rows = weighInsByWeek.get(week)
+          if (rows) rows.push(b)
+          else weighInsByWeek.set(week, [b])
+        }
+      }
+    }
+    return priorBodyweight({ ...S, bodyweight: weighInsByWeek.get(weekBucket(at)) }, lookup)
+  }
   const chains = new Map<string, Chain>()
   for (const { w, at, d } of sessions) {
     // With no recorded clock, only a setup already in effect at the start of the day is certain.
     const setupAt = Number.isFinite(w.start) ? at : Date.parse(`${d}T00:00:00`)
     let mass: number | null | undefined
     const bodyweight = () => {
-      if (mass === undefined) mass = priorBodyweight(S, workoutForMassLookup(w))
+      if (mass === undefined) mass = massFor(w)
       return mass
     }
     const entries = w.entries || []
@@ -263,14 +289,12 @@ export function strengthTrends(S: State, months: number, today: Date) {
       const chain = chains.get(key)
       const rid = entryRoutineId(w, e)
       const place = entryContext(w, e)
-      const brand = place.brand.toLocaleLowerCase()
+      const brand = place.brand
       const sameGym = place.gym === chain?.place.gym
-      const samePlace = !chain || ((!brand || !chain.knownBrand || brand === chain.knownBrand) &&
+      const samePlace = !chain || ((!brand || !chain.knownBrand || brand.toLocaleLowerCase() === chain.knownBrand.toLocaleLowerCase()) &&
         (sameGym || (!archived && isGymSplit(S, id))) &&
         (matchesContext(place, chain.place) || (sameGym && !place.brand && !chain.place.brand)))
-      const eqSince = catalogue?._f?.eq
-      const equipmentKnown = eqSince === undefined || (typeof eqSince === 'number' && eqSince <= setupAt)
-      const sample = firstObservation(S, bodyweight, observed, ex, at, samePlace, equipmentKnown)
+      const sample = firstObservation(S, bodyweight, observed, ex, at, samePlace)
       if (sample && chain) observedChains.add(chain)
       if (sample === 'otherPlace' || (chain && chain.rid !== rid)) continue
       if (!sample && (!chain || !samePlace)) continue

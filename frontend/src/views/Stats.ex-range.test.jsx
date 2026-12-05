@@ -102,6 +102,19 @@ function openTrendSheet(workouts) {
   return host.querySelector('#modal-root [role="dialog"]')
 }
 
+it('shows the matched historical brand when the newest session has no label', () => {
+  const workouts = ['Other machine', 'CYBEX', 'Cybex', 'Cybex', ''].map((brand, i) => {
+    const w = session(5 - i, i < 3 ? 60 : 65)
+    return buildCompletedWorkout({ ...w, gym: { id: 'N', name: 'North' } }, { end: w.end, brandFor: () => brand })
+  })
+  const sheet = openTrendSheet(workouts)
+  expect(sheet.textContent).toContain('Sessions: 4')
+  expect(sheet.textContent).toContain('Rising · +8.3%')
+  expect(sheet.textContent).toContain('North · Cybex')
+  expect(sheet.textContent).not.toContain('Other machine')
+  expect(workouts.at(-1).entries[0]).not.toHaveProperty('brand')
+})
+
 it('shows saved local days in the selected month after pauses cross midnight', () => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 2, 31, 12) })
   const workouts = ['2026-02-27', '2026-02-28', '2026-03-01', '2026-03-28', '2026-03-31'].map(d => {

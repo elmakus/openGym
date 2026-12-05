@@ -8,7 +8,7 @@ import { buildCombinedEntries } from './session-merge.js'
 import { buildCompletedWorkout } from './finish-workout.js'
 import { parseWorkoutCSV } from './import-csv.js'
 import { buildLoggedWorkout } from './log-workout.js'
-import { stampChange, stampCustomEx, stampEdits, stampRoutines } from './sync-merge.js'
+import { stampChange, stampEdits, stampRoutines } from './sync-merge.js'
 import { brandAt, isGymSplit, withExGym } from './gym-split.js'
 import { withMeaning } from './dumbbells.js'
 import { setBandsOf, toggleSetBand, usesBands, withBandEx } from './bands.js'
@@ -322,33 +322,6 @@ describe('strength trends from completed history', () => {
       expect(result.points.map(p => new Date(p.at).getDate())).toEqual([3, 4])
       expect(result.change).toBeNull()
       expect(lift(bells)).toMatchObject({ eq: undefined, points: [], change: null })
-    } finally { registerCustom([]) }
-  })
-  it('uses a custom equipment field stamp only for workouts known to follow that edit', () => {
-    const cable = { id: 'garage', n: 'Garage press', eq: 'cable', primaries: ['chest'] }
-    const save = (ex, day, weight) => buildLoggedWorkout({ customEx: [ex], unit: 'kg' }, {
-      date: `2024-03-0${day}`, start: '12:00', exercises: [{ exercise: ex.id, sets: [{ weight, reps: 15 }] }],
-    }, { now: +today }).workout
-    registerCustom([cable])
-    try {
-      const old = [1, 2].map(d => save(cable, d, 30))
-      expect(old[0].entries[0].muscleSnapshot).not.toHaveProperty('eq')
-      const [renamed] = stampCustomEx([cable], [{ ...cable, n: 'Home press' }], 1709424000000)
-      registerCustom([renamed])
-      expect(renamed._f).toEqual({ n: 1709424000000 })
-      expect(lift([...old, save(renamed, 3, 30), save(renamed, 4, 30)]).change).toBe(0)
-      const [bar] = stampCustomEx([cable], [{ ...cable, eq: 'barbell' }], 1709424000000)
-      registerCustom([bar])
-      expect(bar._f).toEqual({ eq: 1709424000000 })
-      const ws = [...old, save(bar, 3, 60), save(bar, 4, 60)]
-      const result = lift(ws)
-      expect(result.points.map(p => p.at)).toEqual(ws.slice(2).map(w => w.start))
-      expect(result).toMatchObject({ eq: 'barbell', change: null, reasons: ['incomparable'] })
-      expect(lift(old)).toMatchObject({ eq: undefined, name: cable.n, muscles: ['chest'], points: [], change: null })
-      const [midday] = stampCustomEx([cable], [{ ...bar }], at('10:00'))
-      registerCustom([midday])
-      expect(lift([{ ...ws[3], start: undefined }]).points).toEqual([]) // No clock on the edit day.
-      expect(lift([{ ...ws[3], start: at('10:00') }]).points).toHaveLength(1)
     } finally { registerCustom([]) }
   })
   it('averages independent limb estimates and skips incomplete pairs', () => {
@@ -743,6 +716,15 @@ describe('strength trends from completed history', () => {
     const scans = vi.spyOn(bodyweight, Symbol.iterator)
     expect(groups([w], 0, { bodyweight })).toEqual(groups([{ ...w, adpBw: mass }], 0))
     expect(scans.mock.calls.length).toBeLessThanOrEqual(1)
+  })
+  it('bounds weigh-in work across sessions and keeps the first reading at a tied time', () => {
+    const workouts = log([20, 20, 20, 20])
+    for (const w of workouts) w.entries[0].id = '0017'
+    const distantDay = vi.fn(() => '2019-01-01')
+    const bodyweight = [{ get d() { return distantDay() }, w: 70 }, { d: '2024-04-01', w: 100 },
+      { d: '2024-02-29', w: 80 }, { d: '2024-02-29', w: 90 }]
+    expect(groups(workouts, 0, { bodyweight })).toEqual(groups(workouts.map(w => ({ ...w, bw: 80 })), 0))
+    expect(distantDay.mock.calls.length).toBeLessThanOrEqual(1)
   })
   it('weights distinct valid primary exercises equally and keeps incomplete and unassigned rows', () => {
     const custom = [1, 2, 3].map(i => ({ id: `cx${i}`, n: `Lift ${i}`, eq: 'barbell', primaries: ['pectorals', 'abs'], secondaries: ['triceps'] }))
