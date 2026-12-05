@@ -1,5 +1,11 @@
 // Hungarian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "Az első munkasorozat korai és friss mediánjának összevetése. Izmonként két összehasonlítható gyakorlat szükséges.",
+  "All time": "Teljes időszak",
+  "Insufficient data": "Nincs elég adat",
+  "Rising": "Növekvő",
+  "Falling": "Csökkenő",
+  "Stable": "Stabil",
   "Autoregulated double progression": "Autoregulált dupla progresszió",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "A terhelést az első munkasorozat határozza meg. A tartományon kívüli ismétlések egyszer korrigálják a többi sorozatot, a tartomány tetején pedig a következő edzés emelkedik.",
   "No heavier weight is available.": "Nincs elérhető nehezebb súly.",

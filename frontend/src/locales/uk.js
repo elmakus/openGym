@@ -1,5 +1,11 @@
 // Ukrainian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "Порівнюються початкова й недавня медіани першого робочого підходу. Для кожного м’яза потрібні дві порівнювані вправи.",
+  "All time": "За весь час",
+  "Insufficient data": "Недостатньо даних",
+  "Rising": "Зростання",
+  "Falling": "Зниження",
+  "Stable": "Стабільно",
   "Autoregulated double progression": "Саморегульована подвійна прогресія",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Перший робочий підхід визначає вагу. Повтори поза діапазоном один раз коригують інші підходи, а досягнення верхньої межі підвищує вагу наступного тренування.",
   "No heavier weight is available.": "Важча вага недоступна.",

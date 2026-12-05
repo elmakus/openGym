@@ -1,5 +1,11 @@
 // Russian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "Сравниваются ранняя и недавняя медианы по первому рабочему подходу. Для каждой мышцы нужны два сопоставимых упражнения.",
+  "All time": "За всё время",
+  "Insufficient data": "Недостаточно данных",
+  "Rising": "Рост",
+  "Falling": "Снижение",
+  "Stable": "Стабильно",
   "Autoregulated double progression": "Саморегулируемая двойная прогрессия",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Первый рабочий подход задаёт вес. Повторы вне диапазона один раз корректируют остальные подходы, а достижение верхней границы повышает вес на следующей тренировке.",
   "No heavier weight is available.": "Более тяжёлый вес недоступен.",

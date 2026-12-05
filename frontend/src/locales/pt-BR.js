@@ -4,6 +4,12 @@
 import pt from './pt.js'
 
 export const PT_BR_OVERRIDES = {
+  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "Compara as medianas inicial e recente da primeira série de trabalho. São necessários dois exercícios comparáveis por músculo.",
+  "All time": "Todo o histórico",
+  "Insufficient data": "Dados insuficientes",
+  "Rising": "Em alta",
+  "Falling": "Em queda",
+  "Stable": "Estável",
   "Autoregulated double progression": "Progressão dupla autorregulada",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "A primeira série de trabalho define a carga. Repetições fora da faixa corrigem uma vez as demais séries, e o topo da faixa aumenta a próxima sessão.",
   "No heavier weight is available.": "Não há um peso mais alto disponível.",

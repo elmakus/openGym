@@ -1,5 +1,11 @@
 // Turkish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "İlk çalışma setinden alınan erken ve yakın dönem medyanları karşılaştırılır. Her kas için karşılaştırılabilir iki egzersiz gerekir.",
+  "All time": "Tüm zamanlar",
+  "Insufficient data": "Yetersiz veri",
+  "Rising": "Yükseliyor",
+  "Falling": "Düşüyor",
+  "Stable": "Sabit",
   "Autoregulated double progression": "Otoregüle çift ilerleme",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Yükü ilk çalışma seti belirler. Aralığın dışındaki tekrarlar diğer setleri bir kez düzeltir, aralığın üst sınırına ulaşmak sonraki antrenmanı ağırlaştırır.",
   "No heavier weight is available.": "Daha ağır bir ağırlık mevcut değil.",

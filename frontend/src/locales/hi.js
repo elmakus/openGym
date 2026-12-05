@@ -1,5 +1,11 @@
 // Hindi UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "पहले वर्किंग सेट के शुरुआती और हाल के मानों की माध्यिकाओं की तुलना होती है। हर मांसपेशी के लिए दो तुलनीय व्यायाम चाहिए।",
+  "All time": "पूरा इतिहास",
+  "Insufficient data": "अपर्याप्त डेटा",
+  "Rising": "बढ़ रहा है",
+  "Falling": "घट रहा है",
+  "Stable": "स्थिर",
   "Autoregulated double progression": "स्व-नियंत्रित डबल प्रोग्रेशन",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "पहला कार्य सेट भार तय करता है। सीमा से बाहर की रेप्स बाकी सेटों को एक बार सुधारती हैं, और सीमा के शीर्ष पर अगला सत्र बढ़ जाता है।",
   "No heavier weight is available.": "इससे भारी वज़न उपलब्ध नहीं है।",

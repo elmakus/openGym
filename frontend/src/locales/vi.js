@@ -1,5 +1,11 @@
 // Vietnamese UI strings. Generated for openGym.
 export default {
+  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "So sánh trung vị giai đoạn đầu và gần đây từ hiệp tập chính đầu tiên. Mỗi nhóm cơ cần hai bài tập có dữ liệu so sánh.",
+  "All time": "Toàn bộ thời gian",
+  "Insufficient data": "Không đủ dữ liệu",
+  "Rising": "Tăng",
+  "Falling": "Giảm",
+  "Stable": "Ổn định",
   "Autoregulated double progression": "Tăng tiến kép tự điều chỉnh",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Hiệp làm việc đầu tiên quyết định mức tạ. Số lần ngoài khoảng sẽ chỉnh các hiệp còn lại một lần, và chạm đỉnh khoảng sẽ tăng tạ cho buổi sau.",
   "No heavier weight is available.": "Không có mức tạ nặng hơn.",

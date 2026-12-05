@@ -1,6 +1,12 @@
 // Danish UI strings. Keys are the English source strings (see lib/i18n.js).
 // Started by @jonasdkgit (#1039); the strings the app learnt since were filled in by the maintainer.
 export default {
+  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "Tidlig og nylig median fra første arbejdssæt. En muskel kræver to sammenlignelige øvelser.",
+  "All time": "Hele perioden",
+  "Insufficient data": "Utilstrækkelige data",
+  "Rising": "Stigende",
+  "Falling": "Faldende",
+  "Stable": "Stabil",
   "Autoregulated double progression": "Autoreguleret dobbelt progression",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Den første arbejdssæt fastsætter vægten. Gentagelser uden for intervallet retter de øvrige sæt én gang, og toppen af intervallet hæver næste træning.",
   "No heavier weight is available.": "Der er ingen tungere vægt til rådighed.",

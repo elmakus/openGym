@@ -31,14 +31,14 @@ function workShape(entry: Entry, ordinal: number) {
     .map(row => [modeForSet(row, entry.target), setType(row), !!row.cluster, isSideSet(row)])]
 }
 
-function curveFor(ex: CatalogueEx) {
+export function curveFor(ex: CatalogueEx) {
   if (isBuiltinEx(ex) && ex.eq === 'barbell' && ex.n === 'barbell bench press') return 'bench'
   if (isBuiltinEx(ex) && (ex.eq === 'leverage machine' || ex.eq === 'sled machine') && typeof ex.n === 'string' && /\bleg press$/.test(ex.n)
     && !/\b(?:one leg|single|alternate|assisted|calf|side)\b/.test(ex.n)) return 'leg'
   return 'general'
 }
 
-function loadMode(entry: Entry, ex: CatalogueEx, value: SetRow) {
+export function loadMode(entry: Entry, ex: CatalogueEx, value: SetRow) {
   const assisted = isAssisted(entry)
   const model = bodyLoadOf({ ...ex, assisted })
   if (assisted) return model?.share === 1 ? 'assisted' : null
@@ -55,14 +55,14 @@ function forecastStart(workout: Workout): number {
 }
 
 // Reuse the native prior-only lookup; frozen ADP evidence (including unknown) wins.
-function priorBodyweight(S: State, workout: Workout): number | null {
+export function priorBodyweight(S: State, workout: Workout): number | null {
   const bw = Object.hasOwn(workout, 'adpBw')
     ? recordedAdpBw(workout, profileUnit(S))
     : bodyweightForAdp(Number.isFinite(workout.start) ? { ...workout, start: forecastStart(workout) } : workout, S)
   return bw > 0 ? bw : null
 }
 
-function effectiveLoad(S: State, workout: Workout, value: SetRow, mode: string) {
+export function effectiveLoad(S: State, workout: Workout, value: SetRow, mode: string) {
   const w = value.w
   if (mode === 'bodyweight') return w == null || w === 0 ? 0 : null
   if (typeof w !== 'number' || !Number.isFinite(w) || w < 0) return null
@@ -80,7 +80,7 @@ function comparablePlace(S: State, w: Workout, e: Entry, id: string) {
   return here.gym === there.gym && (matchesContext(there, here) || (!here.brand && !there.brand))
 }
 
-const hasBands = (S: unknown, entry: Entry, row: SetRow, value: SetRow) =>
+export const hasBands = (S: unknown, entry: Entry, row: SetRow, value: SetRow) =>
   usesBands(S, entry.id, cfgOf(entry)) || setBandsOf(row).length > 0 || setBandsOf(value).length > 0
 
 // Read-only estimate for one unfinished ordinary row, in the profile's stored weight unit.

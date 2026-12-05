@@ -6,7 +6,9 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Stats from './Stats.jsx'
-import { pickFrom } from './stats-pick.test-util.js'
+import { pickFrom, pickerOptions } from './stats-pick.test-util.js'
+import { useUI } from '../store/useUI.js'
+import { fmtDate } from '../lib/format.js'
 
 const mocks = vi.hoisted(() => ({ charts: [], S: null }))
 vi.mock('../store/useStore.js', () => ({ useStore: selector => selector({ S: mocks.S }) }))
@@ -44,6 +46,36 @@ function mount(workouts) {
 const exChart = () => mocks.charts.filter(c => c.h === 150).at(-1)
 const exCard = () => [...host.querySelectorAll('.card')].find(c => c.querySelector('h2')?.textContent === 'Exercise progress')
 const press = (scope, label) => act(() => [...scope.querySelectorAll('.seg button')].find(b => b.textContent === label).click())
+
+it('remembers the strength trends period and opens actual comparable dates and equipment', () => {
+  const workouts = [session(130, 60), session(120, 60), session(10, 65), session(3, 65)]
+  workouts.forEach(w => { w.gym = { id: 'x', name: 'Test gym' } })
+  mount(workouts)
+  const card = () => host.querySelector('[data-card="strength-trends"]')
+  const options = pickerOptions(card(), 'Period')
+  expect(options).toHaveLength(25)
+  expect(options.slice(-2)).toEqual(['24 months', 'All time'])
+  expect(card().querySelector('[aria-label="Period: 3 months"]')).toBeTruthy()
+  expect(card().textContent).toContain('Insufficient data')
+  try {
+    pickFrom(card(), 'Period', 'All time')
+    act(() => root.render(null))
+    act(() => root.render(<Stats />))
+    expect(card().querySelector('[aria-label="Period: All time"]')).toBeTruthy()
+    expect(card().textContent).toContain('Exercises: 1/1')
+    expect(card().textContent).toContain('Insufficient data')
+    act(() => card().querySelector('button.lrow').click())
+    const sheet = useUI.getState().sheets.at(-1)
+    act(() => root.render(sheet.render(() => {})))
+    expect(host.textContent).toContain('Rising · +8.3%')
+    expect(host.textContent).toContain('Test gym')
+    expect(host.textContent).toContain('Sessions: 4')
+    workouts.forEach(w => expect(host.textContent).toContain(fmtDate(w.d, false, true)))
+  } finally {
+    localStorage.removeItem('gym_strength_trends_months')
+    useUI.getState().closeAll()
+  }
+})
 
 describe('Stats: exercise progress date range', () => {
   it('starts on All and cuts the top-set line to the picked range, Best staying all-time', () => {

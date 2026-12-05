@@ -1,5 +1,11 @@
 // Korean UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "첫 본세트의 초기 중앙값과 최근 중앙값을 비교합니다. 근육별로 비교 가능한 운동이 두 가지 필요합니다.",
+  "All time": "전체 기간",
+  "Insufficient data": "데이터 부족",
+  "Rising": "상승",
+  "Falling": "하락",
+  "Stable": "유지",
   "Autoregulated double progression": "자기조절 이중 점진법",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "첫 작업 세트가 중량을 정합니다. 반복 횟수가 범위를 벗어나면 나머지 세트를 한 번만 보정하고, 범위의 상단에 도달하면 다음 세션에서 중량을 올립니다.",
   "No heavier weight is available.": "더 무거운 중량을 사용할 수 없습니다.",

@@ -2,6 +2,12 @@
 export const metadata = { description: 'Diario personale di allenamento e peso corporeo' }
 
 export default {
+  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "Confronto tra la mediana iniziale e quella recente della prima serie allenante. Servono due esercizi confrontabili per muscolo.",
+  "All time": "Tutto lo storico",
+  "Insufficient data": "Dati insufficienti",
+  "Rising": "In aumento",
+  "Falling": "In calo",
+  "Stable": "Stabile",
   "Autoregulated double progression": "Doppia progressione autoregolata",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "La prima serie di lavoro determina il carico. Le ripetizioni fuori intervallo correggono una volta le altre serie, e il limite superiore alza la sessione successiva.",
   "No heavier weight is available.": "Non è disponibile un peso maggiore.",

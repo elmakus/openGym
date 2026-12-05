@@ -55,6 +55,8 @@ export interface Entry {
   sets: SetRow[]
   /** What the session prescribed; older workouts have none. */
   target?: RoutineSlot
+  planned?: { policy?: string; [key: string]: unknown }
+  muscleSnapshot?: Record<string, unknown>
   note?: string
   [key: string]: unknown
 }
@@ -75,6 +77,7 @@ export interface Workout {
   routineId?: string | null
   note?: string
   entries: Entry[]
+  gym?: { id?: string; name?: string } | null
   /** Volume as Finish stores it. */
   vol?: number
   [key: string]: unknown

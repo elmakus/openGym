@@ -1,5 +1,11 @@
 // Polish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "Porównanie początkowej i ostatniej mediany z pierwszych serii roboczych. Na mięsień potrzeba dwóch porównywalnych ćwiczeń.",
+  "All time": "Cały okres",
+  "Insufficient data": "Za mało danych",
+  "Rising": "Wzrost",
+  "Falling": "Spadek",
+  "Stable": "Stabilnie",
   "Autoregulated double progression": "Autoregulowana podwójna progresja",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Pierwsza seria robocza ustala obciążenie. Powtórzenia poza zakresem raz korygują pozostałe serie, a górna granica zakresu podnosi ciężar na następny trening.",
   "No heavier weight is available.": "Nie ma dostępnego większego ciężaru.",

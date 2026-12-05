@@ -1,5 +1,11 @@
 // Swedish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "Tidig och aktuell median från första arbetssetet jämförs. Varje muskel behöver två jämförbara övningar.",
+  "All time": "Hela perioden",
+  "Insufficient data": "Otillräckliga data",
+  "Rising": "Stigande",
+  "Falling": "Sjunkande",
+  "Stable": "Stabil",
   "Autoregulated double progression": "Autoreglerad dubbel progression",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Första arbetssetet bestämmer vikten. Reps utanför intervallet korrigerar de övriga seten en gång, och intervallets topp höjer nästa pass.",
   "No heavier weight is available.": "Ingen tyngre vikt finns tillgänglig.",

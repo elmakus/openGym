@@ -1,5 +1,11 @@
 // Thai UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "เปรียบเทียบค่ามัธยฐานช่วงแรกกับช่วงล่าสุดจากเซตทำงานแรก กล้ามเนื้อแต่ละส่วนต้องมีท่าฝึกที่เปรียบเทียบได้สองท่า",
+  "All time": "ตลอดช่วงเวลา",
+  "Insufficient data": "ข้อมูลไม่เพียงพอ",
+  "Rising": "เพิ่มขึ้น",
+  "Falling": "ลดลง",
+  "Stable": "คงที่",
   "Autoregulated double progression": "การเพิ่มน้ำหนักสองชั้นแบบปรับเอง",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "เซ็ตทำงานแรกเป็นตัวกำหนดน้ำหนัก หากจำนวนครั้งอยู่นอกช่วงจะแก้ไขเซ็ตที่เหลือหนึ่งครั้ง และเมื่อถึงขอบบนของช่วงจะเพิ่มน้ำหนักในเซสชันถัดไป",
   "No heavier weight is available.": "ไม่มีน้ำหนักที่หนักกว่านี้ให้ใช้",

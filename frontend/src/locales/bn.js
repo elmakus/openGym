@@ -1,5 +1,11 @@
 // Bengali UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "প্রথম কার্যকর সেটের শুরুর ও সাম্প্রতিক মানগুলোর মধ্যক তুলনা করা হয়। একটি পেশির জন্য দুটি তুলনাযোগ্য ব্যায়াম দরকার।",
+  "All time": "সমস্ত সময়",
+  "Insufficient data": "পর্যাপ্ত তথ্য নেই",
+  "Rising": "বাড়ছে",
+  "Falling": "কমছে",
+  "Stable": "স্থিতিশীল",
   "Autoregulated double progression": "স্বয়ং-নিয়ন্ত্রিত ডাবল প্রগ্রেশন",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "প্রথম কার্য সেটটি লোড নির্ধারণ করে। রেঞ্জের বাইরের রেপগুলো বাকি সেটগুলো একবার সংশোধন করে, আর রেঞ্জের শীর্ষে পৌঁছালে পরের সেশনে ভার বাড়ে।",
   "No heavier weight is available.": "এর চেয়ে ভারী ওজন নেই।",

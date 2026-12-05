@@ -9,7 +9,9 @@ import { lastBW, setLabel, modeOf, effortOf, entriesForExercise, metricEntriesFo
 import { fmtNum, fmtDate, fmtVol, fmtDur, todayISO, isoOf, weekKey, weekStartOf, exerciseNameText } from '../lib/format.js'
 import { entryTimes, exerciseTimeRows } from '../lib/exercise-time.js'
 import { speedUnitOf, speedLabel, toSpeed } from '../lib/speed.js'
-import { t, tn, exerciseNameFor, exerciseNameClass, getLang } from '../lib/i18n.js'
+import { t, tn, exerciseNameFor, exerciseNameClass, getLang, dateLocale } from '../lib/i18n.js'
+import { strengthTrends, trendStatus } from '../lib/strength-trends.ts'
+import { useUI } from '../store/useUI.js'
 import { Arranged, CustomizeLink } from '../components/PageLayout.jsx'
 import { groupHidden, linkShown } from '../lib/page-layout.js'
 import { nameIn } from '../lib/a11y-name.js'
@@ -585,6 +587,49 @@ export function StatsIndex({ sections }) {
   </nav>
 }
 
+const trendPeriodKey = 'gym_strength_trends_months'
+function StrengthTrendsCard({ S }) {
+  const [months, setMonths] = useState(() => {
+    try {
+      const stored = localStorage.getItem(trendPeriodKey)
+      if (stored !== null && /^(?:0|[1-9]|1\d|2[0-4])$/.test(stored)) return Number(stored)
+    } catch { /* storage unavailable */ }
+    return 3
+  })
+  const today = todayISO()
+  const groups = useMemo(() => strengthTrends(S, months, new Date(today + 'T12:00:00')), [S, months, today])
+  const monthFormat = new Intl.NumberFormat(dateLocale(), { style: 'unit', unit: 'month', unitDisplay: 'long' })
+  const options = Array.from({ length: 24 }, (_, i) => ({ value: i + 1, label: monthFormat.format(i + 1) }))
+  options.push({ value: 0, label: t('All time') })
+  const percent = new Intl.NumberFormat(dateLocale(), { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'exceptZero' })
+  const result = change => change === null ? t('Insufficient data')
+    : `${t(trendStatus(change))} · ${percent.format(Number(change.toFixed(1)) / 100 || 0)}`
+  const dates = points => [...new Set(points.map(p => fmtDate(isoOf(new Date(p.at)), false, true)))].join(', ')
+  const details = group => useUI.getState().openSheet(close => <>
+    <h2>{group.muscle ? t(MUSCLE_NAME[group.muscle]) : t('Other')}</h2>
+    {group.rows.map(e => <div className="card" key={e.id}>
+      <h3>{exerciseNameText(EXIDX[e.id] || { n: e.name })}</h3>
+      <p>{result(e.change)}</p>
+      <div>{t('Equipment')}: {[e.eq && t(e.eq), e.gym, e.place.brand].filter(Boolean).join(' · ') || '—'}</div>
+      <div>{t('Sessions')}: {e.points.length}{e.change === null && ' / 4'}</div>
+      <div className="small dim">{e.change === null ? dates(e.points) : `${dates(e.early)} → ${dates(e.recent)}`}</div>
+    </div>)}
+    <Button onClick={close}>{t('Done')}</Button>
+  </>)
+  return <div className="card">
+    <div className="row between"><h2>{t('Strength trends')}</h2>
+      <MenuButton title={t('Period')} value={months} options={options} onChange={v => {
+        setMonths(v)
+        try { localStorage.setItem(trendPeriodKey, String(v)) } catch { /* private mode */ }
+      }} /></div>
+    <p className="small dim">{t('Early and recent medians, from the first work set. A muscle needs two comparable exercises.')}</p>
+    {groups.length ? groups.map(g => <Row key={g.muscle} title={g.muscle ? t(MUSCLE_NAME[g.muscle]) : t('Other')}
+      subtitle={`${t('Exercises')}: ${g.valid}/${g.rows.length}`}
+      value={g.muscle ? result(g.change) : undefined} accessory="chevron" onClick={() => details(g)} />)
+      : <div className="small dim">{t('Insufficient data')}</div>}
+  </div>
+}
+
 export default function Stats() {
   const nav = useNavigate()
   // Exercises kept out of progression are kept out of the statistics too (lib/counted-log.js).
@@ -1087,6 +1132,7 @@ export default function Stats() {
       </> : <div className="muted small">{t('Finish your first workout and your progress curves will show up here.')}</div>}
     </div> },
       { id: 'muscles', node: (workouts.length > 0 || Object.keys(loadOfWeeklyPlan(S)).length > 0) && <MusclesCard S={S} planFocus={planFocus} /> },
+      { id: 'strength-trends', node: logged.length > 0 && <StrengthTrendsCard S={logS} /> },
       // Beginner to Elite for the main lifts (lib/strength-level.js); hidden without a weigh-in.
       { id: 'strength', node: workouts.length > 0 && on('strength') && <StrengthLevelsCard S={S} /> },
       { id: 'time', node: !effortOn && timeCard && <ExerciseTimeCard S={S} /> },

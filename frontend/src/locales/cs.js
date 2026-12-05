@@ -1,5 +1,11 @@
 // Czech UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "Porovnání počátečního a nedávného mediánu z prvních pracovních sérií. Pro sval jsou potřeba dva srovnatelné cviky.",
+  "All time": "Za celou dobu",
+  "Insufficient data": "Nedostatek dat",
+  "Rising": "Roste",
+  "Falling": "Klesá",
+  "Stable": "Stabilní",
   "Autoregulated double progression": "Autoregulovaná dvojitá progrese",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Zátěž určuje první pracovní série. Opakování mimo rozsah jednou opraví ostatní série a na horní hranici rozsahu se příští trénink zvedne.",
   "No heavier weight is available.": "Těžší závaží není k dispozici.",

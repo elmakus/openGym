@@ -1,5 +1,11 @@
 // Lithuanian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Early and recent medians, from the first work set. A muscle needs two comparable exercises.": "Lyginamos pirmosios darbinės serijos ankstyvųjų ir naujausių rezultatų medianos. Kiekvienam raumeniui reikia dviejų palyginamų pratimų.",
+  "All time": "Visas laikotarpis",
+  "Insufficient data": "Nepakanka duomenų",
+  "Rising": "Kyla",
+  "Falling": "Krinta",
+  "Stable": "Stabilu",
   "Autoregulated double progression": "Autoreguliuojama dviguba progresija",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Pirmasis darbinis setas nustato svorį. Pakartojimai už diapazono ribų vieną kartą pakoreguoja kitus setus, o pasiekus diapazono viršų kitas treniruotės svoris didėja.",
   "No heavier weight is available.": "Nėra didesnio svorio.",
