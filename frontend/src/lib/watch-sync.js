@@ -1661,7 +1661,7 @@ export function patchSetIn (s, where, fields, stamp, { ifNewer = null, recount =
     const recovering = editing && !set && explicitSid && Array.isArray(current?.adpDeferred)
       && current.adpDeferred.some(e => Array.isArray(e?.sets) && e.sets.some(row => row?.sid === sid))
     const deferred = recovering ? rebaseDeferredAdp(s.active, current) : null
-    const applied = !editing || patchSetIn({ ...s, active: null }, where, fields, stamp, { ifNewer, recount })
+    const applied = !editing || patchSetIn({ ...s, active: null }, where, fields, stamp, { ifNewer, recount, blankR })
     const savedHit = editing && explicitSid && uniqueRowBySid(current, sid, exId)
     const savedEntry = savedHit && current.entries[savedHit[0]]
     if (savedEntry?.planned?.policy === 'adp' && s.active.editBase?.entries) {

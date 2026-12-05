@@ -190,6 +190,43 @@ describe('ADP saved replay audit', () => {
 })
 
 
+it.each([
+  ['double', null, { blankR: true }, 10],
+  ['adp', null, { blankR: true }, 10],
+  ['adp', 'L', { blankR: true }, 10],
+  ['adp', 'L', {}, 0],
+])('records a late watch rep count with and without the history editor (%s, side %s, %j)', (policy, side, intent, reps) => {
+  const actual = { w: 50, r: 10, done: true, at: 2 }
+  const row = { sid: 'logged', ...actual }
+  if (side) {
+    row.r = 20
+    row.sides = { L: { ...actual }, R: { ...actual } }
+  }
+  const other = { sid: 'other', w: 40, r: 8, done: false }
+  const planned = policy === 'adp' ? { policy, adpGoal: null } : { policy }
+  const entry = { id: BENCH, planned, sets: [row, { ...other }] }
+  const workout = buildCompletedWorkout({ id: 'w', start: 1, entries: [entry] }, { end: 3 })
+  const S = { unit: 'kg', workouts: [structuredClone(workout)] }
+  bindWatchAppActions({ patchSet: (where, fields, opts) => patchSetIn(S, where, fields, null, opts) })
+  // The watch's old position now points at the other row.
+  const event = { type: 'setDone', wid: 'w', exId: BENCH, sid: 'logged', entryIdx: 0, setIdx: 1,
+    ...(side ? { side } : {}), w: 50, unit: 'kg', r: 0, at: 5, ...intent }
+  const tick = id => applyEvents([{ ...event, id }], () => ({ S }), 6)
+
+  tick('saved')
+  const control = S.workouts[0]
+  const sets = control.entries[0].sets
+  expect(sets).toMatchObject([{ ...actual, sid: 'logged', at: 5, r: side ? reps + 10 : reps }, other])
+  if (side) expect(sets[0].sides).toEqual({ L: { ...actual, at: 5, r: reps }, R: actual })
+
+  S.workouts = [workout]
+  editCompletedSession(S, 'w')
+  tick('editing')
+  expect([S.workouts[0].entries, S.active.entries]).toEqual([control.entries, control.entries])
+  expect(saveWorkoutEdit(S, 6)).toBe(workout)
+  expect(editCompletedSession(S, 'w').entries).toEqual(control.entries)
+})
+
 it('preserves a verified saved ADP tuple when a newer correction lacks a load unit', () => {
   const s = state()
   s.exUnit = {}
