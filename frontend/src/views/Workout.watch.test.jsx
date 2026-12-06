@@ -176,11 +176,14 @@ describe('hidden reps in the mounted workout', () => {
     if (adp) s.active.entries[0].planned = { policy: 'adp', reps: 10, repsMin: 6, adpGoal: null }
   }))
 
-  it.each(['phone', 'live card'])('reveals the first repeated slot from the %s', surface => {
+  it.each([
+    ['phone', false], ['live card', false],
+    ['phone', true], ['live card', true],
+  ])('reveals reps from %s (repeated exercise: %s)', (surface, repeated) => {
     configure(false)
     act(() => useStore.getState().update(s => {
       const slot = { id: '0861', sets: 1, reps: 8, weight: 60 }
-      s.routines = [{ id: 'r', prog: 'off', ex: [slot, slot] }]
+      s.routines = [{ id: 'r', prog: 'off', ex: repeated ? [slot, slot] : [slot] }]
       s.startFrom = 'plan'
       const start = (id, at) => {
         const { entries, routineIds } = buildCombinedEntries(s, ['r'])
@@ -198,13 +201,16 @@ describe('hidden reps in the mounted workout', () => {
     if (surface === 'phone') step()
     else {
       const event = liveActionEvent('rUp', state(), { workoutScreen: false })
-      expect(event).toMatchObject({ sid: row().sid, forecast: { r: 14, w: 60, unit: 'kg' } })
+      expect(event).toMatchObject({ sid: row().sid })
+      if (repeated) expect(event).not.toHaveProperty('forecast')
+      else expect(event).toMatchObject({ forecast: { r: 14, w: 60, unit: 'kg' } })
       act(() => useStore.getState().update(s => { s.workouts = [] }))
       act(() => applyLiveEvents([event], useStore.getState))
     }
-    expect(reps().value).toBe('14')
-    expect(row()).toMatchObject({ w: 60, r: 14, done: false, repEntered: { set: true } })
-    expect(state().active.entries[1].sets[0]).toMatchObject({ r: 8, done: false })
+    const expected = repeated ? 8 : 14
+    expect(reps().value).toBe(String(expected))
+    expect(row()).toMatchObject({ w: 60, r: expected, done: false, repEntered: { set: true } })
+    if (repeated) expect(state().active.entries[1].sets[0]).toMatchObject({ r: 8, done: false })
   })
 
   it.each(['phone', 'widget', 'watch', 'live'])('restores an untouched blank after a %s completion', surface => {
