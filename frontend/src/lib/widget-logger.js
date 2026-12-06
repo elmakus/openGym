@@ -22,7 +22,7 @@ import { fmtNum, exerciseNameText } from './format.js'
 import { modeOf, isBw, repStep, bestWeightForEntry } from './history.js'
 import { shownWeight, exUnitOf, profileUnit } from './ex-unit.js'
 import { convertStoredLoad } from './units.js'
-import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited, sidOk, uniqueRowBySid, stampAdpUnverified } from './workout-model.js'
+import { isWarmupRow, isSideSet, setSideField, markAdpRepEdited, sidOk, uniqueRowBySid, stampAdpUnverified } from './workout-model.js'
 import { blankRepKeys, hideSuggestedRepsEnabled } from './workout-controls.js'
 import { upcomingSets } from './live-activity.js'
 import { weightLadder, LADDER, withNumbers, repSidesFor, partialWorkSide } from './live-adjust.js'
@@ -221,10 +221,12 @@ export function applyWidgetSet (s, ev) {
   const row = hit ? e.sets[setIdx] : null
   if (!canLog(A, e, row, ev)) return false
   // The converted numbers with the blank-rep keys the widget tick carries, if any.
-  let next = widgetNumbers(e, row, eventNums(s, e.id, row, ev), explicitZero(ev), ratingOf(ev))
-  if (isSideSet(next)) next = syncSideAggregate({ ...next, sides: { L: { ...next.sides.L, done: true }, R: { ...next.sides.R, done: true } } })
-  next = { ...next, done: true, at: num(ev.at) || Date.now() }
-  delete next.planSec
+  const nums = eventNums(s, e.id, row, ev)
+  let next = { ...widgetNumbers(e, row, nums, explicitZero(ev), ratingOf(ev)), at: num(ev.at) || Date.now() }
+  if (isSideSet(next)) {
+    for (const side of nums.rSides || 'LR') next = setSideField(next, side, 'done', true)
+  } else next.done = true
+  if (next.done) delete next.planSec
   const sets = e.sets.map((x, i) => (i === setIdx ? next : x))
   const entry = { ...e, sets }
   if (sets.every(x => x.done)) entry.topW = bestWeightForEntry(entry) || null
@@ -277,7 +279,7 @@ export function applyWidgetEvents (events, getState) {
               const a = s.active
               s.active = { ...a, entries: a.entries.map((x, k) => (k === idx ? { ...x, sets: x.sets.map((y, i) => (i === setIdx ? widgetNumbers(x, y, nums, entered, rating) : y)) } : x)) }
             })
-            handlers.setDone(idx, setIdx, { at: num(ev.at) })
+            handlers.setDone(idx, setIdx, { at: num(ev.at), ...(nums.rSides ? { sides: nums.rSides } : {}) })
           }
         } else {
           st.update(s => { applyWidgetSet(s, ev) })

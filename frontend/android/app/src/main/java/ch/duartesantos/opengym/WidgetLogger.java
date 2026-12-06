@@ -63,8 +63,14 @@ final class WidgetLogger {
                     && (sid.isEmpty() || !stored.has("baseSid") || sid.equals(stored.optString("baseSid")))) {
                 JSONObject st = new JSONObject(stored.toString());
                 if (!sid.isEmpty()) st.put("baseSid", sid);
-                // A phone edit can change which sides the rep draft belongs to, without changing the set.
                 JSONObject set = currentSet(lg, st);
+                // Ticking one limb can change which load the same list index names.
+                if (st.has("wi") && !weightLadder(set).equals(st.optString("wLadder"))) {
+                    st.remove("wi");
+                    st.remove("wLadder");
+                    st.remove("ze");
+                }
+                // A phone edit can change which sides the rep draft belongs to, without changing the set.
                 String rowSid = set == null ? "" : set.optString("sid", "");
                 if (st.has("rDraftKey")) {
                     if (!st.optString("rDraftKey").equals(repDraftKey(lg, set, st))
@@ -140,6 +146,11 @@ final class WidgetLogger {
         if (n == 0) return -1;
         int i = state != null && state.has("wi") ? state.optInt("wi") : w.optInt("i", 0);
         return Math.max(0, Math.min(n - 1, i));
+    }
+
+    private static String weightLadder(JSONObject set) {
+        JSONObject w = set == null ? null : set.optJSONObject("w");
+        return w == null ? "" : w.optInt("i", 0) + ":" + w.optJSONArray("v");
     }
 
     static int reps(JSONObject set, JSONObject state) {
@@ -226,6 +237,7 @@ final class WidgetLogger {
                     if (n == 0) break;
                     int j = Math.max(0, Math.min(n - 1, i + ("w+".equals(op) ? 1 : -1)));
                     st.put("wi", j);
+                    st.put("wLadder", weightLadder(set));
                     // The ladder's own 0 is a default; only a step that lands on 0 proves it.
                     if (j != i) {
                         if (v.optDouble(j) == 0) st.put("ze", true);
@@ -311,6 +323,7 @@ final class WidgetLogger {
                     if (event != null && event.length > 0) event[0] = ev;
                     st.put("pos", st.optInt("pos", 0) + 1);
                     st.remove("wi");
+                    st.remove("wLadder");
                     st.remove("r");
                     st.remove("rRevealed");
                     st.remove("rDraftKey");
