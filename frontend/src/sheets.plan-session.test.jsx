@@ -104,11 +104,12 @@ describe('ADP opening loads', () => {
   const slot = { id: BENCH, prog: 'adp', sets: 2, repsMin: 8, reps: 12, weight: 45, inc: 2.5 }
   const entry = () => S().active.entries[0]
   const work = () => entry().sets.filter(s => !isWarmupRow(s))
-  const installGyms = cfg => {
+  const installGyms = (cfg, lightestB = 20) => {
     const bells = weights => ({ kg: { weights } })
+    const rackB = bells([lightestB, 25, 30])
     install([{ id: 'R', ex: [{ ...slot, id: '2352', dbLoad: 'each', ...cfg }] }], {
-      lastFrom: 'compatible', activeEquipId: 'B', dumbbells: bells([20, 25, 30]),
-      equipProfiles: [{ id: 'A', dumbbells: bells([20, 30]) }, { id: 'B', dumbbells: bells([20, 25, 30]) }],
+      lastFrom: 'compatible', activeEquipId: 'B', dumbbells: rackB,
+      equipProfiles: [{ id: 'A', dumbbells: bells([20, 30]) }, { id: 'B', dumbbells: rackB }],
     })
   }
   const autoGymHere = gym.autoGymHere
@@ -116,6 +117,13 @@ describe('ADP opening loads', () => {
     mobile: true, load: async () => ({ config: { gyms: [{ id: 'place', lat: 47, lng: 8, radius: 100, equip }] } }),
     permissions: async () => ({ location: 'granted' }), locate: async () => ({ lat: 47, lng: 8 }),
   })
+  const startDetecting = (day, equip) => {
+    const lookup = vi.spyOn(gym, 'autoGymHere').mockImplementationOnce(() => detect(equip))
+    startOn(day, ['R'])
+    const arrival = lookup.mock.results[0].value
+    lookup.mockRestore()
+    return arrival
+  }
 
   it.each(['zero reps', 'warm-ups only', 'deload', 'scheduled target'])('remembers the routine load but does not progress from %s', kind => {
     const day = '2026-09-07'
@@ -153,18 +161,29 @@ describe('ADP opening loads', () => {
     expect(S().workouts).toEqual(history)
   })
 
-  it('uses the detected gym for an ADP hold after Start, preserving drafts and row identity', async () => {
-    installGyms({ weight: 25, warmupSets: 1 })
+  it('rounds an explicit first ADP load to the plates at the detected gym', async () => {
+    const platesA = { kg: { 2.5: 1 } }, platesB = { kg: { 5: 1 } }
+    install([{ id: 'R', ex: [{ ...slot, weight: 25 }] }], {
+      lastFrom: 'compatible', activeEquipId: 'A', barWeights: { [BENCH]: 20 }, plates: platesA,
+      equipProfiles: [{ id: 'A', plates: platesA }, { id: 'B', plates: platesB }],
+    })
+    const arrival = startDetecting('2026-09-07', 'B')
+    expect(entry().plan).toMatchObject({ kind: 'first', weight: 25 })
+    expect(work().map(s => s.w)).toEqual([25, 25])
+    expect(await arrival).toBe(true)
+    expect(work().map(s => s.w)).toEqual([20, 20])
+    expect(entry().planned.weight).toBe(25)
+  })
+
+  it.each([20, 15])('uses the detected gym for an ADP hold after Start, preserving drafts and row identity (lightest bell %i)', async lightestB => {
+    installGyms({ weight: 25, warmupSets: 1 }, lightestB)
     startOn('2026-09-07', ['R'])
     trainActive('2026-09-07', 10)
     const history = clone(S().workouts)
     startOn('2026-09-14', ['R'])
     expect(work().map(s => s.w)).toEqual([25, 25])
     upd(s => { s.active = null; switchGym(s, 'A') })
-    const lookup = vi.spyOn(gym, 'autoGymHere').mockImplementationOnce(() => detect('B'))
-    startOn('2026-09-14', ['R'])
-    const arrival = lookup.mock.results[0].value
-    lookup.mockRestore()
+    const arrival = startDetecting('2026-09-14', 'B')
     expect(work().map(s => s.w)).toEqual([20, 20])
     const { id, start } = S().active
     const sids = entry().sets.map(s => s.sid)
