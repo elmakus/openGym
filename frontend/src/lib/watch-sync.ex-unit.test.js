@@ -6,7 +6,7 @@ import { applyEvents, bindWatchActions, bindWatchAppActions, addWatchSet, buildS
 import { buildLiveActivity } from './live-activity.js'
 import { withExUnit } from './ex-unit.js'
 import { buildCompletedWorkout } from './finish-workout.js'
-import { editCompletedSession, saveWorkoutEdit, editChangesNothing } from './session-edit.js'
+import { deleteEditedWorkout, editCompletedSession, saveWorkoutEdit, editChangesNothing } from './session-edit.js'
 import { nextAdpPrescription } from './progression.js'
 import { convertStateUnit, convertStoredLoad } from './units.js'
 import { deferActiveAdpEntry } from './workout-model.js'
@@ -254,9 +254,9 @@ describe('ADP deferred occurrence order through history editing', () => {
     unit: 'kg',
     workouts: [buildCompletedWorkout({ id: 'order', d: '2026-12-01', start: 1, routineIds: ['r'], entries }, { end: 2 })],
   })
-  const tick = (S, sid, exId = BENCH) => patchSetIn(S,
+  const tick = (S, sid, exId = BENCH, fields = {}) => patchSetIn(S,
     { wid: 'order', exId, sid, entryIdx: 1, setIdx: 0 },
-    { w: 30, r: 12, rir: 2, unit: 'kg', done: true, at: 5 })
+    { w: 30, r: 12, rir: 2, unit: 'kg', done: true, at: 5, ...fields })
   const order = workout => workout.entries.map(e => e.sets[0].sid)
   const nextWeight = S => nextAdpPrescription(S, cfg, { id: 'r' }).weight
 
@@ -331,33 +331,27 @@ describe('ADP deferred occurrence order through history editing', () => {
     expect(tick(S, 'bb')).toBe(false)
   })
 
-  it.each([
-    { changeNote: false, switchUnit: false, replay: true },
-    { changeNote: true, switchUnit: false, replay: false },
-    { changeNote: true, switchUnit: true, replay: true },
-  ])('keeps a newer wrist recovery with no entries edit (note: $changeNote, unit: $switchUnit, replay: $replay)', ({ changeNote, switchUnit, replay }) => {
+  it.each(['unchanged', 'note', 'sets', 'unit'])('keeps a newer synced recovery on replay with a history edit (%s)', change => {
     const make = () => stateFor([exposure('omitted', 12), exposure('later', 6, true)])
     let S = make()
     editCompletedSession(S, 'order')
-    if (changeNote) S.active.note = 'phone note'
+    if (change === 'note' || change === 'unit') S.active.note = 'phone note'
+    if (change === 'sets') S.active.entries[0].sets[0].r = 7
     const remote = make()
     expect(patchSetIn(remote, { wid: 'order', exId: BENCH, sid: 'omitted', setIdx: 0 },
       { w: 30, r: 6, done: true, unit: 'kg', at: 80 })).toBe(true)
     S.workouts = remote.workouts
-    if (switchUnit) S = convertStateUnit(S, 'lb')
-    if (replay) {
-      const unbind = bindWatchAppActions({ patchSet: (where, fields, opts) => patchSetIn(S, where, fields, stampWorkout, opts) })
-      try {
-        const delayed = { id: 'late-editor', type: 'setDone', wid: 'order', exId: BENCH, sid: 'omitted',
-          entryIdx: 0, setIdx: 0, w: 30, r: 14, unit: 'kg', at: 40 }
-        expect(applyEvents([delayed], () => ({ S }), 90)).toEqual([delayed.id])
-      } finally { unbind() }
-    }
-    expect(editChangesNothing(S)).toBe(!changeNote)
+    if (change === 'unit') S = convertStateUnit(S, 'lb')
+    bindWatchAppActions({ patchSet: (where, fields, opts) => patchSetIn(S, where, fields, stampWorkout, opts) })
+    const late = { id: 'late', type: 'setDone', wid: 'order', exId: BENCH, sid: 'omitted', setIdx: 0, w: 30, r: 14, unit: 'kg', at: 40 }
+    // A note-only Save also preserves a recovery without another wrist event.
+    if (change !== 'note') expect(applyEvents([late], () => ({ S }), 90)).toEqual([late.id])
+    expect(editChangesNothing(S)).toBe(change === 'unchanged')
     const saved = saveWorkoutEdit(S, 90)
     expect(order(saved)).toEqual(['omitted', 'later'])
     expect(saved.entries[0].sets[0]).toMatchObject({ r: 6, at: 80, done: true })
-    expect(saved.note).toBe(changeNote ? 'phone note' : undefined)
+    expect(saved.entries[1].sets[0].r).toBe(change === 'sets' ? 7 : 6)
+    expect(saved.note).toBe(change === 'note' || change === 'unit' ? 'phone note' : undefined)
     expect(saved).not.toHaveProperty('adpDeferred')
   })
 
@@ -390,6 +384,40 @@ describe('ADP deferred occurrence order through history editing', () => {
     expect(tick(S, 'first')).toBe(true)
     expect(order(saved)).toEqual(['first', 'later', ...tail])
     expect(saved.entries.slice(0, 3).map(e => e.sets[0].r)).toEqual([12, 6, 9])
+  })
+
+  it('recovers the other synced gap by its own plan and position after a wrist tick and an editor Save', () => {
+    const visible = exposure('visible', 8, true, '0001')
+    const omitted = exposure('remote', 10)
+    const S = stateFor([visible])
+    editCompletedSession(S, 'order').entries[0].sets[0].r = 9
+    S.workouts = stateFor([omitted, exposure('wrist', 12, false, SQUAT), visible]).workouts
+    expect(tick(S, 'wrist', SQUAT)).toBe(true)
+    const remote = { unit: S.unit, workouts: structuredClone(S.workouts) }
+    expect(tick(remote, 'remote')).toBe(true)
+    S.workouts = remote.workouts
+
+    const saved = saveWorkoutEdit(S, 40)
+    expect(tick(S, 'remote', BENCH, { r: 7, at: 50 })).toBe(true)
+    expect(order(saved)).toEqual(['remote', 'wrist', 'visible'])
+    expect(saved.entries[0]).toMatchObject({ rid: omitted.rid, planned: omitted.planned, target: omitted.target })
+    expect(saved.entries.map(e => e.sets[0].r)).toEqual([7, 12, 9])
+  })
+
+  it('does not revive a recovered row deleted in the editor after sync forgot its gap', () => {
+    const visible = exposure('visible', 8, true, SQUAT)
+    const S = stateFor([exposure('omitted', 12), visible])
+    const draft = editCompletedSession(S, 'order')
+    S.workouts = stateFor([visible]).workouts
+    expect(tick(S, 'omitted')).toBe(true)
+    expect(order(draft)).toEqual(['omitted', 'visible'])
+    draft.entries[0].sets.shift()
+    draft.entries[1].sets[0].r = 9
+
+    const saved = saveWorkoutEdit(S, 40)
+    expect(tick(S, 'omitted', BENCH, { r: 7, at: 50 })).toBe(false)
+    expect(order(saved)).toEqual(['visible'])
+    expect(saved.entries[0].sets[0].r).toBe(9)
   })
 
   it('does not reopen a consumed occurrence explicitly deleted in the saved copy', () => {
@@ -455,14 +483,26 @@ describe('ADP deferred occurrence order through history editing', () => {
     expect(order(saved)).toEqual(['later'])
   })
 
-  it('copies the accepted saved fact to an untouched exact draft row', () => {
-    const S = stateFor([exposure('first', 12, true)])
-    editCompletedSession(S, 'order')
-    expect(patchSetIn({ ...S, active: null }, { wid: 'order', exId: BENCH, sid: 'first', setIdx: 0 },
-      { w: 30, r: 6, done: true, unit: 'kg', at: 80 })).toBe(true)
-    tick(S, 'first')
-    expect(S.active.entries[0].sets[0]).toMatchObject({ r: 6, at: 80, done: true })
-    expect(editChangesNothing(S)).toBe(true)
+  it('keeps the remote untick and corrected anchor after mirroring a stale tick and undoing an unrelated edit', () => {
+    const S = stateFor([exposure('first', 12, true), exposure('other', 8, true, SQUAT)])
+    tick(S, 'first', BENCH, { at: 2 })
+    tick(S, 'firstb')
+    const remote = structuredClone(S)
+    const draft = editCompletedSession(S, 'order')
+    draft.entries[1].sets[0].r = 9
+    Object.assign(editCompletedSession(remote, 'order').entries[0].sets[0], { done: false, eat: 70 })
+    saveWorkoutEdit(remote, 70)
+    expect(tick(remote, 'firstb', BENCH, { w: 35, r: 6, at: 80 })).toBe(true)
+    S.workouts = remote.workouts
+
+    tick(S, 'firstb')
+    expect(draft.entries[0].sets[1]).toMatchObject({ sid: 'firstb', w: 35, r: 6, at: 80, done: true })
+    draft.entries[1].sets[0].r = 8
+    const unchanged = editChangesNothing(S)
+    expect(saveWorkoutEdit(S, 90).entries[0].sets).toMatchObject([
+      { sid: 'first', done: false, eat: 70 }, { sid: 'firstb', done: true, w: 35, r: 6, at: 80, adpAnchor: true },
+    ])
+    expect(unchanged).toBe(true)
   })
 })
 
@@ -529,34 +569,16 @@ describe('ADP deferred exposure recovery', () => {
     expect(S.active).not.toHaveProperty('adpDeferred')
   })
 
-  it('restores an exact-sid late tick through the saved editor draft', () => {
-    const w = finished([exposure('omitted'), other])
+  it('does not recover a late tick from the draft when the workout was deleted', () => {
+    const w = finished([exposure('gap'), other])
     const S = { unit: 'kg', workouts: [w] }
     editCompletedSession(S, w.id)
-    S.active.note = 'edited'
-    expect(tick(S, 'omitted')).toBe(true)
-    expect(S.active.entries.find(e => e.id === id)).toMatchObject({ rid: 'r', planned })
-    expect(S.active).not.toHaveProperty('adpDeferred')
-    const saved = saveWorkoutEdit(S, 40)
-    expect(saved.entries.map(e => e.id)).toEqual([id, SQUAT])
-    expect(saved).not.toHaveProperty('adpDeferred')
-  })
-
-  it('keeps an accepted exact-SID offline tick even if the history editor is discarded', () => {
-    const w = finished([exposure('cancel'), other])
-    const S = { unit: 'kg', workouts: [w] }
-    editCompletedSession(S, w.id)
-    S.active.note = 'discard this edit'
-    const unbind = bindWatchAppActions({ patchSet: (where, fields, opts) => patchSetIn(S, where, fields, stampWorkout, opts) })
-    try {
-      const event = { id: 'editor-late', type: 'setDone', wid: w.id, exId: id, sid: 'cancel', entryIdx: 0, setIdx: 0, w: 30, r: 14, unit: 'kg', at: 30 }
-      expect(applyEvents([event], () => ({ S }), 40)).toEqual([event.id])
-      expect(S.active.entries[0]).toMatchObject({ rid: 'r', sets: [{ sid: 'cancel', done: true }, expect.anything()] })
-    } finally { unbind() }
-    S.active = null
-    expect(w.entries[0]).toMatchObject({ rid: 'r', sets: [{ sid: 'cancel', done: true }, expect.anything()] })
-    expect(w).not.toHaveProperty('adpDeferred')
-    expect(w).not.toHaveProperty('note')
+    S.workouts = []
+    expect(tick(S, 'gap')).toBe(false)
+    expect(S.active.entries.map(e => e.id)).toEqual([SQUAT])
+    expect(() => saveWorkoutEdit(S)).toThrow(/deleted/)
+    expect(deleteEditedWorkout(S)).toBe(false)
+    expect(S.workouts).toEqual([])
   })
 
   it('rejects a sid shared between a visible and deferred occurrence', () => {
@@ -725,11 +747,13 @@ describe('ADP deferred exposure recovery', () => {
     e.sets[0].sides = { L: side(), R: side() }
     const w = finished([e, other])
     const S = { unit: 'kg', workouts: [w] }
-    const before = structuredClone(w)
+    editCompletedSession(S, w.id)
+    const before = structuredClone(S)
     expect(tick(S, 'first')).toBe(false)
     expect(patchSetIn(S, { wid: w.id, exId: SQUAT, sid: 'first', setIdx: 0 }, { w: 30, r: 8, done: true, unit: 'kg' })).toBe(false)
-    expect(w).toEqual(before)
+    expect(S).toEqual(before)
     expect(patchSetIn(S, { wid: w.id, exId: id, sid: 'first', side: 'L', setIdx: 0 }, { w: 30, r: 8, done: true, unit: 'kg' })).toBe(true)
+    S.active.entries[0].sets[0].sides.L.r = 7
     expect(w.entries[0].sets[0].sides.L).toMatchObject({ w: 30, r: 8, done: true })
     expect(w.entries[0].sets[0].done).toBe(false)
   })

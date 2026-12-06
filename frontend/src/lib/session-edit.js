@@ -207,11 +207,11 @@ export function editChangesNothing(state) {
 const sharesRowId = (a, b) => a?.id === b?.id && list(a?.sets).some(row =>
   sidOk(row?.sid) && list(b?.sets).some(other => other?.sid === row.sid))
 
-export function rebaseDeferredAdp(active, current, visible = list(active?.entries)) {
+export function rebaseDeferredAdp(current, visible) {
   // The editor cannot change hidden contexts directly. Sync may have updated them
   // while the editor was open, so use the current saved record.
-  const deferred = list((current || active)?.adpDeferred).filter(Boolean)
-  if (!deferred.some(e => Number.isInteger(e.position)) || !current) return deferred
+  const deferred = list(current.adpDeferred).filter(Boolean)
+  if (!deferred.some(e => Number.isInteger(e.position))) return deferred
   const original = list(current.entries)
   const indices = original.map(entry => {
     const matching = visible.flatMap((candidate, i) => sharesRowId(entry, candidate) ? [i] : [])
@@ -338,7 +338,7 @@ function deferredEditContext(active, current, visible, now, unit) {
     if (context) unticked.set(entry, context)
   }
   const projected = unticked.size ? active.entries.filter(e => unticked.has(e) || e.sets.some(hasCompletedWork)) : visible
-  const rebased = rebaseDeferredAdp(active, withConsumedGaps(active, current, draft, original, unit), projected)
+  const rebased = rebaseDeferredAdp(withConsumedGaps(active, current, draft, original, unit), projected)
   const deferred = withoutVisibleClaims(rebased, current, original, visible, kept)
   const known = new Set()
   for (const context of deferred) for (const row of list(context?.sets)) if (sidOk(row?.sid)) known.add(row.sid)

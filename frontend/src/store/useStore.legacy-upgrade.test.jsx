@@ -106,18 +106,37 @@ describe('the first sync after the update from v1.3.9', () => {
 
   it('nobody synced meanwhile: the push lets the server stamp what the old app changed', async () => {
     const base = baseDoc()
-    leaveOldCopy(base, s => { s.restSec = 140; s._ts = T + 1000 })
+    const savedWorkout = {
+      ...W('w-adp', T - 7e6), adpBw: { value: 80, unit: 'kg' },
+      entries: [
+        { id: '0292', planned: { policy: 'adp', side: true }, sets: [{
+          sid: 'pair', w: 25, r: 18, done: true, adpAnchor: true, sides: {
+            L: { w: 20, r: 10, done: true },
+            R: { w: 25, r: 8, done: true },
+          },
+        }] },
+        { id: '0017', planned: { policy: 'adp' }, sets: [
+          { sid: 'no-help', w: 0, r: 8, done: true, adpZero: true, rir: 0 },
+        ] },
+      ],
+      adpDeferred: [{ id: '0025', position: 1, adpUnit: 'kg', planned: { policy: 'adp' },
+        sets: [{ sid: 'pending', w: null, r: null, done: false }] }],
+    }
+    leaveOldCopy(base, s => { s.workouts.push(savedWorkout); s.restSec = 140; s._ts = T + 1000 })
     const srv = server(base)
     const A = await openApp()
     await A.getState().pullState()
     const put = srv.log.find(x => x.method === 'PUT')
     expect(put.body.stamped).toBe(false)
     expect(put.body.baseRev).toBe(3)
+    expect(put.body.state.workouts).toContainEqual(savedWorkout)
     expect(localStorage.getItem('gym_legacy_owed')).toBe(null)
     // and from here on this app stamps its own changes
     A.getState().update(s => { s.restSec = 150 })
     await A.getState().pushState()
-    expect(srv.log.filter(x => x.method === 'PUT').at(-1).body.stamped).toBe(true)
+    const next = srv.log.filter(x => x.method === 'PUT').at(-1)
+    expect(next.body.stamped).toBe(true)
+    expect(next.body.state.workouts).toContainEqual(savedWorkout)
   })
 
   it('a copy this app wrote is never taken for an old app\'s', async () => {

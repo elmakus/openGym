@@ -1541,11 +1541,12 @@ export function patchSetIn (s, where, fields, stamp, { ifNewer = null, recount =
   // An id that is there but does not hold up names no row at all, never a neighbour's; without
   // one the event is the legacy positional kind still sent by older watches.
   const side = sideOf(eventSide)
+  const tickSide = invalidSide ? 'invalid' : eventSide
   const explicitSid = sid != null
   if (explicitSid && !sidOk(sid)) return false
   // One side of a per-side set: that side takes the numbers and the tick, the row's own w/r/done
   // follow from both sides (lib/workout-model.js syncSideAggregate).
-  const write = (set, fields, entry) => {
+  const write = (set, fields, entry, live = false) => {
     const { zeroEntered, unit, w: rawWeight, ...given } = fields
     const adp = entry?.planned?.policy === 'adp'
     // Convert the captured exercise unit to the current exercise unit, then back to storage,
@@ -1559,7 +1560,7 @@ export function patchSetIn (s, where, fields, stamp, { ifNewer = null, recount =
     if (blankR && !hasSuggestedReps(set, side)) {
       if (adp && set.repEntered?.[side || 'set'] === true && Number.isFinite(cur.r)) f.r = cur.r
       else delete f.r
-    } else if (blankR && f.done === true && f.r === 0 && s.active?.id === wid && tracksRepEntry(s)) {
+    } else if (blankR && f.done === true && f.r === 0 && live && tracksRepEntry(s)) {
       Object.assign(set, withBlankReps(set, [side || 'set']))
     }
     // A warm-up whose numbers the watch changed is set by hand, as on the phone (#525).
@@ -1617,10 +1618,11 @@ export function patchSetIn (s, where, fields, stamp, { ifNewer = null, recount =
     }
   }
   const find = w => {
-    if (!w || !Array.isArray(w.entries)) return null
-    // By the set's own id when the watch sent one (#1162): that row wherever it is, or none.
-    if (explicitSid) { const hit = rowBySid(w, sid); return hit ? w.entries[hit[0]].sets[hit[1]] : null }
-    if (hasDeferredAdp(w, exId)) return null
+    if (explicitSid) {
+      const hit = uniqueRowBySid(w, sid, exId)
+      return hit && w.entries[hit[0]].sets[hit[1]] // false is a conflict, null is a missing row
+    }
+    if (!Array.isArray(w?.entries) || hasDeferredAdp(w, exId)) return null
     const i = w.entries[entryIdx] && w.entries[entryIdx].id === exId ? entryIdx : w.entries.findIndex(e => e && e.id === exId)
     return i >= 0 ? w.entries[i].sets?.[setIdx] || null : null
   }
@@ -1645,109 +1647,99 @@ export function patchSetIn (s, where, fields, stamp, { ifNewer = null, recount =
     // A limb's own last change, not its partner's row tick; old data without one keeps the row.
     return done && limbStamp(set, side) > at
   }
-  // A sid names a row only when it is unique and belongs to the event's exercise.
-  const sidFits = w => {
-    if (!explicitSid) return true
-    return uniqueRowBySid(w, sid, exId) !== false
-  }
-  if (s.active && s.active.id === wid) {
-    if (!sidFits(s.active)) return false
+  const active = s.active?.id === wid ? s.active : null
+  let activeSet = find(active)
+  if (activeSet === false) return false
+  if (!active || (active.editingWorkoutId === wid && fields.done === true)) {
     // A history editor can be discarded. Persist the late wrist fact in the saved record
     // as well as the matching draft; a draft deletion still takes precedence on Save.
-    const editing = s.active.editingWorkoutId === wid && fields.done === true
-    let set = find(s.active)
-    const current = editing ? (s.workouts || []).find(w => w?.id === wid) : null
-    const recovering = editing && !set && explicitSid && Array.isArray(current?.adpDeferred)
-      && current.adpDeferred.some(e => Array.isArray(e?.sets) && e.sets.some(row => row?.sid === sid))
-    const deferred = recovering ? rebaseDeferredAdp(s.active, current) : null
-    const applied = !editing || patchSetIn({ ...s, active: null }, where, fields, stamp, { ifNewer, recount, blankR })
-    const savedHit = editing && explicitSid && uniqueRowBySid(current, sid, exId)
-    const savedEntry = savedHit && current.entries[savedHit[0]]
-    if (savedEntry?.planned?.policy === 'adp' && s.active.editBase?.entries) {
-      const savedSet = savedEntry.sets[savedHit[1]]
-      const tickSide = invalidSide ? 'invalid' : eventSide
-      if (!tickShapeMatches(savedEntry, savedSet, tickSide) || (!applied && !isStale(savedSet, savedEntry))) return false
-      const untouched = editEntriesUnchanged(s.active)
-      if (set) {
-        const base = unchangedEditRow(s.active, set)
-        if (!base) return applied
-        const hit = rowBySid(s.active, sid)
-        s.active.entries[hit[0]].sets[hit[1]] = structuredClone(savedSet)
-        s.active.editBase.entries[base[0]].sets[base[1]] = structuredClone(savedSet)
-        stampAdpAnchor(s.active.entries[hit[0]], recordedAdpBw(current, s.unit))
-        if (untouched) s.active.editBase.entries = structuredClone(s.active.entries)
-      } else if (!rowBySid(s.active.editBase, sid)) {
-        if (deferred) s.active.adpDeferred = deferred
-        const restored = restoreDeferredAdpEntry(s, s.active, exId, sid, tickSide, at)
-        if (!restored) return applied
-        Object.assign(restored, structuredClone(savedSet))
-        const entry = s.active.entries.find(e => e.sets.includes(restored))
-        stampAdpAnchor(entry, recordedAdpBw(current, s.unit))
-        if (untouched) s.active.editBase.entries = structuredClone(s.active.entries)
-        else {
-          const base = s.active.editBase
-          const next = current.entries.slice(savedHit[0] + 1).flatMap(e => e.sets)
-            .map(row => rowBySid(base, row.sid)).find(Boolean)
-          base.entries.splice(next?.[0] ?? base.entries.length, 0, structuredClone(entry))
-        }
+    const current = (s.workouts || []).find(w => w && w.id === wid)
+    if (!current) return false
+    const saved = patchSaved(current)
+    if (!saved) return false
+    if (!active) return saved.applied
+    const base = active.editBase
+    const mirror = explicitSid && saved.entry.planned?.policy === 'adp' && Array.isArray(base?.entries)
+    if (!saved.applied && !mirror) return false
+    const baseHit = mirror && activeSet && unchangedEditRow(active, activeSet)
+    if (mirror && (activeSet ? !baseHit : rowBySid(base, sid))) return saved.applied
+    const untouched = mirror && !activeSet && editEntriesUnchanged(active)
+    if (!activeSet && explicitSid) {
+      if (saved.draftGaps) active.adpDeferred = saved.draftGaps
+      activeSet = restoreDeferredAdpEntry(s, active, exId, sid, tickSide, at)
+      if (activeSet === false && !mirror) return false
+    }
+    if (!activeSet) return saved.applied
+    if (mirror) {
+      const entry = active.entries.find(e => e?.sets?.includes(activeSet))
+      const bw = recordedAdpBw(current, s.unit)
+      const copyFact = (entry, i) => {
+        entry.sets[i] = structuredClone(saved.set)
+        stampAdpAnchor(entry, bw)
       }
-      return applied
+      copyFact(entry, entry.sets.indexOf(activeSet))
+      if (baseHit) copyFact(base.entries[baseHit[0]], baseHit[1])
+      else {
+        let index = active.entries.indexOf(entry)
+        if (!untouched) {
+          const next = current.entries.slice(current.entries.indexOf(saved.entry) + 1).flatMap(e => e.sets)
+            .map(row => rowBySid(base, row.sid)).find(Boolean)
+          index = next?.[0] ?? base.entries.length
+        }
+        base.entries.splice(index, 0, structuredClone(entry))
+      }
+      return saved.applied
     }
-    if (!applied) return false
-    if (!set && fields.done === true && explicitSid && s.active.editingWorkoutId === wid) {
-      if (deferred) s.active.adpDeferred = deferred
-      const restored = restoreDeferredAdpEntry(s, s.active, exId, sid, invalidSide ? 'invalid' : eventSide, at)
-      if (restored === false) return false
-      if (restored) set = restored
-    }
-    if (set) {
-      const entry = s.active.entries.find(e => e?.sets?.includes(set))
-      if (fields.done === true && !tickShapeMatches(entry, set, invalidSide ? 'invalid' : eventSide)) return false
-      const f = isStale(set, entry) ? staleFields(set, entry) : fields
-      if (f !== fields && !Object.keys(f).length) return true
-      write(set, f, entry)
-    }
-    return !!set || editing
   }
-  const w = (s.workouts || []).find(x => x && x.id === wid)
-  if (!sidFits(w)) return false
-  // A set the watch logged after the phone saved the workout, of an exercise the phone had left
-  // without a set done (so not in what it saved), or past its last row: it gets its place there.
-  let located = find(w)
-  if (!located && fields.done === true && explicitSid) {
-    const restored = restoreDeferredAdpEntry(s, w, exId, sid, invalidSide ? 'invalid' : eventSide, at)
-    if (restored === false) return false
-    if (restored) located = restored
-  }
-  const matches = w?.entries?.filter(e => e?.id === exId) || []
-  const positioned = w?.entries?.[entryIdx]?.id === exId ? w.entries[entryIdx] : null
-  // A new sid names no saved occurrence: with duplicate ADP occurrences a position after
-  // compaction cannot say which one it was, so refuse rather than write into the neighbour.
-  if (!located && explicitSid && ambiguousAdpOccurrence(w, exId)) return false
-  if (!located && !positioned && matches.length > 1 && matches.some(e => e.planned?.policy === 'adp')) return false
-  // A new sid cannot identify an omitted occurrence merely by its exercise or old position.
-  const deferredMatch = hasDeferredAdp(w, exId, explicitSid)
-  if (!located && deferredMatch && !explicitSid && matches.length) return false
-  const existingEntry = located ? w.entries.find(e => e?.sets?.includes(located)) : deferredMatch ? null : positioned || matches[0]
-  const shape = located || existingEntry?.sets?.[existingEntry.sets.length - 1]
-  if (fields.done === true && shape && !tickShapeMatches(existingEntry, shape, invalidSide ? 'invalid' : eventSide)) return false
-  const set = located || (w && Array.isArray(w.entries) && fields.done && exId != null && Number.isInteger(setIdx) && setIdx >= 0 && setIdx < 100 ? lateRow(w, exId, setIdx, explicitSid ? sid : null, side, existingEntry) : null)
-  if (!set) return false
-  let f = fields
-  const entry = w.entries.find(e => e?.sets?.includes(set))
-  if (isStale(set, entry)) {
-    f = staleFields(set, entry)
-    if (!Object.keys(f).length) return false
-  }
-  const before = JSON.stringify(set)
-  write(set, f, entry)
-  // The same event again (the queue handed it over twice): nothing new, so the saved workout is
-  // not stamped as edited now, which would let it win over a later edit made on another device.
-  if (JSON.stringify(set) === before) return true
-  stampAdpAnchor(entry, recordedAdpBw(w, s.unit))
-  if (recount) recount(w)
-  if (stamp) stamp(w)
+  if (!activeSet) return false
+  const entry = active.entries.find(e => e?.sets?.includes(activeSet))
+  if (fields.done === true && !tickShapeMatches(entry, activeSet, tickSide)) return false
+  const f = isStale(activeSet, entry) ? staleFields(activeSet, entry) : fields
+  if (f === fields || Object.keys(f).length) write(activeSet, f, entry, true)
   return true
+
+  function patchSaved(w) {
+    // A set the watch logged after the phone saved the workout, of an exercise the phone had left
+    // without a set done (so not in what it saved), or past its last row: it gets its place there.
+    let located = find(w)
+    if (located === false) return false
+    let draftGaps
+    if (!located && fields.done === true && explicitSid) {
+      // Use the saved order before restoration, while the omitted exercise still occupies its gap.
+      const projected = !activeSet && Array.isArray(active?.entries) && w.adpDeferred?.length
+        ? rebaseDeferredAdp(w, active.entries) : null
+      located = restoreDeferredAdpEntry(s, w, exId, sid, tickSide, at)
+      if (located === false) return false
+      if (located && projected) draftGaps = structuredClone(projected)
+    }
+    const matches = w.entries?.filter(e => e?.id === exId) || []
+    const positioned = w.entries?.[entryIdx]?.id === exId ? w.entries[entryIdx] : null
+    // A new sid names no saved occurrence: with duplicate ADP occurrences a position after
+    // compaction cannot say which one it was, so refuse rather than write into the neighbour.
+    if (!located && explicitSid && ambiguousAdpOccurrence(w, exId)) return false
+    if (!located && !positioned && matches.length > 1 && matches.some(e => e.planned?.policy === 'adp')) return false
+    // A new sid cannot identify an omitted occurrence merely by its exercise or old position.
+    const deferredMatch = hasDeferredAdp(w, exId, explicitSid)
+    if (!located && deferredMatch && !explicitSid && matches.length) return false
+    const existingEntry = located ? w.entries.find(e => e?.sets?.includes(located)) : deferredMatch ? null : positioned || matches[0]
+    const shape = located || existingEntry?.sets?.[existingEntry.sets.length - 1]
+    if (fields.done === true && shape && !tickShapeMatches(existingEntry, shape, tickSide)) return false
+    const set = located || (Array.isArray(w.entries) && fields.done && exId != null && Number.isInteger(setIdx) && setIdx >= 0 && setIdx < 100 ? lateRow(w, exId, setIdx, sid, side, existingEntry) : null)
+    if (!set) return false
+    const entry = w.entries.find(e => e?.sets?.includes(set))
+    const f = isStale(set, entry) ? staleFields(set, entry) : fields
+    // A stale event changes nothing, but the editor can still need the newer saved fact.
+    if (f !== fields && !Object.keys(f).length) return { entry, set, applied: false }
+    const before = JSON.stringify(set)
+    write(set, f, entry)
+    // A duplicate must not stamp this workout over a later edit from another device.
+    if (JSON.stringify(set) !== before) {
+      stampAdpAnchor(entry, recordedAdpBw(w, s.unit))
+      if (recount) recount(w)
+      if (stamp) stamp(w)
+    }
+    return { entry, set, applied: true, draftGaps }
+  }
 }
 
 /**

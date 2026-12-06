@@ -14,14 +14,19 @@
 // never calls back, an ack that never arrives, a restart of either side mid-queue.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('./health-sync.js', () => ({ loadHealth: async () => ({ on: false }), onHealthChange: () => () => {} }))
+vi.mock('./health-sync.js', async importOriginal => ({ ...await importOriginal(), loadHealth: async () => ({ on: false }), onHealthChange: () => () => {} }))
 
 import { buildReady, buildSnapshot, startWatchSync, bindWatchActions, bindWatchAppActions, patchSetIn, applyRestStep, watchTickRest, restAtFor, _setWatchPluginForTest, _resetWatchSync } from './watch-sync.js'
 import { buildCombinedEntries } from './session-merge.js'
+import { editCompletedSession } from './session-edit.js'
+import { workoutVolume } from './history.js'
+import { stampWorkout } from './sync-merge.js'
 import { garminSnapshot, GARMIN_MAX_BYTES, GARMIN_ACKED_MAX } from './garmin-snapshot.js'
 import { GarminWatch, pack, unpack, BATCH, MAX, HARD } from '../../garmin/test/watch-model.mjs'
+import { beginWorkout, finishWorkoutNow } from '../sheets.jsx'
+import { DEF, useStore } from '../store/useStore.js'
 
-import { ensureSetIds } from './workout-model.js'
+import { ensureSetIds, setSideField, toggleSide } from './workout-model.js'
 
 const clone = v => JSON.parse(JSON.stringify(v))
 const T0 = Date.UTC(2026, 10, 11, 9, 0, 0)   // a Wednesday morning
@@ -48,7 +53,7 @@ const ROUTINES = [
 const week = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, 'r-push']))
 const S0 = () => ({ unit: 'kg', restSec: 90, workouts: [], routines: clone(ROUTINES), week, dayPlan: {}, queue: { ids: [] }, active: null })
 
-function world (S = S0()) {
+function world (S = S0(), phoneStore) {
   const w = {
     inRange: true,        // Bluetooth between the watch and the phone
     alive: false,         // openGym's process on the phone: GarminLink only hears while it lives
@@ -59,18 +64,20 @@ function world (S = S0()) {
     toWatch: [],          // every snapshot that reached the watch
     transmits: [],        // every message the watch put on the radio
     setDone: [],          // every tick the workout screen applied, as "exId/setIdx"
-    starts: 0, finishes: 0, discards: 0,
+    starts: 0, finishes: 0, discards: 0, patches: 0,
     listeners: {},
   }
   let seq = 0
   let st = { S, ready: true }
   const subs = new Set()
-  const store = {
+  const store = phoneStore || {
     // (update: the page gives every row its id, `sid`, through it)
-    getState: () => ({ ...st, saveNow: async () => {}, update: fn => update(fn) }),
+    getState: () => ({ ...st, saveNow: async () => {}, update: fn => updateLocal(fn) }),
     subscribe: fn => { subs.add(fn); return () => subs.delete(fn) },
   }
-  const update = mut => { const prev = { ...st, saveNow: async () => {} }; const S2 = clone(st.S); mut(S2); st = { ...st, S: S2 }; subs.forEach(fn => fn({ ...st, saveNow: async () => {} }, prev)) }
+  const updateLocal = mut => { const prev = { ...st, saveNow: async () => {} }; const S2 = clone(st.S); mut(S2); st = { ...st, S: S2 }; subs.forEach(fn => fn({ ...st, saveNow: async () => {} }, prev)) }
+  const update = mut => store.getState().update(mut)
+  const state = () => store.getState().S
   // The phone's rest timer, by store/useUI.js's rules (the parts the watch link touches; the same
   // as lib/watch-sim.js's). w.restSec > 0: the phone starts a rest for every tick, as it does.
   const uiSubs = new Set()
@@ -140,12 +147,17 @@ function world (S = S0()) {
         expect(new TextEncoder().encode(garmin).length).toBeLessThanOrEqual(GARMIN_MAX_BYTES)
         w.last = toMonkey(garmin)
         expect(wireBytes(w.last)).toBeLessThan(16384)
+        w.onAck?.(w.last.acked)
         deliver(w.last)
       }
       return { sent: true }
     },
     drain: async () => ({ events: w.queue.map(r => clone(r.event)) }),
-    ack: async ({ ids }) => { if (w.ackFails > 0) { w.ackFails -= 1; throw new Error('gone') } w.queue = w.queue.filter(r => !ids.includes(r.event.id)) },
+    ack: async ({ ids }) => {
+      if (w.ackFails > 0) { w.ackFails -= 1; throw new Error('gone') }
+      w.onAck?.(ids)
+      w.queue = w.queue.filter(r => !ids.includes(r.event.id))
+    },
     addListener: async (name, fn) => { (w.listeners[name] ||= new Set()).add(fn); return { remove: () => w.listeners[name].delete(fn) } },
     sendClips: async () => ({}), dropClips: async () => ({}), openOnWatch: async () => ({ ok: true }),
   }
@@ -153,8 +165,8 @@ function world (S = S0()) {
   // the app (App.jsx bindWatchAppActions) and the workout screen (Workout.jsx bindWatchActions), in short
   const screen = {
     setDone: (idx, i, { w: kg, r, at, hr, restEnd }) => {
-      const wid = st.S.active.id
-      const was = st.S.active.entries[idx].sets[i]
+      const wid = state().active.id
+      const was = state().active.entries[idx].sets[i]
       const before = w.timer
       // the rest the watch started for it (Workout.jsx: watchTickRest, applyRestStep)
       const restFor = () => { if (restEnd !== undefined) applyRestStep(ui, watchTickRest({ before, timer: w.timer, at, restEnd, restAt: restAtFor(wid) }), { wid, at: at || Date.now() }) }
@@ -172,13 +184,16 @@ function world (S = S0()) {
   }
   const appActions = {
     start: (ids, { id, start }) => { w.starts += 1; update(s => { s.active = { id, start, cur: 0, name: 'Push', entries: clone(buildCombinedEntries(s, ids).entries) } }) },
-    patchSet: (where, fields, opts = {}) => update(s => { patchSetIn(s, where, fields, null, opts) }),
+    patchSet: (where, fields, opts) => update(s => {
+      w.patches++
+      patchSetIn(s, where, fields, stampWorkout, { ...opts, recount: workout => { workout.vol = workoutVolume(workout) } })
+    }),
     openWorkout: () => {},
   }
   let stop = null
   let unbind = []
   Object.assign(w, {
-    S: () => st.S,
+    S: state,
     update,
     /** openGym starts on the phone (and its page with it). */
     async launch () {
@@ -199,7 +214,7 @@ function world (S = S0()) {
     newWatch (stored = null, skew = 0) { w.watch = new GarminWatch({ radio, stored, now: () => Date.now() + skew }).launch(); return w.watch },
     /** The phone starts today's routine (Start on the phone). */
     startOnPhone () { update(s => { s.active = { id: 'w-phone', start: Date.now(), cur: 0, name: 'Push', entries: clone(buildCombinedEntries(s, ['r-push']).entries) } }) },
-    done: () => (st.S.active || st.S.workouts.at(-1)).entries.flatMap(e => e.sets.filter(x => x.done).map(() => e.id)),
+    done: () => (state().active || state().workouts.at(-1)).entries.flatMap(e => e.sets.filter(x => x.done).map(() => e.id)),
   })
   w.newWatch()
   return w
@@ -588,6 +603,85 @@ describe('ending the workout', () => {
     expect(saved.entries[0].sets.slice(0, 2)).toMatchObject([{ done: true, w: 61, r: 9 }, { done: true, w: 61, r: 8 }])
     expect(w.watch.s.ob).toEqual([])
     expect(w.S().active).toBe(null)
+  })
+
+  it.each(['Save', 'Discard'])('%s of the history edit keeps the compacted ADP set saved before its ACK', async exit => {
+    const S = clone(DEF)
+    S.sound = false
+    S.routines = [{ id: 'pull', name: 'Pull', ex: [
+      { id: '0017', sets: 2, reps: 12, repsMin: 8, weight: 5, prog: 'adp', inc: 2.5 },
+      { id: '0294', sets: 1, reps: 16, weight: 10, side: true, prog: 'off' },
+    ] }]
+    useStore.setState({ S, ready: true, user: null })
+    const w = world(S, useStore)
+    await w.launch()
+    beginWorkout(['pull'], 80)
+    w.update(s => {
+      const sets = s.active.entries[1].sets
+      sets[0] = toggleSide(sets[0], 'R')
+    })
+    await w.run(2)
+    const [sid, unusedSid] = w.S().active.entries[0].sets.map(row => row.sid)
+    expect(sid).toEqual(expect.any(String))
+    w.inRange = false
+    const tick = w.watch.tick(0, 0, 0, 6, { zero: true })
+    expect(tick).toMatchObject({ sid, unit: 'kg', zeroEntered: true })
+    await w.run(1)
+
+    finishWorkoutNow()
+    const finished = w.S().workouts[0]
+    expect(finished.entries.map(e => e.id)).toEqual(['0294'])
+    expect(finished.adpDeferred).toMatchObject([{ id: '0017', position: 0, sets: [{ sid, done: false }, { sid: unusedSid, done: false }] }])
+    w.update(s => {
+      const draft = editCompletedSession(s, tick.wid)
+      draft.bw = 90
+      const sets = draft.entries[0].sets
+      sets[0] = setSideField(sets[0], 'R', 'r', 7)
+    })
+    const recovered = { id: '0017', rid: 'pull', planned: { policy: 'adp', first: true },
+      sets: [{ sid, w: 0, r: 6, done: true, adpZero: true, adpAnchor: true, at: tick.at - (tick.off || 0) },
+        { sid: unusedSid, w: null, r: null, done: false }] }
+    const readSaved = () => JSON.parse(localStorage.getItem('gym_state_v1'))
+    let atAck
+    // Capture the saved copy as soon as either the native queue or the wrist can let the tick go.
+    w.onAck = ids => { if (atAck === undefined && ids?.includes(tick.id)) atAck = readSaved() }
+    w.lose = true
+    w.reconnect()
+    await w.run(35)
+    expect(atAck?.active?.editingWorkoutId).toBe(tick.wid)
+    expect(atAck.workouts[0].entries[0]).toMatchObject(recovered)
+    expect(atAck.workouts[0]._ts).toBeGreaterThan(finished.end)
+    expect(atAck.active.entries[0]).toMatchObject(recovered)
+    expect(atAck.active).not.toHaveProperty('adpDeferred')
+    expect(w.queue).toEqual([])
+    expect(w.last.acked).toContain(tick.id)
+    expect(w.watch.waiting()).toBe(1)
+
+    if (exit === 'Save') useStore.getState().saveHistoryEdit()
+    else useStore.getState().discardHistoryEdit()
+    const persisted = readSaved()
+    expect(persisted.active).toBeNull()
+    expect(persisted.workouts).toMatchObject([{
+      id: tick.wid, bw: exit === 'Save' ? 90 : 80, adpBw: { value: 80, unit: 'kg' },
+      entries: [
+        recovered,
+        { id: '0294', sets: [{ done: false, sides: { L: { done: false, r: 8 }, R: { done: true, r: exit === 'Save' ? 7 : 8 } } }] },
+      ],
+    }])
+    expect(persisted.workouts[0]).not.toHaveProperty('adpDeferred')
+
+    w.kill()
+    useStore.setState({ S: persisted })
+    await w.launch()
+    const sent = w.transmits.length
+    w.lose = false
+    await w.run(65)
+    expect(w.transmits.slice(sent).flatMap(m => m.events).map(e => e.id)).toContain(tick.id)
+    expect(w.patches).toBe(1)
+    expect(w.S().workouts).toEqual(persisted.workouts)
+    expect(w.watch.s.ob).toEqual([])
+    expect(w.queue).toEqual([])
+    w.kill()
   })
 
   it('discarded on the watch: the phone drops it, and a stale snapshot does not bring it back', async () => {
