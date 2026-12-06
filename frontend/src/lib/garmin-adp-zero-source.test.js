@@ -38,12 +38,14 @@ describe('the Garmin watch sends zeroEntered only with actual zero evidence', ()
     expect(core).toMatch(/if \(!pendingCorrection\(null, pv\[k\]\)\) \{ ticks \+= 1; \}/)
   })
 
-  it('tracks a changed draft step, resets it on a new row or side, and clears it on a positive weight', () => {
+  it('tracks a changed draft step, resets it on a new row, side or unit, and clears it on a positive weight', () => {
     expect(views).toMatch(/var zeroEntered = false;/)
-    // load is the draft's lifecycle: a new key is a new row/side (keys carry the side)
-    expect(views).toMatch(/key = k;\s*stableKey = null;\s*w = ww;\s*r = hideReps && rr == null \? 0\.0 : rr;\s*blankR = hideReps;\s*repsEdited = false;\s*zeroEntered = false;/)
+    // Only the exact stable row/side can keep reps across units; the load and its proof start over.
+    expect(views).toMatch(/var sameRow = k\.equals\(key\);\s*if \(sameRow && Core\.same\(unit, shown\)\) \{/)
+    expect(views).toMatch(/\} else \{\s*if \(!sameRow \|\| !k\.equals\(stableKey\) \|\| Core\.isTimed\(e\)\) \{ repsEdited = false; \}\s*key = k;\s*stableKey = null;\s*w = ww;\s*weightEdited = false;\s*zeroEntered = false;\s*unit = shown;/)
+    expect(views).toMatch(/if \(!repsEdited\) \{\s*r = hideReps && rr == null \? 0\.0 : rr;\s*blankR = hideReps;/)
     // only a real change of the weight can set the proof; a clamped no-op keeps what it had
-    expect(views).toMatch(/var next = Core\.stepWeight\(w, Core\.stepOf\(G\.state, e\), steps\);\s*if \(next != w\) \{ zeroEntered = w != null && w > 0 && next != null && next == 0\.0; \}\s*w = next;/)
+    expect(views).toMatch(/var next = Core\.stepWeight\(w, Core\.stepOf\(G\.state, e\), steps\);\s*if \(next != w\) \{\s*zeroEntered = w != null && w > 0 && next != null && next == 0\.0;\s*weightEdited = zeroEntered \|\| next > 0;\s*\}\s*w = next;/)
     // and Done hands it to the real tick only while the draft is still a numeric zero
     expect(views).toMatch(/Actions\.tick\(c\[0\], c\[1\], c\[4\], w, blankR \? null : r, null, Core\.toF\(e\["restSec"\]\), zeroEntered && w != null && w == 0\.0\);/)
   })

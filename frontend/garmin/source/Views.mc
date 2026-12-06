@@ -26,6 +26,7 @@ module Ed {
     var unit = null;
     var blankR = false;
     var repsEdited = false;
+    var weightEdited = false;
     var focus = :r;
     //! The weight on this page was stepped down to zero (ADP's zeroEntered proof); a default or
     //! a clamped no-op zero is not proof, and a new row or side starts without it.
@@ -96,25 +97,31 @@ module Ed {
         return [p, f[1], fe, Core.dictOf(Core.arrOf(fe["sets"])[f[1]]), f[2], true];
     }
 
-    //! A new set on screen: its own numbers, and the focus where the phone's settings put it.
+    //! Follow the phone's hints until that field is edited on this set.
     function load(k, e, ww, rr, hideReps) {
-        if (k.equals(key) && Core.same(unit, Core.unitOf(G.state, e))) {
-            if (!repsEdited && !Core.isTimed(e) && (hideReps || blankR)) {
-                r = hideReps && rr == null ? 0.0 : rr;
-                blankR = hideReps;
-            }
-            return;
+        var shown = Core.unitOf(G.state, e);
+        var sameRow = k.equals(key);
+        if (sameRow && Core.same(unit, shown)) {
+            if (G.fix != null || Core.isTimed(e)) { return; }
+            var adp = Core.isTrue(e["adp"]);
+            if (adp && !weightEdited) { w = ww; }
+            if (!adp && !hideReps && !blankR) { return; }
+        } else {
+            // A unit change discards the load edit, but reps still belong to this exact SID and side.
+            if (!sameRow || !k.equals(stableKey) || Core.isTimed(e)) { repsEdited = false; }
+            key = k;
+            stableKey = null;
+            w = ww;
+            weightEdited = false;
+            zeroEntered = false;
+            unit = shown;
+            var st = Core.dictOf(G.state["set"]);
+            focus = (st != null && Core.same(st["crown"], "weight") && hasWeight(e)) ? :w : :r;
         }
-        key = k;
-        stableKey = null;
-        w = ww;
-        r = hideReps && rr == null ? 0.0 : rr;
-        blankR = hideReps;
-        repsEdited = false;
-        zeroEntered = false;
-        unit = Core.unitOf(G.state, e);
-        var st = Core.dictOf(G.state["set"]);
-        focus = (st != null && Core.same(st["crown"], "weight") && hasWeight(e)) ? :w : :r;
+        if (!repsEdited) {
+            r = hideReps && rr == null ? 0.0 : rr;
+            blankR = hideReps;
+        }
     }
 
     //! Whether the set has a weight to show: not a hold, not a bodyweight one without added weight.
@@ -144,7 +151,10 @@ module Ed {
         if (focus == :w && hasWeight(e)) {
             var next = Core.stepWeight(w, Core.stepOf(G.state, e), steps);
             // only a real step from a weight to zero proves it; the page's own default zero does not
-            if (next != w) { zeroEntered = w != null && w > 0 && next != null && next == 0.0; }
+            if (next != w) {
+                zeroEntered = w != null && w > 0 && next != null && next == 0.0;
+                weightEdited = zeroEntered || next > 0;
+            }
             w = next;
         } else {
             if (blankR) {

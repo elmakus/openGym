@@ -45,6 +45,130 @@ module CoreTest {
         return Core.entryAt(s, pos)["sets"][si];
     }
 
+    function editorRow() {
+        G.state = Core.emptyState();
+        Core.applySnapshot(G.state, coreSnap2(null, null));
+        Core.entryAt(G.state, 0)["adp"] = true;
+        Ed.key = null;
+        return coreRow(G.state, 0, 1);
+    }
+
+    (:test)
+    function visibleHintsFollowThePhoneUntilEdited(logger as Test.Logger) as Boolean {
+        var keep = G.state;
+        try {
+            var row = editorRow();
+            row["w"] = 50; row["r"] = 12;
+            Ed.cur();
+            Test.assert(Ed.w == 50 && Ed.r == 12 && !Ed.blankR);
+            var next = coreSnap2(null, null);
+            var entry = next["active"]["entries"][0];
+            entry["adp"] = true;
+            entry["sets"][1]["w"] = 45;
+            Core.applySnapshot(G.state, next);
+            row = coreRow(G.state, 0, 1);
+            Ed.cur();
+            Test.assert(Ed.w == 45 && Ed.r == 8);
+
+            Ed.toggle(); Ed.adjust(1); // 47.5 kg by hand; the reps still follow the phone
+            row["r"] = 10;
+            Ed.cur();
+            Test.assert(Ed.w == 47.5 && Ed.r == 10 && !Ed.zeroEntered);
+            Ed.toggle(); Ed.adjust(1);
+            row["r"] = 8;
+            Ed.cur();
+            Test.assertEqual(Ed.r, 11.0);
+            row["w"] = 99;
+            G.state["w"]["unit"] = "lb";
+            Ed.cur();
+            Test.assert(Core.same(Ed.unit, "lb") && Ed.w == 99 && Ed.r == 11 && !Ed.blankR);
+            row["sid"] = "replacement";
+            Ed.cur();
+            Test.assertEqual(Ed.r, 8.0);
+        } finally { Ed.key = null; G.state = keep; }
+        return true;
+    }
+
+    (:test)
+    function aHiddenDraftBelongsToItsSideAcrossUnits(logger as Test.Logger) as Boolean {
+        var keep = G.state;
+        try {
+            var row = editorRow();
+            var left = { "w" => 2.5, "r" => 8, "hideR" => true, "forecastR" => 11 };
+            row["sides"] = { "L" => left, "R" => { "w" => 0, "r" => 6, "hideR" => true } };
+            Test.assert(Core.same(Ed.cur()[4], "L") && Ed.blankR && Ed.w == 2.5);
+            left["w"] = 5;
+            G.state["w"]["unit"] = "lb";
+            Ed.cur();
+            Test.assert(Ed.blankR && Ed.w == 5);
+            Ed.adjust(-1); // first tap reveals the left forecast, in either direction
+            Test.assert(!Ed.blankR && Ed.r == 11);
+            left["forecastR"] = 15; left["r"] = 9; left["w"] = 2.5;
+            G.state["w"]["unit"] = "kg";
+            Ed.cur();
+            Test.assert(!Ed.blankR && Ed.r == 11 && Ed.w == 2.5);
+            Ed.toggle(); Ed.adjust(-1);
+            Test.assert(Ed.zeroEntered);
+            left["done"] = true;
+            Test.assert(Core.same(Ed.cur()[4], "R") && Ed.w == 0 && !Ed.zeroEntered);
+            Test.assert(Ed.blankR && Ed.r == 6);
+        } finally { Ed.key = null; G.state = keep; }
+        return true;
+    }
+
+    (:test)
+    function onlyARealWeightStepKeepsZeroProof(logger as Test.Logger) as Boolean {
+        var keep = G.state;
+        try {
+            var row = editorRow();
+            row["w"] = null;
+            Ed.cur(); Ed.toggle(); Ed.adjust(-1);
+            Test.assert(!Ed.zeroEntered);
+            row["w"] = 0;
+            Ed.adjust(-1);
+            Test.assert(!Ed.zeroEntered);
+            row["w"] = 2.5;
+            Ed.cur();
+            Test.assertEqual(Ed.w, 2.5);
+            Ed.adjust(-1); Ed.adjust(-1);
+            Test.assert(Ed.w == 0 && Ed.zeroEntered);
+            Ed.adjust(1);
+            Test.assert(Ed.w == 2.5 && !Ed.zeroEntered);
+            Ed.adjust(-1);
+            row["w"] = 0;
+            G.state["w"]["unit"] = "lb";
+            Ed.cur();
+            Test.assert(Ed.w == 0 && !Ed.zeroEntered);
+            row["w"] = 5;
+            Ed.cur();
+            Test.assertEqual(Ed.w, 5.0);
+        } finally { Ed.key = null; G.state = keep; }
+        return true;
+    }
+
+    (:test, :fixui)
+    function hintsLeaveHoldsAndCorrectionsAlone(logger as Test.Logger) as Boolean {
+        var keep = G.state;
+        var fix = G.fix;
+        try {
+            editorRow();
+            G.fix = null;
+            G.state["pos"] = 1;
+            Core.entryAt(G.state, 1)["mode"] = "time";
+            coreRow(G.state, 1, 0)["sec"] = 30;
+            Ed.adjust(1);
+            Test.assertEqual(Ed.target(), 35);
+
+            G.fix = ["0025", 0, null];
+            Test.assert(Ed.cur()[5]);
+            var done = coreRow(G.state, 0, 0);
+            done["w"] = 65; done["r"] = 6;
+            Ed.cur();
+            Test.assert(Ed.w == 60 && Ed.r == 8);
+        } finally { G.fix = fix; Ed.key = null; G.state = keep; }
+        return true;
+    }
+
     (:test)
     function readsTheSnapshot(logger as Test.Logger) as Boolean {
         var s = Core.emptyState();

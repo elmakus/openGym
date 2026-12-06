@@ -1297,10 +1297,10 @@ async function runLink (p, { useStore, useUI }, { health = true, clips: withClip
   // The routines file: made once per ready list, sent once per change (lastRoutines).
   // `routinesAt`: when it went; `retriedAt`: the watch's report that last had it sent again.
   let fileOf = null, file = null, lastRoutines = null, routinesAt = 0, retriedAt = null
-  // Ready sessions are cached until the plan, the log, the watch reps preference or the day changes.
+  // Ready sessions are cached until the plan, the log, the rack, the watch reps preference or the day changes.
   let readyKey = null, ready = null
   const readyFor = S => {
-    const key = [S.routines, S.week, S.dayPlan, S.workouts, S.exWeights, S.unit, S.lastFrom, S.targetRirEnabled, S.wc?.hideSuggestedRepsWatches, todayISO()]
+    const key = [S.routines, S.week, S.dayPlan, S.workouts, S.exWeights, S.dumbbells, S.unit, S.lastFrom, S.targetRirEnabled, S.wc?.hideSuggestedRepsWatches, todayISO()]
     if (!readyKey || key.some((v, i) => v !== readyKey[i])) {
       readyKey = key
       try { ready = buildReady(S) } catch { ready = null }

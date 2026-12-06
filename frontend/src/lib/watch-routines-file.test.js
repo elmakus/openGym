@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { routinesFile } from './watch-routines-file.js'
 import { startWatchSync, _setWatchPluginForTest, _resetWatchSync } from './watch-sync.js'
 import { writeWatchStatus } from './watch-settings.js'
+import { buildCombinedEntries } from './session-merge.js'
+import { buildCompletedWorkout } from './finish-workout.js'
 
 beforeEach(() => { localStorage.clear(); _resetWatchSync() })
 
@@ -89,6 +91,33 @@ describe('sending it', () => {
       st.setState({ S: { ...st.getState().S, targetRirEnabled: false } })
       await vi.advanceTimersByTimeAsync(1000)
       expect(load()).toBe(102.5)
+    } finally { stop?.(); vi.useRealTimers() }
+  })
+
+  it('sends the same ADP load as Start when only the dumbbell rack changes', async () => {
+    const cfg = { id: '2352', mode: 'reps', sets: 2, reps: 12, repsMin: 8, weight: 50, prog: 'adp', dbLoad: 'each', inc: 2.5 }
+    const rack = top => ({ kg: { weights: [50, top] } })
+    const profile = { ...S(0), routines: [{ id: 'A', name: 'A', ex: [cfg] }], targetRirEnabled: true, dumbbells: rack(55) }
+    const { entries, routineIds } = buildCombinedEntries(profile, ['A'])
+    Object.assign(entries[0].sets[0], { w: 50, r: 16, rir: 2, done: true })
+    const start = Date.UTC(2027, 0, 14, 12)
+    profile.workouts.push(buildCompletedWorkout({ id: 'old', d: '2027-01-14', start, entries, routineIds }, { end: start + 60_000 }))
+    const b = bridge(), st = store({ S: profile, ready: true })
+    const load = ready => ready.others[0].entries[0].sets[0].w
+    const sent = () => [load(JSON.parse(b.sendSnapshot.mock.calls.at(-1)[0].json).ready),
+      load(JSON.parse(b.sendRoutines.mock.calls.at(-1)[0].json)), b.sendRoutines.mock.calls.length]
+    let stop
+    try {
+      stop = await run(b, st)
+      expect(sent()).toEqual([55, 55, 1])
+      const changed = { ...profile, dumbbells: rack(60) }
+      expect(buildCombinedEntries(changed, ['A']).entries[0].sets[0].w).toBe(60)
+      st.setState({ S: changed })
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(sent()).toEqual([60, 60, 2])
+      st.setState({ S: { ...changed, dumbbells: rack(60) } })
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(b.sendRoutines).toHaveBeenCalledTimes(2)
     } finally { stop?.(); vi.useRealTimers() }
   })
 
