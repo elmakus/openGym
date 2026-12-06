@@ -1,7 +1,6 @@
 package ch.duartesantos.opengym.wear
 
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -111,25 +110,6 @@ class SyncProtocolTest {
         val after = SessionCore.applySnapshot(s, Snapshot(active = null, acked = listOf("start-1")))
         assertNull(after.workout)
         assertNull(after.startedHere)
-    }
-
-    @Test fun theReadySessionsAdpModeIsCopiedOnlyWhenBoolean() {
-        fun ready(json: String) = WireJson.decodeFromString(ReadySession.serializer(), json)
-        assertEquals(true, ready("""{"adpTargetRirEnabled":true}""").adpTargetRirEnabled)
-        assertEquals(false, ready("""{"adpTargetRirEnabled":false}""").adpTargetRirEnabled)
-        assertNull(ready("""{}""").adpTargetRirEnabled)
-        for (bad in listOf(""""true"""", "1", "null", "{}", "[]")) assertNull(bad, ready("""{"adpTargetRirEnabled":$bad}""").adpTargetRirEnabled)
-
-        val captured = ready("""{"name":"Legs","adpTargetRirEnabled":false}""")
-        assertEquals(false, WireJson.decodeFromString(ReadySession.serializer(),
-            WireJson.encodeToString(ReadySession.serializer(), captured)).adpTargetRirEnabled)
-        val (_, ev) = SessionCore.start(SessionState(), captured, "watch-1", 10.0, "start-1")
-        assertEquals(false, (ev["adpTargetRirEnabled"] as JsonPrimitive).boolean)
-        val (_, old) = SessionCore.start(SessionState(), ReadySession(name = "Legs"), "watch-2", 11.0, "start-2")
-        assertFalse(old.containsKey("adpTargetRirEnabled"))
-        val out = OutboxCore.add(Outbox(), ev)!!.first
-        val back = WireJson.decodeFromString(Outbox.serializer(), WireJson.encodeToString(Outbox.serializer(), out))
-        assertFalse((WireJson.parseToJsonElement(back.items.single().json).jsonObject["adpTargetRirEnabled"] as JsonPrimitive).boolean)
     }
 
     @Test fun oldSavedStateWithoutTheNewFieldsStillLoads() {

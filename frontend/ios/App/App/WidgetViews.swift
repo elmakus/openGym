@@ -309,7 +309,7 @@ struct LoggerStepRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Button(intent: WidgetStepIntent(op: field + "-", identity: shown.identity)) {
+            Button(intent: WidgetStepIntent(op: field + "-")) {
                 Image(systemName: "minus").font(.caption.weight(.bold)).frame(maxWidth: 26, maxHeight: .infinity)
             }
             .buttonStyle(.bordered)
@@ -326,7 +326,7 @@ struct LoggerStepRow: View {
                 .invalidatableContent()
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel(Text("\(label): \(value)"))
-            Button(intent: WidgetStepIntent(op: field + "+", identity: shown.identity)) {
+            Button(intent: WidgetStepIntent(op: field + "+")) {
                 Image(systemName: "plus").font(.caption.weight(.bold)).frame(maxWidth: 26, maxHeight: .infinity)
             }
             .buttonStyle(.bordered)
@@ -357,12 +357,12 @@ struct LoggerView: View {
                     LoggerStepRow(label: shown.wLabel, value: w, field: "w", shown: shown, accent: model.accent)
                 }
                 if let r = shown.reps {
-                    LoggerStepRow(label: shown.rLabel, value: shown.repsBlank ? "" : "\(r)", field: "r", shown: shown, accent: model.accent)
+                    LoggerStepRow(label: shown.rLabel, value: "\(r)", field: "r", shown: shown, accent: model.accent)
                 }
                 if let sec = shown.seconds {
                     LoggerStepRow(label: shown.secLabel, value: "\(sec) s", field: "s", shown: shown, accent: model.accent)
                 }
-                Button(intent: WidgetLogSetIntent(identity: shown.identity)) {
+                Button(intent: WidgetLogSetIntent()) {
                     Label(shown.logSet, systemImage: "checkmark")
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
@@ -828,7 +828,7 @@ struct LiveDoneButton: View {
 
     var body: some View {
         let ink = Color(hex: attributes.ink) ?? .openGymInk
-        Button(intent: DoneSetIntent(wid: attributes.wid, exId: cur.exId, entryIdx: cur.entryIdx, setIdx: cur.setIdx, sid: cur.sid, adpRev: cur.adpRev)) {
+        Button(intent: DoneSetIntent(wid: attributes.wid, exId: cur.exId, entryIdx: cur.entryIdx, setIdx: cur.setIdx)) {
             if words {
                 Label(attributes.labels.done, systemImage: "checkmark")
                     .font(.subheadline.weight(.semibold))
@@ -871,7 +871,7 @@ struct LiveSecondaryButton: View {
             .tint(accent)
             .accessibilityLabel(Text(attributes.labels.skipRest ?? "Skip rest"))
         } else if let c = state.cur, state.nextUnitStart != nil {
-            Button(intent: NextExerciseIntent(wid: attributes.wid, entryIdx: c.entryIdx, sid: c.sid)) {
+            Button(intent: NextExerciseIntent(wid: attributes.wid, entryIdx: c.entryIdx)) {
                 Image(systemName: "forward.end.fill").font(.subheadline.weight(.semibold))
             }
             .buttonStyle(.bordered)
@@ -1067,14 +1067,14 @@ struct LiveButtonsView: View {
             }
         case "next":
             if let c = state.cur, state.nextUnitStart != nil {
-                Button(intent: NextExerciseIntent(wid: wid, entryIdx: c.entryIdx, sid: c.sid)) { Image(systemName: "forward.end.fill") }
+                Button(intent: NextExerciseIntent(wid: wid, entryIdx: c.entryIdx)) { Image(systemName: "forward.end.fill") }
                     .buttonStyle(.bordered).tint(accent).accessibilityLabel(label)
             }
         case "wDown", "wUp", "rDown", "rUp", "effort":
             if let c = state.cur {
                 let field = k == "effort" ? "e" : k.hasPrefix("w") ? "w" : "r"
                 if c.adj?[field] != nil {
-                    Button(intent: AdjustSetIntent(wid: wid, entryIdx: c.entryIdx, setIdx: c.setIdx, field: field, dir: k.hasSuffix("Down") ? -1 : 1, sid: c.sid, adpRev: c.adpRev)) {
+                    Button(intent: AdjustSetIntent(wid: wid, entryIdx: c.entryIdx, setIdx: c.setIdx, field: field, dir: k.hasSuffix("Down") ? -1 : 1)) {
                         if field == "e" {
                             Text(c.tv?["effort"] ?? "RIR").lineLimit(1).minimumScaleFactor(0.7)
                         } else {
@@ -1091,7 +1091,7 @@ struct LiveButtonsView: View {
             if let c = state.cur {
                 queueButton(k, c: c, label: label, accent: accent)
             } else if k == "pause" {
-                Button(intent: LiveQueueIntent(wid: wid, kind: k, exId: "", entryIdx: 0, setIdx: 0, sid: nil)) { Image(systemName: state.paused == true ? "play.fill" : "pause.fill") }
+                Button(intent: LiveQueueIntent(wid: wid, kind: k, exId: "", entryIdx: 0, setIdx: 0)) { Image(systemName: state.paused == true ? "play.fill" : "pause.fill") }
                     .buttonStyle(.bordered).tint(accent).accessibilityLabel(label)
             }
         case "finish":
@@ -1106,7 +1106,7 @@ struct LiveButtonsView: View {
 
     private func queueButton(_ k: String, c: WorkoutActivityAttributes.SetInfo, label: Text, accent: Color) -> some View {
         let icon = k == "prev" ? "backward.end.fill" : k == "warm" ? "sunrise.fill" : k == "addSet" ? "plus.circle" : (state.paused == true ? "play.fill" : "pause.fill")
-        return Button(intent: LiveQueueIntent(wid: attributes.wid, kind: k, exId: c.exId, entryIdx: c.entryIdx, setIdx: c.setIdx, sid: c.sid)) { Image(systemName: icon) }
+        return Button(intent: LiveQueueIntent(wid: attributes.wid, kind: k, exId: c.exId, entryIdx: c.entryIdx, setIdx: c.setIdx)) { Image(systemName: icon) }
             .buttonStyle(.bordered).tint(accent).accessibilityLabel(label)
     }
 }
@@ -1118,8 +1118,6 @@ extension WorkoutActivityAttributes.SetInfo {
     /// The big line: weight × reps for a plain lift (− and + rewrite both in place), else the set's own.
     var big: String {
         if kd == nil, bg == nil, let w = tv?["weight"], let r = tv?["reps"], !w.isEmpty, !r.isEmpty { return "\(w) × \(r)" }
-        if adj?["r"]?.sides != nil { return [target, tv?["reps"] ?? ""].filter { !$0.isEmpty }.joined(separator: " · ") }
-        if blankR != nil, let r = tv?["reps"], !r.isEmpty { return [target, r].filter { !$0.isEmpty }.joined(separator: " · ") }
         return bg ?? target
     }
 
@@ -1129,9 +1127,6 @@ extension WorkoutActivityAttributes.SetInfo {
             let number = w.split(separator: " ").first.map(String.init) ?? w
             return "\(number)×\(r)"
         }
-        if adj?["r"]?.sides != nil { return tv?["reps"] ?? "" }
-        if blankR != nil, let r = tv?["reps"], !r.isEmpty { return r }
-        if kd == nil, blankR != nil, let w = tv?["weight"] { return w.split(separator: " ").first.map(String.init) ?? w }
         return sh ?? ""
     }
 }
@@ -1242,16 +1237,12 @@ struct GlanceModel {
             if k == "restAdd" || k == "restSkip" { return s.resting }
             return true
         }
-        let rank = { (k: String) -> Int in
-            let i = GlanceModel.priority.firstIndex(of: k) ?? GlanceModel.priority.count
-            if (cur.blankR?.isEmpty != false && (cur.adj?["r"]?.step ?? 0) <= 0) || k == "log" { return i }
-            return fields[k] == "r" ? i - 2 : i + 2
-        }
+        let rank = { (k: String) -> Int in GlanceModel.priority.firstIndex(of: k) ?? GlanceModel.priority.count }
         var seen = Set<String>()
         list = list.filter { seen.insert($0).inserted }.sorted { rank($0) < rank($1) }
         // A plain lift's − + pairs as steppers beside the numbers: four − + buttons in the row left
         // no room for anything else and squeezed it (TestFlight 67). Both pairs or none.
-        if phase == .work, cur.kd == nil, cur.bg == nil, let w = cur.tv?["weight"], let r = cur.tv?["reps"], !w.isEmpty {
+        if phase == .work, cur.kd == nil, cur.bg == nil, let w = cur.tv?["weight"], let r = cur.tv?["reps"], !w.isEmpty, !r.isEmpty {
             var found: [GlanceStep] = []
             for (f, down, up) in [("w", "wDown", "wUp"), ("r", "rDown", "rUp")] {
                 guard list.contains(down), list.contains(up), let a = cur.adj?[f] else { continue }
@@ -1363,7 +1354,7 @@ struct GlanceSteps: View {
     @ViewBuilder
     private func stepButton(_ f: String, dir: Int, accent: Color) -> some View {
         if let c = state.cur {
-            Button(intent: AdjustSetIntent(wid: attributes.wid, entryIdx: c.entryIdx, setIdx: c.setIdx, field: f, dir: dir, sid: c.sid, adpRev: c.adpRev)) {
+            Button(intent: AdjustSetIntent(wid: attributes.wid, entryIdx: c.entryIdx, setIdx: c.setIdx, field: f, dir: dir)) {
                 Image(systemName: dir < 0 ? "minus" : "plus").font(.subheadline.weight(.bold))
             }
             .buttonStyle(.bordered)

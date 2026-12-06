@@ -1,15 +1,7 @@
 package ch.duartesantos.opengym.wear
 
-import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.descriptors.PrimitiveKind
-import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
-import kotlinx.serialization.encoding.Decoder
-import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonDecoder
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 
 /*
  * What the phone sends the watch (frontend/src/lib/watch-sync.js buildSnapshot), as the watch reads
@@ -72,24 +64,7 @@ data class ReadySession(
     val muscleNames: Map<String, String>? = null,
     /** The phone's folder for it; none from an older phone or for a routine in no folder. */
     val folder: String? = null,
-    /** The phone captured its Target RIR mode for this start; only a JSON boolean, never a lookalike. */
-    @Serializable(with = StrictBooleanSerializer::class)
-    val adpTargetRirEnabled: Boolean? = null,
 )
-
-/** Only a real JSON boolean is a capture: "true", 1 and null leave the mode uncaptured. */
-object StrictBooleanSerializer : KSerializer<Boolean?> {
-    override val descriptor = PrimitiveSerialDescriptor("StrictBoolean", PrimitiveKind.BOOLEAN)
-
-    override fun serialize(encoder: Encoder, value: Boolean?) {
-        if (value == null) encoder.encodeNull() else encoder.encodeBoolean(value)
-    }
-
-    override fun deserialize(decoder: Decoder): Boolean? {
-        val json = decoder as? JsonDecoder ?: return decoder.decodeBoolean()
-        return (json.decodeJsonElement() as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
-    }
-}
 
 @Serializable
 data class ActiveWorkout(
@@ -143,8 +118,6 @@ data class Entry(
     val unit: String? = null,
     /** What it trains, with the phone's weights (1 main, 0.4 helper). Older phones never send it. */
     val muscles: Map<String, Double>? = null,
-    /** The phone's captured ADP mode for this start (one entry is marked); absent from older phones. */
-    val adp: Boolean? = null,
 ) {
     val isTimed get() = mode == "time"
     val isCardio get() = mode == "cardio"
@@ -164,9 +137,7 @@ data class Entry(
 data class BestSet(val w: Double? = null, val r: Double? = null, val sec: Double? = null)
 
 @Serializable
-data class SideRow(val w: Double? = null, val r: Double? = null, val done: Boolean = false, val hideR: Boolean? = null,
-                   /** The phone showed this side's load as a verified zero for this stable set. */
-                   val zeroIntent: Boolean? = null, val forecastR: Int? = null)
+data class SideRow(val w: Double? = null, val r: Double? = null, val done: Boolean = false)
 
 @Serializable
 data class Sides(val L: SideRow = SideRow(), val R: SideRow = SideRow()) {
@@ -185,16 +156,7 @@ data class SetRow(
     val sides: Sides? = null,
     /** The set's id (protocol 2, #1162): events name it, pending ticks are kept by it. */
     val sid: String? = null,
-    val hideR: Boolean? = null,
-    /** The phone showed this row's load as a verified zero for this stable set. */
-    val zeroIntent: Boolean? = null,
-    val forecastR: Int? = null,
 ) {
-    fun hidesReps(side: String?): Boolean {
-        val one = side?.let { sides?.get(it) }
-        return if (one != null) !one.done && one.hideR == true else !done && hideR == true
-    }
-
     /** The side up next on a per-side set ("L", then "R"), or null. */
     val sideUp: String? get() = sides?.let { if (!it.L.done) "L" else if (!it.R.done) "R" else null }
 }
@@ -263,7 +225,7 @@ fun nextSetNumbers(e: Entry, si: Int, workoutUnit: String): String? {
     if (e.isTimed) return s.sec?.takeIf { it > 0 }?.let { "${fmtNum(it)} s" }
     val side = s.sideUp
     val weight = (if (side != null) s.sides?.get(side)?.w else null) ?: s.w
-    val reps = if (s.hidesReps(side)) null else (if (side != null) s.sides?.get(side)?.r else null) ?: s.r
+    val reps = (if (side != null) s.sides?.get(side)?.r else null) ?: s.r
     val times = reps?.takeIf { it > 0 }?.let { "× ${fmtNum(it)}" }
     val load = weight ?: 0.0
     if (load > 0) {
