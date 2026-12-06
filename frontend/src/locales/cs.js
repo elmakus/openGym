@@ -14,8 +14,7 @@ export default {
   "No lighter weight is available.": "Lehčí závaží není k dispozici.",
   "No suitable weight is available.": "Vhodné závaží není k dispozici.",
   "Compatible workouts": "Kompatibilní tréninky",
-  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Stejný cíl opakování, progrese a plánovaná pozice (první nebo pozdější), a cílové RIR, pokud je zapnuté.",
-  "Target RIR": "Cíl RIR",
+  "Autoregulated double progression: same exercise, prescribed rep range and planned position (first or later). Other rules use their usual history.": "Autoregulovaná dvojitá progrese: stejný cvik, předepsané rozmezí opakování a umístění v plánu (první cvik, nebo některý z dalších). Ostatní pravidla pracují s historií jako obvykle.",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Novinky ve {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Zatřes v prosinci telefonem a sníh se rozběsní jako ve sněžítku.",

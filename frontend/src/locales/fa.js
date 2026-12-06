@@ -14,8 +14,7 @@ export default {
   "No lighter weight is available.": "وزنهٔ سبک‌تری در دسترس نیست.",
   "No suitable weight is available.": "وزنهٔ مناسبی در دسترس نیست.",
   "Compatible workouts": "تمرین‌های سازگار",
-  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "هدف تکرار، پیشرفت و جایگاه برنامه‌ریزی‌شده یکسان (اول یا بعدتر)، و RIR هدف در صورت فعال بودن.",
-  "Target RIR": "هدف RIR",
+  "Autoregulated double progression: same exercise, prescribed rep range and planned position (first or later). Other rules use their usual history.": "پیشرفت دوگانه خودتنظیم: حرکت، بازهٔ تعیین‌شدهٔ تکرارها و جایگاه حرکت در برنامه (حرکت اول یا یکی از حرکت‌های بعدی) باید یکسان باشند. قواعد دیگر مثل همیشه از سابقهٔ تمرین استفاده می‌کنند.",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "تازه‌های {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "در دسامبر گوشی‌ات را تکان بده تا برف دیوانه‌وار بچرخد، درست مثل گوی برفی.",

@@ -138,9 +138,11 @@ describe('Settings: last time means (#770)', () => {
     act(() => sheetRoot.render(sheet(() => {})))
     const option = [...box.querySelectorAll('button.lrow')].find(b => b.querySelector('.lrow-t')?.textContent === label)
     expect(option).toBeTruthy()
+    const subtitle = option.querySelector('.lrow-s')?.textContent
     act(() => { option.click() })
     act(() => sheetRoot.unmount())
     box.remove()
+    return subtitle
   }
 
   it('reads an older profile without the setting as this routine', () => {
@@ -154,7 +156,7 @@ describe('Settings: last time means (#770)', () => {
     expect(mocks.S.lastFrom).toBe('any')
     mount()
     expect(lastRow().textContent).toContain('Any workout')
-    pick('Compatible workouts')
+    expect(pick('Compatible workouts')).toBe('Autoregulated double progression: same exercise, prescribed rep range and planned position (first or later). Other rules use their usual history.')
     expect(mocks.S.lastFrom).toBe('compatible')
     mount()
     expect(lastRow().textContent).toContain('Compatible workouts')

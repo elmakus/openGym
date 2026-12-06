@@ -15,8 +15,7 @@ export default {
   "No lighter weight is available.": "Der er ingen lettere vægt til rådighed.",
   "No suitable weight is available.": "Der er ingen egnet vægt til rådighed.",
   "Compatible workouts": "Kompatible træninger",
-  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Samme gentagelsesmål, progression og planlagte placering (først eller senere) samt mål-RIR, når det er aktiveret.",
-  "Target RIR": "Mål RIR",
+  "Autoregulated double progression: same exercise, prescribed rep range and planned position (first or later). Other rules use their usual history.": "Autoreguleret dobbelt progression: samme øvelse, fastsatte gentagelsesinterval og placering i planen (første øvelse eller en af de senere). Andre regler bruger historikken som normalt.",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Nyt i {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Ryst telefonen i december, og sneen går amok, som i en snekugle.",

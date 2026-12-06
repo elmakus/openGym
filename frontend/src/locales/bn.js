@@ -14,8 +14,7 @@ export default {
   "No lighter weight is available.": "এর চেয়ে হালকা ওজন নেই।",
   "No suitable weight is available.": "উপযুক্ত ওজন নেই।",
   "Compatible workouts": "সামঞ্জস্যপূর্ণ ওয়ার্কআউট",
-  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "একই রেপ লক্ষ্য, প্রগ্রেশন ও পরিকল্পিত অবস্থান (প্রথম বা পরে), এবং চালু থাকলে লক্ষ্য RIR।",
-  "Target RIR": "লক্ষ্য RIR",
+  "Autoregulated double progression: same exercise, prescribed rep range and planned position (first or later). Other rules use their usual history.": "স্বয়ং-নিয়ন্ত্রিত ডাবল প্রগ্রেশন: ব্যায়াম, নির্ধারিত রেপের পরিসর এবং পরিকল্পনায় ব্যায়ামটির অবস্থান (প্রথম নাকি পরে) একই হতে হবে। অন্য নিয়মগুলিতে আগের মতোই ব্যায়ামের ইতিহাস ব্যবহার করা হয়।",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "{0}-এ নতুন",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "ডিসেম্বরে ফোন ঝাঁকান, আর তুষার স্নো গ্লোবের মতো পাগলের মতো ঘুরবে।",

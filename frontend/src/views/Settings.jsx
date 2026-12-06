@@ -818,7 +818,7 @@ export default function Settings({ page = null, find = null, via = null, entryKe
             options={[
               { value: 'routine', label: t('This routine'), subtitle: t('Your last session of the exercise in the same routine. Heavy day and light day stay apart.') },
               { value: 'any', label: t('Any workout'), subtitle: t('The last time you did the exercise, whichever routine it was in.') },
-              { value: 'compatible', label: t('Compatible workouts'), subtitle: t('Same rep target, progression and planned position (first or later), and Target RIR when enabled.') },
+              { value: 'compatible', label: t('Compatible workouts'), subtitle: t('Autoregulated double progression: same exercise, prescribed rep range and planned position (first or later). Other rules use their usual history.') },
             ]} />
           <Row icon="stopwatch" iconTint="var(--orange)" title={t('Keep timing after target')}
             subtitle={t('Timed sets continue up to 15 extra minutes. Tap Done to log the actual duration.')}>

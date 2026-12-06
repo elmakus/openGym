@@ -14,8 +14,7 @@ export default {
   "No lighter weight is available.": "Tidak ada beban yang lebih ringan.",
   "No suitable weight is available.": "Tidak ada beban yang sesuai.",
   "Compatible workouts": "Latihan yang kompatibel",
-  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Target repetisi, progresi, dan posisi rencana yang sama (pertama atau setelahnya), serta target RIR jika diaktifkan.",
-  "Target RIR": "Target RIR",
+  "Autoregulated double progression: same exercise, prescribed rep range and planned position (first or later). Other rules use their usual history.": "Progresi ganda autorregulasi: gerakan, rentang repetisi yang ditetapkan, dan posisi dalam rencana (gerakan pertama atau setelahnya) harus sama. Aturan lain menggunakan riwayat latihan seperti biasa.",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Baru di {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Guncang ponselmu di bulan Desember dan saljunya mengamuk, seperti di bola salju.",

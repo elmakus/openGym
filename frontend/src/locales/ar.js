@@ -14,8 +14,7 @@ export default {
   "No lighter weight is available.": "لا يتوفر وزن أخف.",
   "No suitable weight is available.": "لا يتوفر وزن مناسب.",
   "Compatible workouts": "تمارين متوافقة",
-  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "نفس هدف التكرارات والتدرّج والموضع المخطط (الأول أو لاحقًا)، وهدف RIR عند تفعيله.",
-  "Target RIR": "الهدف RIR",
+  "Autoregulated double progression: same exercise, prescribed rep range and planned position (first or later). Other rules use their usual history.": "التقدم المزدوج ذاتي التنظيم: يجب أن يتطابق التمرين ونطاق التكرارات المحدد وموضع التمرين في الخطة (أول تمرين أو تمرين لاحق). تستخدم القواعد الأخرى سجل التمارين كالمعتاد.",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "الجديد في {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "هزّ هاتفك في ديسمبر وسيجنّ الثلج، تمامًا مثل كرة الثلج.",

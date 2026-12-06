@@ -14,8 +14,7 @@ export default {
   "No lighter weight is available.": "Nėra mažesnio svorio.",
   "No suitable weight is available.": "Nėra tinkamo svorio.",
   "Compatible workouts": "Suderinamos treniruotės",
-  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Tas pats pakartojimų tikslas, progresija ir planuota vieta (pirmas pratimas ar vėlesnis), taip pat tikslinis RIR, jei įjungtas.",
-  "Target RIR": "Tikslas RIR",
+  "Autoregulated double progression: same exercise, prescribed rep range and planned position (first or later). Other rules use their usual history.": "Autoreguliuojama dviguba progresija: turi sutapti pratimas, numatytas pakartojimų intervalas ir vieta plane (pirmas pratimas ar vienas iš vėlesnių). Kitos taisyklės treniruočių istoriją naudoja kaip įprasta.",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Kas naujo {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Gruodį pakratyk telefoną ir sniegas pasiutiškai sukasi, kaip sniego rutulyje.",

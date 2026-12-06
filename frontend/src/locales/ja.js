@@ -14,8 +14,7 @@ export default {
   "No lighter weight is available.": "これより軽い重量はありません。",
   "No suitable weight is available.": "適切な重量がありません。",
   "Compatible workouts": "互換性のあるワークアウト",
-  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "回数の目標、漸進方法、予定された順番（最初かそれ以降）が同じで、目標RIRが有効ならそれも同じ場合。",
-  "Target RIR": "目標 RIR",
+  "Autoregulated double progression: same exercise, prescribed rep range and planned position (first or later). Other rules use their usual history.": "自己調整ダブルプログレッションでは、種目、指定された回数の範囲、プラン上の順番（最初かそれ以降）が一致する履歴を使います。他のルールでは通常どおり履歴を使います。",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "{0}の新機能",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "12月にスマホを振ると、スノードームのように雪が舞い上がります。",

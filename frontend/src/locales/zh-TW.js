@@ -13,8 +13,7 @@ export default {
   "No lighter weight is available.": "沒有可用的更輕重量。",
   "No suitable weight is available.": "沒有合適的可用重量。",
   "Compatible workouts": "相容的訓練",
-  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "相同的次數目標、進階方式及計畫位置（第一個動作或之後），若啟用目標 RIR，也須相同。",
-  "Target RIR": "目標 RIR",
+  "Autoregulated double progression: same exercise, prescribed rep range and planned position (first or later). Other rules use their usual history.": "自我調節雙重漸進：動作、指定的次數範圍及計畫中的順序（第一個動作或之後的動作）都要相同。其他規則照常使用訓練紀錄。",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "{0} 新功能",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "十二月搖一搖手機，雪花就會像雪花球裡一樣狂舞。",

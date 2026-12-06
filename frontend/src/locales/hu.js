@@ -14,8 +14,7 @@ export default {
   "No lighter weight is available.": "Nincs elérhető könnyebb súly.",
   "No suitable weight is available.": "Nincs elérhető megfelelő súly.",
   "Compatible workouts": "Kompatibilis edzések",
-  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Azonos ismétlési cél, progresszió és tervezett hely (első vagy későbbi), valamint cél-RIR, ha be van kapcsolva.",
-  "Target RIR": "Cél: RIR",
+  "Autoregulated double progression: same exercise, prescribed rep range and planned position (first or later). Other rules use their usual history.": "Autoregulált dupla progresszió: a gyakorlat, az előírt ismétléstartomány és a tervben elfoglalt hely (első vagy későbbi gyakorlat) azonos. A többi szabály a megszokott módon használja az előzményeket.",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Újdonságok: {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Rázd meg decemberben a telefonod, és megvadul a hó, mint egy hógömbben.",

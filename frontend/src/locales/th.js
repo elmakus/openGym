@@ -14,8 +14,7 @@ export default {
   "No lighter weight is available.": "ไม่มีน้ำหนักที่เบากว่านี้ให้ใช้",
   "No suitable weight is available.": "ไม่มีน้ำหนักที่เหมาะสมให้ใช้",
   "Compatible workouts": "การฝึกที่เข้ากันได้",
-  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "เป้าหมายจำนวนครั้ง การเพิ่มความก้าวหน้า และตำแหน่งตามแผนเหมือนกัน (ท่าแรกหรือท่าถัดไป) รวมถึง RIR เป้าหมายเมื่อเปิดใช้งาน",
-  "Target RIR": "เป้า RIR",
+  "Autoregulated double progression: same exercise, prescribed rep range and planned position (first or later). Other rules use their usual history.": "การเพิ่มน้ำหนักสองชั้นแบบปรับเอง: ใช้ประวัติที่ตรงกันทั้งท่า ช่วงจำนวนครั้งที่กำหนด และลำดับในแผน (ท่าแรกหรือท่าหลังจากนั้น) กฎอื่นใช้ประวัติการฝึกตามปกติ",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "มีอะไรใหม่ใน {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "เขย่ามือถือในเดือนธันวาคม แล้วหิมะจะหมุนวนเหมือนในลูกแก้วหิมะ",

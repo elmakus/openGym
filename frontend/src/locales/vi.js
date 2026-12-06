@@ -14,8 +14,7 @@ export default {
   "No lighter weight is available.": "Không có mức tạ nhẹ hơn.",
   "No suitable weight is available.": "Không có mức tạ phù hợp.",
   "Compatible workouts": "Buổi tập tương thích",
-  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Cùng mục tiêu số lần lặp, tiến trình và vị trí theo kế hoạch (đầu tiên hoặc sau đó), cùng RIR mục tiêu nếu được bật.",
-  "Target RIR": "Mục tiêu RIR",
+  "Autoregulated double progression: same exercise, prescribed rep range and planned position (first or later). Other rules use their usual history.": "Tăng tiến kép tự điều chỉnh: cùng bài tập, cùng khoảng số lần lặp được chỉ định và cùng vị trí trong kế hoạch (bài đầu tiên hoặc một bài sau đó). Các quy tắc khác dùng lịch sử tập luyện như thường lệ.",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Có gì mới trong {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Lắc điện thoại vào tháng Mười Hai và tuyết sẽ quay cuồng như trong quả cầu tuyết.",

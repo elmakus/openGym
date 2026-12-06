@@ -14,8 +14,7 @@ export default {
   "No lighter weight is available.": "Легша вага недоступна.",
   "No suitable weight is available.": "Відповідна вага недоступна.",
   "Compatible workouts": "Сумісні тренування",
-  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Однакові ціль повторень, прогресія й запланована позиція (перша вправа або наступна), а також цільовий RIR, якщо ввімкнено.",
-  "Target RIR": "Ціль RIR",
+  "Autoregulated double progression: same exercise, prescribed rep range and planned position (first or later). Other rules use their usual history.": "Саморегульована подвійна прогресія: мають збігатися вправа, заданий діапазон повторень і місце в плані (перша вправа чи одна з наступних). Інші правила використовують історію тренувань як зазвичай.",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Нове у {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Струсніть телефон у грудні, і сніг закружляє, як у сніговій кулі.",

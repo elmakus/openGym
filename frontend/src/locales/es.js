@@ -14,8 +14,7 @@ export default {
   "No lighter weight is available.": "No hay un peso menor disponible.",
   "No suitable weight is available.": "No hay un peso adecuado disponible.",
   "Compatible workouts": "Entrenamientos compatibles",
-  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "Mismo objetivo de repeticiones, progresión y posición prevista (primera o posterior), y RIR objetivo si está activado.",
-  "Target RIR": "Objetivo RIR",
+  "Autoregulated double progression: same exercise, prescribed rep range and planned position (first or later). Other rules use their usual history.": "Doble progresión autorregulada: deben coincidir el ejercicio, el rango de repeticiones indicado y la posición en el plan (primer ejercicio o uno posterior). Las demás reglas usan el historial como de costumbre.",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "Novedades de la {0}",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "Agita el móvil en diciembre y la nieve se vuelve loca, como en una bola de nieve.",

@@ -14,8 +14,7 @@ export default {
   "No lighter weight is available.": "더 가벼운 중량을 사용할 수 없습니다.",
   "No suitable weight is available.": "적절한 중량을 사용할 수 없습니다.",
   "Compatible workouts": "호환되는 운동 세션",
-  "Same rep target, progression and planned position (first or later), and Target RIR when enabled.": "반복 목표, 점진 방식, 계획된 순서(첫 운동 또는 이후)가 같고, 활성화된 경우 목표 RIR도 같은 세션.",
-  "Target RIR": "목표 RIR",
+  "Autoregulated double progression: same exercise, prescribed rep range and planned position (first or later). Other rules use their usual history.": "자기조절 이중 점진법은 운동, 지정된 반복 횟수 범위, 계획상 순서(첫 운동인지 그 이후인지)가 같은 기록을 사용합니다. 다른 규칙은 평소처럼 운동 기록을 사용합니다.",
   // --- What's new after an update, and the update nudge ---
   "New in {0}": "{0}의 새로운 기능",
   "Shake your phone in December and the snow goes wild, like a snow globe.": "12월에 휴대폰을 흔들면 스노볼처럼 눈이 휘몰아쳐요.",
