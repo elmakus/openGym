@@ -139,6 +139,20 @@ describe('a phone with no server', { timeout: 30000 }, () => {
     expect(readFile('opengym-state.json').restSec).toBe(75)
   })
 
+  it('boots with the explicit session choice from the file after WebView storage eviction', async () => {
+    await localPhone()
+    let store = await freshStore()
+    await store.getState().boot()
+    for (const unlocked of [true, false]) {
+      store.getState().update(s => { s.active.routineIds = ['r']; s.active.structureUnlocked = unlocked })
+      await store.getState().saveNow()
+      localStorage.clear()
+      store = await freshStore()
+      await store.getState().boot()
+      expect(store.getState().S.active).toMatchObject({ id: 'run', structureUnlocked: unlocked })
+    }
+  })
+
   it('going to the background (Capacitor\'s pause) writes a change still waiting', async () => {
     await localPhone()
     const useStore = await freshStore()

@@ -1,6 +1,10 @@
 // Danish UI strings. Keys are the English source strings (see lib/i18n.js).
 // Started by @jonasdkgit (#1039); the strings the app learnt since were filled in by the maintainer.
 export default {
+  "Structure locked": "Struktur låst",
+  "Structure unlocked": "Struktur låst op",
+  "Unlock workout structure": "Lås træningens struktur op",
+  "Lock workout structure": "Lås træningens struktur",
   "Body weight was unavailable at the time of some workouts.": "Kropsvægten var ukendt på tidspunktet for nogle af træningspassene.",
   "Some sets cannot be compared from the logged reps, load or setup.": "Nogle sæt kan ikke sammenlignes ud fra de registrerede gentagelser, belastningen eller opsætningen.",
   "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "Den vægt, du kan løfte i {0}, anslås ud fra første arbejdssæt. Medianen fra starten sammenlignes med den seneste. En øvelse kræver fire sammenlignelige træningspas, og en muskel kræver to sammenlignelige øvelser.",

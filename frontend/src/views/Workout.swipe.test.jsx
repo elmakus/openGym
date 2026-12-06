@@ -6,7 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Workout, { deleteActiveSet, undoDeleteSet, copyActiveSet, removeActiveExercise, _resetHintQuiet, HINT_QUIET_MS } from './Workout.jsx'
 import { DEF, useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
+import { beginWorkout } from '../sheets.jsx'
+import { menuItemsOf } from '../lib/menu-items.js'
 import { closeOpenRow } from '../lib/use-swipe-row.js'
+import { liveActionEvent, applyLiveEvents } from '../lib/live-activity.js'
 import { applyEvents, bindWatchAppActions, ensureWatchSet, _resetWatchSync } from '../lib/watch-sync.js'
 
 // Swipe on sets (v1.3.11): swipe toward the start removes a set with an Undo, toward the end
@@ -77,7 +80,7 @@ beforeEach(() => {
   useUI.getState().stopRest()
   useUI.getState().stopWork()
   useUI.setState({ sheets: [], toastMsg: '', toastAction: null, timer: null, work: null, swipeHint: null, setFlash: null })
-  useStore.setState({ S: clone(DEF), user: null })
+  useStore.setState({ S: clone(DEF), user: null, ready: true })
   root = null
   container = null
 })
@@ -92,6 +95,130 @@ afterEach(() => {
   vi.useRealTimers()
   vi.mocked(Element.prototype.animate).mockRestore?.()
   document.documentElement.dir = 'ltr'
+})
+
+it('locks a planned workout, keeps logging live, and remembers the deliberate choice on reload', () => {
+  const change = fn => act(() => useStore.getState().update(fn, false))
+  change(s => {
+    s.routines = [{ id: 'push', name: 'Push', ex: [{ id: '0025', sets: 3, reps: 8, weight: 40 }] }]
+    s.wc = { ...s.wc, setShortcuts: true, swipeSets: true }
+    s.hints = { swipeSets: true }
+    s.sound = false
+  })
+  act(() => beginWorkout(['push'], null))
+  render()
+  const button = text => [...container.querySelectorAll('button')].find(b => b.textContent === text)
+  const choose = text => {
+    click(container.querySelector('[aria-label="Workout options"]'))
+    const sheet = useUI.getState().sheets.at(-1)
+    const host = document.createElement('div')
+    const menu = createRoot(host)
+    try {
+      act(() => menu.render(sheet.render(() => useUI.getState().closeSheet(sheet.id))))
+      const action = [...host.querySelectorAll('.menu-item')].find(el => el.querySelector('.tt').textContent === text)
+      expect(action).toBeTruthy()
+      click(action)
+    } finally { act(() => menu.unmount()) }
+  }
+  const reload = () => act(() => useStore.setState({ S: JSON.parse(localStorage.getItem('gym_state_v1')) }))
+  expect(container.querySelector('.whdr').textContent).toContain('Structure locked')
+  expect(button('Add set')).toBeUndefined()
+  expect(container.querySelector('.swrow')).toBeNull()
+  click(container.querySelector('[data-tour="tick"]'))
+  expect(sets()[0].done).toBe(true)
+  click(container.querySelector('[data-tour="tick"]'))
+  expect(sets()[0].done).toBe(false)
+  choose('Unlock workout structure')
+  reload()
+  expect(container.querySelector('.whdr').textContent).toContain('Structure unlocked')
+  click(button('Add set'))
+  expect(sets()).toHaveLength(4)
+  const queued = liveActionEvent('addSet', useStore.getState().S)
+  choose('Lock workout structure')
+  reload()
+  expect(copyActiveSet(0, 0)).toBe(false)
+  act(() => applyLiveEvents([queued], useStore.getState))
+  expect(sets()).toHaveLength(4)
+  choose('Unlock workout structure')
+  const fresh = liveActionEvent('addSet', useStore.getState().S)
+  act(() => applyLiveEvents([queued, fresh, fresh], useStore.getState))
+  expect(sets()).toHaveLength(5)
+  change(s => { s.active = null })
+  act(() => beginWorkout(['push'], null))
+  expect(container.querySelector('.whdr').textContent).toContain('Structure locked')
+  expect(sets()).toHaveLength(3)
+})
+
+it.each(['cards', 'list', 'compact', 'focus'])('%s protects phase, subseries and order, including an already open set menu', view => {
+  const update = fn => act(() => useStore.getState().update(fn, false))
+  update(s => {
+    s.workoutView = view
+    s.wc = { ...s.wc, pairButtons: true, setShortcuts: true, exerciseButtons: true }
+    s.routines = [{ id: 'r', name: 'Push', ex: ['0025', '0043'].map(id => ({ id, sets: 2, reps: 8, weight: 40 })) }]
+  })
+  act(() => beginWorkout(['r'], null))
+  render()
+  const menu = (index = 0) => {
+    if (view === 'focus') click(container.querySelector(`.focus-dots [aria-label="Set ${index + 1}"]`))
+    click(view === 'focus' ? container.querySelector('[aria-label="Set menu"]') : container.querySelectorAll('.setrow .n')[index])
+    const sheet = useUI.getState().sheets.at(-1)
+    return menuItemsOf(sheet.render(() => {}).props)
+  }
+  const drop = view === 'focus' ? 'Add drop set' : 'Drop set'
+  const phase = view === 'focus' ? 'Mark as warm-up' : 'Make it a warm-up set'
+  const deletion = view === 'focus' ? 'Delete set' : 'Remove this set'
+  expect(menu().map(item => item.label)).not.toContain(drop)
+  expect(container.querySelector('.reorder-grip, .wk-add, .swrow')).toBeNull()
+  expect(container.textContent).not.toContain('Make superset with next')
+  update(s => { s.active.structureUnlocked = true })
+  const open = menu()
+  act(() => open.find(item => item.label === drop).onClick())
+  expect(sets()[0].drops).toHaveLength(1)
+  const pending = menu(1)
+  update(s => { s.active.structureUnlocked = false })
+  const before = useStore.getState().S
+  act(() => {
+    pending.find(item => item.label === phase).onClick()
+    pending.find(item => item.label === deletion).onClick()
+  })
+  expect(useStore.getState().S).toBe(before)
+  const labels = menu().map(item => item.label)
+  expect(labels).not.toContain(phase)
+  expect(labels).not.toContain(deletion)
+  expect(labels).toContain('Taken to failure')
+})
+
+it('relocking the List cancels its pending hold; a fresh unlocked keyboard move works', () => {
+  const change = fn => act(() => useStore.getState().update(fn, false))
+  change(s => {
+    s.workoutView = 'list'
+    s.routines = [{ id: 'r', name: 'Push', ex: ['0025', '0043'].map(id => ({ id, sets: 2, reps: 8 })) }]
+  })
+  act(() => beginWorkout(['r'], null))
+  render()
+  change(s => { s.active.structureUnlocked = true })
+  pointer(container.querySelector('.wl-hd'), 'pointerdown', 80)
+  change(s => { s.active.structureUnlocked = false })
+  act(() => vi.advanceTimersByTime(600))
+  expect(container.querySelector('[data-held], .reorder-grip')).toBeNull()
+  expect(useStore.getState().S.active.entries.map(e => e.id)).toEqual(['0025', '0043'])
+  change(s => { s.active.structureUnlocked = true })
+  act(() => container.querySelector('.reorder-grip').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })))
+  expect(useStore.getState().S.active.entries.map(e => e.id)).toEqual(['0043', '0025'])
+})
+
+it('an open phase action still leaves a working set after the other row is removed', () => {
+  setActive([entry('0025', [row(40, false, { sid: 'work' }), row(45, false, { sid: 'other' })])])
+  useStore.getState().update(s => { s.active.routineIds = ['push']; s.active.structureUnlocked = true })
+  render()
+  click(container.querySelector('.setrow .n'))
+  const sheet = useUI.getState().sheets.at(-1)
+  const warm = menuItemsOf(sheet.render(() => {}).props).find(x => x.label === 'Make it a warm-up set')
+  act(() => deleteActiveSet(0, 1))
+  const before = useStore.getState().S
+  act(() => warm.onClick())
+  expect(useStore.getState().S).toBe(before)
+  expect(sets()[0].phase).not.toBe('warmup')
 })
 
 describe('removing a set, and Undo', () => {
@@ -335,6 +462,16 @@ describe('the swipe on a rendered set row', () => {
     expect(toast()).toBe('Set 3 gone.')
     act(() => useUI.getState().runToastAction())
     expect(sets().map(s => s.w)).toEqual([80, 80, 70])
+  })
+
+  it.each([true, false])('a pending swipe does not copy the row that moved under it (has SID: %s)', withSid => {
+    setActive([entry('1001', [row(80, false, withSid ? { sid: 'one' } : {}), row(70, false, withSid ? { sid: 'two' } : {})])])
+    useStore.getState().update(s => { s.active.routineIds = ['r']; s.active.structureUnlocked = true })
+    render()
+    swipe(swrows()[0], 100, 330)
+    act(() => useStore.getState().update(s => { s.active.entries[0].sets.reverse() }))
+    act(() => vi.advanceTimersByTime(400))
+    expect(sets().map(s => s.w)).toEqual([70, 80])
   })
 
   it('mirrors in Arabic: a swipe to the right removes', () => {

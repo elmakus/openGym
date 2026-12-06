@@ -17,6 +17,7 @@ import { insertionIndexAfterCurrentUnit } from '../lib/supersetFlow.js'
 import { buildSessionEntry, builtOutOfProgression } from '../lib/session-start.js'
 import { joinSessionNoProg } from '../lib/session-noprog.js'
 import { sessionHistory } from '../lib/backfill.js'
+import { canEditStructure } from '../lib/workout-controls.js'
 import { startFlow, confirmSheet, exerciseDetailSheet } from '../sheets.jsx'
 import { Button, Section, Row } from './ui.jsx'
 import Icon from './Icon.jsx'
@@ -112,7 +113,8 @@ export const nfcExerciseSheet = ex => ui().openSheet(close => <ExerciseSticker e
 
 // Adds the machine's exercise after the current one, as the workout's own Add does with its
 // quick "+": the routine block it lands in decides its prescription, freestyle repeats last time.
-export function addExerciseToSession(id) {
+export function addExerciseToSession(id, opened = useStore.getState().S.active) {
+  if (!canEditStructure(useStore.getState, opened) || useStore.getState().S.active.entries.some(e => e.id === id)) return -1
   let added = -1
   useStore.getState().update(s => {
     const A = s.active
@@ -165,11 +167,12 @@ export function handleTagLink(url, now = Date.now()) {
       ui().toast(nameOf(S.active.entries[r.idx]?.id))
       break
     case 'offer-add': {
+      if (!canEditStructure(useStore.getState, S.active)) break
       toWorkout()
       const name = nameOf(r.id)
       confirmSheet({
         title: t('Add {0}?', name), message: t('It isn’t in this workout yet.'), confirmText: t('Add to this workout'),
-        onConfirm: () => { if (useStore.getState().S.active && addExerciseToSession(r.id) >= 0) ui().toast(t('“{0}” added', name)) },
+        onConfirm: () => { if (addExerciseToSession(r.id, S.active) >= 0) ui().toast(t('“{0}” added', name)) },
       })
       break
     }

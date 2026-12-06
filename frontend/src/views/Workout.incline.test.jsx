@@ -23,7 +23,7 @@ function mount(id, sets, more = {}) {
     id: 'incline-test', d: '2026-10-09', start: Date.now(), routineId: null, name: 'Cardio', bw: null, cur: 0, ...more,
     entries: [{ id, target: { sets: 1, min: 20, speed: 5 }, sets }],
   }
-  useStore.setState({ S, user: null })
+  useStore.setState({ S, user: null, ready: true })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)

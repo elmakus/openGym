@@ -38,7 +38,7 @@ function installActive() {
     name: 'Swap test', bw: null, cur: 1,
     entries: [entry(ids[0]), entry(ids[0]), entry(ids[1])]
   }
-  useStore.setState({ S, user: null })
+  useStore.setState({ S, user: null, ready: true })
 }
 
 function submitSwap(index, exercise, config) {
@@ -66,6 +66,29 @@ afterEach(() => {
 })
 
 describe('active exercise swap sheet flow', () => {
+  it.each([
+    ['a relock', a => { a.structureUnlocked = false }],
+    ['another workout', a => { a.id = 'next' }],
+    ['the saved editor with the same id', a => { a.editingWorkoutId = a.id }],
+    ['undo of the only logged limb', a => { a.entries[1].sets[0].sides.L.done = false }],
+    ['a different occurrence of the same exercise', a => { [a.entries[0], a.entries[1]] = [a.entries[1], a.entries[0]] }],
+  ])('a pending Continue after %s changes neither the workout nor its timers', (_, change) => {
+    const update = fn => useStore.getState().update(s => fn(s.active), false)
+    update(a => {
+      a.structureUnlocked = true
+      a.routineIds = ['push']
+      a.entries[1].sets[0] = { sid: 'selected', sides: { L: { w: 40, r: 5, done: true }, R: { w: 40, r: 5, done: false } } }
+    })
+    submitSwap(1, EXDB[2], { sets: 1, reps: 8, weight: 20 })
+    const confirm = useUI.getState().sheets.at(-1).render(() => {}).props.onConfirm
+    update(change)
+    useUI.getState().startWork(30, 'Hold', vi.fn())
+    const before = useStore.getState().S, work = useUI.getState().work
+    act(() => confirm())
+    expect(useStore.getState().S).toBe(before)
+    expect(useUI.getState().work).toBe(work)
+  })
+
   it('confirms a partial limb swap and leaves the completed limb with its original exercise', () => {
     const S = useStore.getState().S
     S.active.entries[0].sets = [{ w: 40, r: 5, done: false, sides: { L: { w: 40, r: 5, done: true }, R: { w: 40, r: 5, done: false } } }]
@@ -102,6 +125,7 @@ describe('active exercise swap sheet flow', () => {
     }] }]
     S.active.entries = buildCombinedEntries(S, ['r']).entries
     S.active.routineIds = ['r']
+    S.active.structureUnlocked = true
     submitSwap(0, EXDB.find(e => e.id === cfg.id), cfg)
     const [out] = useStore.getState().S.active.entries
     expect(out.planned.first).toBe(true)
@@ -161,7 +185,7 @@ describe('swapping an exercise kept out of progression', () => {
     const S = clone(DEF)
     S.routines = [{ id: 'rehab', name: 'Rehab', excludeFromProgression: true, ex: [] }]
     S.active = {
-      id: 'swap-noprog', d: '2026-08-27', start: Date.now(), routineIds: ['rehab'], name: 'Rehab', bw: null, cur: 0,
+      id: 'swap-noprog', d: '2026-08-27', start: Date.now(), routineIds: ['rehab'], structureUnlocked: true, name: 'Rehab', bw: null, cur: 0,
       entries: [{ ...entry(ids[0], done), rid: 'rehab', noProg: true }],
     }
     useStore.setState({ S, user: null })

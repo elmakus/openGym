@@ -1,5 +1,9 @@
 // Portuguese UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Structure locked": "Estrutura bloqueada",
+  "Structure unlocked": "Estrutura desbloqueada",
+  "Unlock workout structure": "Desbloquear a estrutura do treino",
+  "Lock workout structure": "Bloquear a estrutura do treino",
   "Body weight was unavailable at the time of some workouts.": "Em alguns treinos não se conhecia o peso corporal na altura.",
   "Some sets cannot be compared from the logged reps, load or setup.": "As repetições, a carga ou as condições de execução registadas não permitem comparar algumas séries.",
   "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "Estima a carga que consegues levantar em {0} a partir da primeira série de trabalho e compara as medianas inicial e recente. São necessários quatro treinos comparáveis por exercício e dois exercícios comparáveis por músculo.",

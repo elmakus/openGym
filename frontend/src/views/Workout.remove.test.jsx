@@ -68,7 +68,7 @@ beforeEach(() => {
   useUI.getState().stopRest()
   useUI.getState().stopWork()
   useUI.setState({ sheets: [], toastMsg: '', timer: null, work: null })
-  useStore.setState({ S: clone(DEF), user: null })
+  useStore.setState({ S: clone(DEF), user: null, ready: true })
   root = null
   container = null
   sheetRoot = null
@@ -172,10 +172,10 @@ describe('active-session exercise removal', () => {
 
   it('uses the selected superset member occurrence rather than its exercise id', () => {
     renderWorkout([entry('1001', 'pair'), entry('1001', 'pair'), entry('1002')])
-    useStore.getState().update(s => {
+    act(() => useStore.getState().update(s => {
       s.active.entries[0].target.marker = 'keep-first'
       s.active.entries[1].target.marker = 'remove-second'
-    }, false)
+    }, false))
 
     act(() => removeButton().click())
     const chooser = renderTopSheet()
@@ -196,6 +196,26 @@ describe('active-session exercise removal', () => {
   it('hides the remove control for an empty freestyle session', () => {
     renderWorkout([])
     expect(removeButton()).toBeUndefined()
+  })
+
+  it('warns about a newly logged limb and keeps it and its rest if the workout relocks', () => {
+    renderWorkout([entry('1001'), entry('1002')])
+    const change = fn => act(() => useStore.getState().update(fn, false))
+    change(s => { s.active.routineIds = ['r']; s.active.structureUnlocked = true })
+    act(() => removeButton().click())
+    const dialog = () => useUI.getState().sheets.at(-1).render(() => {}).props
+    const first = dialog()
+    expect(first.message).not.toContain('will be lost')
+    change(s => { s.active.entries[0].sets[0].sides = { L: { done: true, r: 4, w: 30 }, R: { done: false, r: 5, w: 30 } } })
+    act(() => first.onConfirm())
+    const warned = dialog()
+    expect(warned.message).toContain('The sets you logged')
+    change(s => { s.active.structureUnlocked = false })
+    act(() => useUI.getState().startRest(90, 0))
+    const timer = useUI.getState().timer, before = useStore.getState().S
+    act(() => warned.onConfirm())
+    expect(useStore.getState().S).toBe(before)
+    expect(useUI.getState().timer).toBe(timer)
   })
 })
 

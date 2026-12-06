@@ -1,5 +1,9 @@
 // Hungarian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Structure locked": "Edzésfelépítés zárolva",
+  "Structure unlocked": "Edzésfelépítés feloldva",
+  "Unlock workout structure": "Az edzés felépítésének feloldása",
+  "Lock workout structure": "Az edzés felépítésének zárolása",
   "Body weight was unavailable at the time of some workouts.": "Néhány edzésnél nem ismert az akkori testsúly.",
   "Some sets cannot be compared from the logged reps, load or setup.": "Egyes sorozatok a rögzített ismétlésszám, terhelés vagy edzéskörülmények alapján nem hasonlíthatók össze.",
   "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "Az első munkasorozatból becsüli meg, mennyi súlyt tudsz megemelni ({0}), és a korai és a legutóbbi értékek mediánját hasonlítja össze. Gyakorlatonként négy összehasonlítható edzés, izmonként két összehasonlítható gyakorlat szükséges.",

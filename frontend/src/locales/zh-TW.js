@@ -1,4 +1,8 @@
 export default {
+  "Structure locked": "訓練結構已鎖定",
+  "Structure unlocked": "訓練結構已解鎖",
+  "Unlock workout structure": "解鎖訓練結構",
+  "Lock workout structure": "鎖定訓練結構",
   "Body weight was unavailable at the time of some workouts.": "部分訓練缺少當時的體重資料。",
   "Some sets cannot be compared from the logged reps, load or setup.": "部分組數無法根據記錄的次數、負荷或訓練條件進行比較。",
   "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "根據第一組正式組估算可舉起的重量（{0}），並比較早期與近期的中位數。每個動作需要四次可比較的訓練，每個肌群需要兩個有可比資料的動作。",

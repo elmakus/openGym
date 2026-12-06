@@ -82,6 +82,29 @@ beforeEach(async () => {
 afterEach(() => { for (const t of tabs) t.setState({ user: null, ready: false }); localStorage.clear() })
 
 describe('two tabs of one browser keep each other\'s changes', () => {
+  it('keeps a relock ahead of the storage event, both at receipt and when a stale tab logs work', async () => {
+    const active = { id: 'push', routineIds: ['r'], structureUnlocked: true, cur: 0,
+      entries: [{ id: '0025', sets: [{ sid: 's1', w: 40, r: 8, done: false }] }] }
+    savedCopy({ ...clone(DEF), active }, 1)
+    const owner = await openTab(null)
+    const receiver = await openTab(null)
+    const logger = await openTab(null)
+    const { applyLiveEvents, bindLiveActions } = await import('../lib/live-activity.js')
+    const addSet = vi.fn()
+    const unbind = bindLiveActions({ addSet })
+    try {
+      owner.getState().update(s => { s.active.structureUnlocked = false }, false)
+      expect(receiver.getState().S.active.structureUnlocked).toBe(true)
+      const add = { id: 'stale-add', wid: 'push', type: 'addSet', exId: '0025', entryIdx: 0 }
+      expect(applyLiveEvents([add], receiver.getState)).toEqual([add.id])
+      expect(addSet).not.toHaveBeenCalled()
+      expect(logger.getState().S.active.structureUnlocked).toBe(true)
+      logger.getState().update(s => { Object.assign(s.active.entries[0].sets[0], { done: true, r: 7 }) }, false)
+      expect(saved().active).toMatchObject({ structureUnlocked: false,
+        entries: [{ sets: [{ sid: 's1', done: true, r: 7 }] }] })
+    } finally { unbind() }
+  })
+
   it('offline: a workout finished in a tab that is then closed survives the other tab\'s next change, and reaches the server', async () => {
     const srv = server({ ...clone(DEF), _ts: 100, workouts: [w('w1')], _rev: 1 })
     savedCopy(srv.doc, 1)

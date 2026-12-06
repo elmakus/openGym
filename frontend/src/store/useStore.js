@@ -33,7 +33,7 @@ import { initCoachSchedule } from '../lib/coach-schedule.js'
 import { RTL_LANGS } from '../lib/i18n-core.js'
 import { DEFAULT_TEMPLATE_ID } from '../lib/structuralBalanceTemplates.js'
 
-import { WC_DEFAULT } from '../lib/workout-controls.js'
+import { WC_DEFAULT, sameWorkoutSession } from '../lib/workout-controls.js'
 import { sanitizeAccent, NEW_ACCENT } from '../lib/accent.js'
 import { registerExerciseAliases } from '../lib/exercise-aliases.js'
 import { pushSupported, disablePush } from '../lib/push.js'
@@ -729,6 +729,12 @@ export const useStore = create((set, get) => {
     if (!theirs) return null
     const touched = JSON.stringify(prev?.active ?? null) !== JSON.stringify(S?.active ?? null)
     const merged = joinTabs(S, theirs, touched)
+    // A tick from a stale tab owns its actuals, not an unlock it didn't change.
+    if (touched && sameWorkoutSession(S.active, theirs.active) && sameWorkoutSession(S.active, prev?.active)
+      && S.active.structureUnlocked === prev.active.structureUnlocked
+      && S.active.structureUnlocked !== theirs.active.structureUnlocked) {
+      merged.active = { ...merged.active, structureUnlocked: theirs.active.structureUnlocked }
+    }
     return sameCopy(merged, S) ? null : merged
   }
 
@@ -1594,6 +1600,7 @@ export const useStore = create((set, get) => {
     S: S0,
     user: user0,
     ready: false,
+    syncFromSaved,
     // The connection as the screens show it — see statusOf above for every field.
     sync: sync0,
     /* Instance capabilities from GET /api/config. `config.coach` is present only when the owner

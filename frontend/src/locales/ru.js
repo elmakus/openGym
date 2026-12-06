@@ -1,5 +1,9 @@
 // Russian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Structure locked": "Структура заблокирована",
+  "Structure unlocked": "Структура разблокирована",
+  "Unlock workout structure": "Разблокировать структуру тренировки",
+  "Lock workout structure": "Заблокировать структуру тренировки",
   "Body weight was unavailable at the time of some workouts.": "Для некоторых тренировок неизвестна масса тела на тот момент.",
   "Some sets cannot be compared from the logged reps, load or setup.": "Некоторые подходы нельзя сравнить по записанному числу повторений, нагрузке или условиям выполнения.",
   "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "По первому рабочему подходу оценивается вес, который вы можете поднять в {0}, и сравниваются медианы ранних и недавних оценок. Для упражнения нужны четыре сопоставимые тренировки, а для мышцы нужны два сопоставимых упражнения.",

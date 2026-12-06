@@ -58,6 +58,30 @@ function watchSession (wid = 'watch-1', t = NOW - 3600e3) {
 }
 
 describe('the watch\'s order', () => {
+  it('consumes locked structural commands without an edit handler; only fresh unlocked ids change the rows', () => {
+    const P = phone({ active: { id: 'w', routineIds: ['push'], entries: fresh() } })
+    const sets = () => P.S.active.entries[0].sets
+    sets().forEach((r, i) => { r.sid = 's' + i })
+    const where = { wid: 'w', exId: '0025', entryIdx: 0 }
+    const add = { ...where, type: 'addSet', id: 'a', sid: 'extra', after: 's0' }
+    const remove = { ...where, type: 'removeSet', id: 'b', sid: 's1' }
+    const tick = { ...where, type: 'setDone', id: 'c', sid: 's0', w: 65, r: 7, at: NOW }
+    expect(applyEvents([add, remove], P.get)).toEqual(['a', 'b'])
+    expect(sets().map(r => r.sid)).toEqual(['s0', 's1'])
+    expect(applyEvents([add, tick], P.get)).toEqual(['a', 'c'])
+    expect(sets()[0]).toMatchObject({ done: true, w: 65, r: 7, at: NOW })
+    P.S.active.structureUnlocked = true
+    expect(applyEvents([add, remove, { ...add, id: 'd' }], P.get)).toEqual(['a', 'b'])
+    bindWatchAppActions({ ...P.app, edit: P.update })
+    expect(applyEvents([{ ...add, id: 'd' }, { ...add, id: 'd' }], P.get)).toEqual(['d', 'd'])
+    expect(sets().map(r => r.sid)).toEqual(['s0', 'extra', 's1'])
+    expect(applyEvents([{ ...remove, id: 'e' }], P.get)).toEqual(['e'])
+    expect(sets().map(r => r.sid)).toEqual(['s0', 'extra'])
+    expect(applyEvents([{ ...remove, id: 'wrong-workout', wid: 'other', sid: 'extra' },
+      { ...add, id: 'gone-anchor', sid: 'new', after: 's1' }], P.get)).toEqual(['wrong-workout', 'gone-anchor'])
+    expect(sets().map(r => r.sid)).toEqual(['s0', 'extra'])
+  })
+
   it('sorts the events that carry a seq among themselves, the others keep their places', () => {
     const evs = [{ id: 'c', seq: 3 }, { id: 'x' }, { id: 'a', seq: 1 }, { id: 'b', seq: 2 }]
     expect(inWatchOrder(evs).map(e => e.id)).toEqual(['a', 'x', 'b', 'c'])

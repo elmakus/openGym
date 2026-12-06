@@ -1,5 +1,9 @@
 // Arabic UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Structure locked": "بنية التمرين مقفلة",
+  "Structure unlocked": "بنية التمرين غير مقفلة",
+  "Unlock workout structure": "فتح قفل بنية التمرين",
+  "Lock workout structure": "قفل بنية التمرين",
   "Body weight was unavailable at the time of some workouts.": "لم يكن وزن الجسم متاحًا وقت بعض التمارين.",
   "Some sets cannot be compared from the logged reps, load or setup.": "لا تكفي التكرارات أو الأوزان أو ظروف أداء التمرين المسجّلة لمقارنة بعض المجموعات.",
   "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "يقارن الحمل المقدّر الذي يمكنك رفعه بوحدة {0}، باستخدام وسيط القيم المبكرة والحديثة من أول مجموعة عمل. يحتاج كل تمرين إلى أربع حصص تدريبية قابلة للمقارنة، وتحتاج كل عضلة إلى تمرينين قابلين للمقارنة.",

@@ -36,7 +36,7 @@ beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   bindUI(useUI)
   useUI.setState({ sheets: [], toastMsg: '' })
-  useStore.setState({ S: structuredClone(DEF), user: null })
+  useStore.setState({ S: structuredClone(DEF), user: null, ready: true })
   document.body.innerHTML = ''
 })
 afterEach(() => {

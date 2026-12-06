@@ -90,6 +90,7 @@ describe('rename workout', () => {
 
   it('preserves custom renamed title when another routine is added to the session', () => {
     useStore.setState(s => ({
+      ready: true,
       S: {
         ...s.S,
         routines: [
@@ -103,6 +104,7 @@ describe('rename workout', () => {
           name: 'My Special Workout',
           customName: true,
           routineIds: ['r1'],
+          structureUnlocked: true,
           entries: [{ id: 'bench_press', sets: [] }],
         },
       },

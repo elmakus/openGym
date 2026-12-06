@@ -439,6 +439,42 @@ describe('the buttons, from any surface', () => {
     expect(box.S.active.entries[0].sets[0].w).toBe(82.5)
     expect(LA.applyLiveEvents([ev], box.st)).toEqual(['n1'])
   })
+  it('consumes queued Add and Warm while locked and keeps the adjacent actual adjustment', () => {
+    const box = mk()
+    const change = fn => box.st().update(fn)
+    change(s => {
+      s.active.routineIds = ['r']
+      s.active.structureUnlocked = true
+      s.liveWidget = { kinds: { lift: { b: ['warm', 'addSet', 'rUp'] } } }
+    })
+    const rows = () => {
+      const { cur, ahead, unitStarts } = LA.buildLiveActivity(box.S).state
+      return [cur, ...ahead, ...unitStarts]
+    }
+    for (const row of rows()) expect(row.b).toEqual(expect.arrayContaining(['warm', 'addSet']))
+    const events = ['addSet', 'warm', 'rUp'].map(k => LA.liveActionEvent(k, box.S))
+    const undelivered = LA.liveActionEvent('addSet', box.S)
+    change(s => { s.active.structureUnlocked = false })
+    for (const row of rows()) {
+      expect(row.b).not.toContain('warm')
+      expect(row.b).not.toContain('addSet')
+    }
+    expect(LA.liveActionEvent('addSet', box.S)).toBeNull()
+    expect(LA.liveActionEvent('warm', box.S)).toBeNull()
+    expect(LA.applyLiveEvents(events, box.st)).toEqual(events.map(e => e.id))
+    const sets = () => box.S.active.entries[0].sets
+    expect(sets()).toHaveLength(2)
+    expect(sets()[0]).toMatchObject({ r: 9, done: false })
+    expect(sets()[0].phase).not.toBe('warmup')
+    change(s => { s.active.structureUnlocked = true })
+    LA.bindLiveActions({ addSet: idx => change(s => s.active.entries[idx].sets.push(set())) })
+    const fresh = LA.liveActionEvent('addSet', box.S)
+    LA.applyLiveEvents([...events, fresh, fresh], box.st)
+    expect(sets()).toHaveLength(3)
+    // Never delivered during the lock: permission is evaluated when the card is heard.
+    LA.applyLiveEvents([undelivered, undelivered], box.st)
+    expect(sets()).toHaveLength(4)
+  })
   it('keeps an actual rep adjustment when hiding is enabled later', () => {
     const box = mk()
     expect(LA.applyAdjust(box.S, 0, 0, 'r', 13)).toBe(true)

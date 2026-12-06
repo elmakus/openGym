@@ -46,7 +46,7 @@ import { loadOf, MUSCLES, MUSCLE_NAME } from './muscles.js'
 import { modeOf, setLabel, effectiveRoutineIds, isBw, isPerSide, EFFORT, effortOf } from './history.js'
 import { isWarmupRow, isSideSet, syncSideAggregate, stampAdpZero, stampAdpUnverified, sidOk, needsSetIds, ensureSetIds, rowBySid, deferRemovedAdpRows, uniqueRowBySid } from './workout-model.js'
 import { estimatedRepsForRow } from './reps-forecast.ts'
-import { hasSuggestedReps, hideSuggestedRepsFor, tracksRepEntry, withBlankReps } from './workout-controls.js'
+import { hasSuggestedReps, hideSuggestedRepsFor, tracksRepEntry, withBlankReps, currentWorkout, structureLocked } from './workout-controls.js'
 import { bestSetFor } from './exercise-history.js'
 import { weightIncrement, lastEntryForPlan, stampAdpAnchor } from './progression.js'
 import { sessionHistory } from './backfill.js'
@@ -695,9 +695,10 @@ export function addWatchSet (s, ev) {
   const A = s?.active
   if (!A || !Array.isArray(A.entries) || A.editingWorkoutId || !sidOk(ev?.sid) || rowBySid(A, ev.sid)) return false
   const after = ev.after == null ? null : uniqueRowBySid(A, ev.after, ev.exId)
-  if (after === false || (!after && (ambiguousAdpOccurrence(A, ev.exId) || hasDeferredAdp(A, ev.exId, true)))) return false
+  if (ev.after != null && !after) return false
+  if (!after && (A.entries[ev.entryIdx]?.id !== ev.exId || ambiguousAdpOccurrence(A, ev.exId) || hasDeferredAdp(A, ev.exId, true))) return false
   if (uniqueRowBySid(A, ev.sid, ev.exId) !== null || (A.adpDeferred || []).some(e => e.sets?.some(row => row.sid === ev.sid))) return false
-  const idx = after ? after[0] : entryIndexOf(A, ev)
+  const idx = after ? after[0] : ev.entryIdx
   const e = idx >= 0 ? A.entries[idx] : null
   if (!e) return false
   if (!Array.isArray(e.sets)) e.sets = []
@@ -798,6 +799,9 @@ function applyEach (events, getState, now = Date.now()) {
     // Applied before and sent again (the watch had not heard yet): named as the newest again, so the
     // next snapshot's `acked` carries it even when many came after it (a Garmin's list is short).
     if (applied.includes(ev.id)) { applied.splice(applied.indexOf(ev.id), 1); applied.push(ev.id); done.push(ev.id); continue }
+    const structural = ev.type === 'addSet' || ev.type === 'removeSet'
+    if (structural && getState()?.ready === false) break
+    if (structural) currentWorkout(getState)
     const S = getState()?.S
     const A = S?.active
     const ours = A && Array.isArray(A.entries) && (!ev.wid || ev.wid === A.id)
@@ -888,10 +892,10 @@ function applyEach (events, getState, now = Date.now()) {
           const end = num(ev.endsAt)
           applyRestStep(uiRef, end == null ? { skip: Math.min(at, now) } : end > now + 500 ? { align: end } : { end: true }, { wid: A.id, at })
         }
-      } else if ((ev.type === 'addSet' || ev.type === 'removeSet') && ours) {
+      } else if (structural && ours && wid && !A.editingWorkoutId && !structureLocked(A)) {
         // The watch's set menu (#1139, #1185), by the set's id (#1162).
         if (!appHandlers?.edit) break
-        if (!A.editingWorkoutId) appHandlers.edit(s => (ev.type === 'addSet' ? addWatchSet(s, ev) : removeWatchSet(s, ev)))
+        appHandlers.edit(s => (ev.type === 'addSet' ? addWatchSet(s, ev) : removeWatchSet(s, ev)))
       } else if (ev.type === 'workoutNote' && ours) {
         // The Overview's "Add note": the running workout's own note (A.note), the phone's text wins a clash.
         if (!appHandlers?.edit) break

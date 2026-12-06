@@ -211,6 +211,7 @@ export function useListReorder(count, onMove) {
 
   // A hold anywhere on the row (its buttons and inputs keep their own taps): the list scrolls as
   // usual until a finger rests for HOLD_MS, then the row lifts and follows it.
+  const cancel = () => { cancelHold(); end(false) }
   const press = i => ({
     onPointerDown: e => {
       if (e.button != null && e.button !== 0) return
@@ -236,7 +237,7 @@ export function useListReorder(count, onMove) {
       cancelHold()
       if (gesture.current && e.pointerId === gesture.current.id) end(true)
     },
-    onPointerCancel: () => { cancelHold(); end(false) },
+    onPointerCancel: cancel,
     // A long press must not open the phone's text selection or context menu.
     onContextMenu: e => { if (gesture.current || hold.current) e.preventDefault() },
   })
@@ -254,7 +255,7 @@ export function useListReorder(count, onMove) {
   }
 
   const live = drag && !drag.quiet ? drag : null
-  return { listRef, drag: live, handle, press, rowStyle, held: i => !!live && i === live.from, lifted: () => !!gesture.current }
+  return { listRef, drag: live, handle, press, cancel, rowStyle, held: i => !!live && i === live.from, lifted: () => !!gesture.current }
 }
 
 /** `list` with the entry at `from` moved to index `to` (a new array). */

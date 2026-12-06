@@ -18,7 +18,7 @@ function install(routines, week = {}) {
   S.week = week
   S.active = null
   S.workouts = []
-  useStore.setState({ S, user: null })
+  useStore.setState({ S, user: null, ready: true })
 }
 
 beforeEach(() => {
@@ -36,6 +36,7 @@ describe('beginWorkout with a routine-id list', () => {
     act(() => beginWorkout(['strength', 'core'], null))
     const a = useStore.getState().S.active
     expect(a.routineIds).toEqual(['strength', 'core'])
+    expect(a.structureUnlocked).toBe(false)
     expect(a.name).toBe('Strength + Core')
     expect(a.entries.map(e => e.rid)).toEqual(['strength', 'core', 'core'])
     expect(a).not.toHaveProperty('routineId')
@@ -55,6 +56,7 @@ describe('beginWorkout with a routine-id list', () => {
     const a = useStore.getState().S.active
     expect(a.routineIds).toEqual([])
     expect(a.name).toBe('Freestyle')
+    expect(a.structureUnlocked).toBeUndefined()
     expect(a.entries).toEqual([])
   })
 
@@ -85,6 +87,7 @@ describe('beginWorkout with leftovers first (#985)', () => {
     act(() => beginWorkout([], null, { lead }))
     const a = useStore.getState().S.active
     expect(a.name).toBe('Core')
+    expect(a.structureUnlocked).toBe(false)
     expect(a.routineIds).toEqual([])
     expect(a.entries.map(e => e.id)).toEqual([ids[1]])
   })
@@ -103,7 +106,7 @@ describe('ADP across combined sessions and a routine added during a workout', ()
     act(() => beginWorkout(['a', 'b'], 80))
     expect(active().adpBw).toEqual({ value: 80, unit: 'kg' })
     const original = active().entries.flatMap(e => e.sets.map(r => r.sid))
-    act(() => update(s => { s.bodyweight = [{ d: s.active.d, w: 99 }] }))
+    act(() => update(s => { s.active.structureUnlocked = true; s.bodyweight = [{ d: s.active.d, w: 99 }] }))
     act(() => addRoutineToSessionSheet())
     const sheet = useUI.getState().sheets.at(-1)
     const host = document.createElement('div')

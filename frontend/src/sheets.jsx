@@ -101,6 +101,7 @@ import { sessionPrs, buildCompletedWorkout, sessionEnd } from './lib/finish-work
 import { reopenRecord, saveReopen, readReopen, canReopen, applyReopen } from './lib/forgotten-workout.js'
 import { refillAfter, restartOnRedo } from './lib/rotation.js'
 import { isWarmupRow, hasCompletedWork, isSideSet } from './lib/workout-model.js'
+import { structureLocked, canEditStructure, sameWorkoutSession } from './lib/workout-controls.js'
 import { ownExerciseRest } from './lib/supersetFlow.js'
 import { entryTimes } from './lib/exercise-time.js'
 import { saveSessionAsRoutine, routineFromSession, routineAdditions, addToRoutine } from './lib/session-routines.js'
@@ -2247,7 +2248,7 @@ export const exercisePicker = (onPick, { title, like, actionIcon, backups, askCo
 // `opts.askCoach`: offered at the top of the picker when the Coach can answer (#1003).
 export function swapActiveWorkoutExercise(index, { askCoach } = {}) {
   const active = S().active
-  if (!active?.entries?.[index]) return
+  if (!canEditStructure(useStore.getState, active, index)) return
 
   // The "+" on a picker row commits with the default config, exactly as it does in the add
   // flows; tapping the row still opens the config sheet first.
@@ -2260,12 +2261,18 @@ export function swapActiveWorkoutExercise(index, { askCoach } = {}) {
       ? backupSlotConfig({ ...plannedConfigOf(cur), id: cur.id }, ex.id, S(), cur.rid, id => !!EXIDX[id])
       : null
   }
-  const picker = exercisePicker((ex, quick) => quick ? swapTo(ex, asBackup(ex) || pickedExerciseConfig(ex.id, undefined, S())) : exConfigSheet(ex, null, cfg => swapTo(ex, cfg), null, null, asBackup(ex), null, t('Use in this workout'), { freestyle: (S().routines || []).some(r => r.id === active.entries[index].rid) ? false : 'add' }), { title: t('Swap exercise'), like: active.entries[index].id, backups: active.entries[index].target?.subs, askCoach })
-  function swapTo(ex, cfg) {
+  const picker = exercisePicker((ex, quick) => {
+    if (!canEditStructure(useStore.getState, active, index)) return
+    const backup = asBackup(ex)
+    if (active.entries[index].target?.subs?.includes(ex.id) && !backup) return
+    const save = cfg => swapTo(ex, cfg, !!backup)
+    if (quick) save(backup || pickedExerciseConfig(ex.id, undefined, S()))
+    else exConfigSheet(ex, null, save, null, null, backup, null, t('Use in this workout'), { freestyle: (S().routines || []).some(r => r.id === active.entries[index].rid) ? false : 'add' })
+  }, { title: t('Swap exercise'), like: active.entries[index].id, backups: active.entries[index].target?.subs, askCoach })
+  function swapTo(ex, cfg, backup) {
     // The picker is a chooser here, not a stack you keep adding from: one swap, then back to
     // the workout. (The add flow deliberately leaves it open.)
-    picker.close()
-    commitActiveSwap(index, ex, cfg)
+    if (commitActiveSwap(active, index, ex, cfg, backup)) picker.close()
   }
 }
 
@@ -2274,18 +2281,21 @@ export function swapActiveWorkoutExercise(index, { askCoach } = {}) {
  * plan, and the exercise it replaces becomes its first backup (backupSlotConfig).
  */
 export function swapActiveWorkoutToBackup(index, backupId) {
+  if (!canEditStructure(useStore.getState, S().active, index)) return
   const st = S()
   const current = st.active?.entries?.[index]
   const ex = EXIDX[backupId]
-  if (!current || !ex || backupId === current.id) return
+  if (!current?.target?.subs?.includes(backupId) || !ex || backupId === current.id) return
   const cfg = backupSlotConfig({ ...plannedConfigOf(current), id: current.id }, backupId, st, current.rid, id => !!EXIDX[id])
-  commitActiveSwap(index, ex, cfg)
+  commitActiveSwap(st.active, index, ex, cfg, true)
 }
 
-function commitActiveSwap(index, ex, cfg) {
+function commitActiveSwap(opened, index, ex, cfg, backup) {
+  const allowed = () => canEditStructure(useStore.getState, opened, index)
+    && (!backup || S().active.entries[index].target?.subs?.includes(ex.id))
+  if (!allowed()) return false
   const st = S()
-  const current = st.active?.entries?.[index]
-  if (!current) return
+  const current = st.active.entries[index]
   // A swap is an in-place substitution — routine identity is unchanged, so the replacement
   // keeps the slot's own `rid` and reads its prescription from that routine (not a
   // session-wide one). A slot with no `rid` is freestyle.
@@ -2306,6 +2316,7 @@ function commitActiveSwap(index, ex, cfg) {
   }
 
   const apply = options => {
+    if (!allowed() || logged !== S().active.entries[index].sets.some(hasCompletedWork)) return
     // A timed callback closes over entry/set indexes. Invalidate it before the selected
     // occurrence can be replaced or a new entry shifts those indexes.
     ui().stopWork()
@@ -2323,11 +2334,11 @@ function commitActiveSwap(index, ex, cfg) {
       }
     }
   }
-  if (!logged) { apply(); return }
+  if (!logged) { apply(); return true }
 
   if (current.sg) {
     swapGroupSheet(groupDisposition => apply({ loggedConfirmed: true, groupDisposition }))
-    return
+    return true
   }
 
   confirmSheet({
@@ -2336,6 +2347,7 @@ function commitActiveSwap(index, ex, cfg) {
     confirmText: t('Continue'),
     onConfirm: () => apply({ loggedConfirmed: true })
   })
+  return true
 }
 
 /** A logged superset member being swapped: the replacement stays in the group or goes after it. */
@@ -4128,6 +4140,7 @@ export function beginWorkout(routineIds, bw, { id = null, start = null, lead = n
       // A session tracks its routines as a list; per-entry `rid` carries which one each
       // exercise came from. No top-level `excludeFromProgression` — per-entry `noProg` does it.
       routineIds: rids,
+      ...(routines.length || first.length ? { structureUnlocked: false } : {}),
       name: routines.length ? deriveSessionName(routines.map(r => r.name)) : first.length ? deriveSessionName(lead.routines.map(r => r.name)) : t('Freestyle'),
       bw: bw || null, cur: 0, entries,
       // Snapshot the layout at start so the header ⋮ can change it for this session only —
@@ -4322,19 +4335,26 @@ function beginBackfill({ iso, time, durationMin, routineIds, replaceId }) {
 // with no exercises, is shown disabled and tagged. Picking one appends its entries (each
 // stamped with its `rid`), extends `s.active.routineIds`, and re-derives the session name.
 // `s.active.cur` is left where it is — the appended block is reached by scrolling / Next.
-function AddRoutineToSession({ close }) {
+function AddRoutineToSession({ opened, close }) {
   const st = useStore(s => s.S)
   const active = st.active
-  if (!active) return null
-  const inSession = new Set([].concat(active.routineIds || []))
-  const add = r => {
-    const entries = buildSessionEntries(sessionHistory(st), r, active.entries.length).map(e => ({ ...e, rid: r.id }))
+  if (!sameWorkoutSession(opened, active) || structureLocked(active)) return null
+  const inSession = new Set([].concat(active.routineIds ?? active.routineId ?? []))
+  const add = id => {
+    if (!canEditStructure(useStore.getState, opened)) return
+    const now = S()
+    const ids = [].concat(now.active.routineIds ?? now.active.routineId ?? [])
+    const r = now.routines.find(x => x.id === id)
+    if (!r?.ex?.length || ids.includes(id)) return
+    const entries = buildSessionEntries(sessionHistory(now), r, now.active.entries.length).map(e => ({ ...e, rid: r.id }))
+    if (!entries.length) return
     update(s => {
-      if (!s.active) return
       // A session kept out of progression as a whole (the header ⋮) keeps the routine's
       // exercises out too, the same as an exercise added on its own.
       s.active.entries.push(...entries.map(e => joinSessionNoProg(s.active, e)))
-      s.active.routineIds = [...[].concat(s.active.routineIds || []), r.id]
+      // It started freestyle. Routine IDs added now must not look like a legacy planned start.
+      if (!ids.length && structureLocked(s.active) == null && !s.active.backfill && !s.active.tour) s.active.structureUnlocked = null
+      s.active.routineIds = [...ids, r.id]
       if (!s.active.customName) {
         s.active.name = deriveSessionName(s.active.routineIds.map(id => s.routines.find(x => x.id === id)?.name).filter(Boolean))
       }
@@ -4350,7 +4370,7 @@ function AddRoutineToSession({ close }) {
         const empty = !(r.ex || []).length
         const disabled = already || empty
         return <div key={r.id} className={'item' + (disabled ? ' disabled' : '')} aria-disabled={disabled || undefined}
-          {...tappable(disabled ? null : () => add(r))}>
+          {...tappable(disabled ? null : () => add(r.id))}>
           <span className="lrow-i"><Icon name={glyphOf(r.emoji)} /></span>
           <div className="grow"><div className="tt">{r.name}</div><div className="ss">{exCount(r.ex.length)}</div></div>
           {already ? <span className="tag">{t('already added')}</span> : empty ? <span className="tag">{t('no exercises')}</span> : <Icon name="chevronRight" className="chev" />}
@@ -4359,9 +4379,9 @@ function AddRoutineToSession({ close }) {
     </div>
   </>
 }
-export function addRoutineToSessionSheet() {
-  if (!S().active) return
-  ui().openSheet(close => <AddRoutineToSession close={close} />)
+export function addRoutineToSessionSheet(opened = S().active) {
+  if (!canEditStructure(useStore.getState, opened) || opened.editingWorkoutId) return
+  ui().openSheet(close => <AddRoutineToSession opened={opened} close={close} />)
 }
 
 /* ============================ exercise notes ============================

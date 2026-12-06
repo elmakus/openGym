@@ -12,7 +12,8 @@ import { t, tn } from '../lib/i18n.js'
 import { fmtRest } from '../lib/duration.js'
 import { exTitle, appendLog } from '../lib/coach.js'
 import { useCoachStatus, requestAdapt, resolvePending, jobErrorText, isDeclined } from '../lib/coach-api.js'
-import { adaptFor, markAdaptStale, applyAdapt, adaptLogEntry } from '../lib/coach-adapt.js'
+import { adaptFor, markAdaptStale, applyAdapt, adaptLogEntry, resolveEntry } from '../lib/coach-adapt.js'
+import { structureLocked, currentWorkout, sameWorkoutTarget } from '../lib/workout-controls.js'
 import Icon from './Icon.jsx'
 import { Button, Check, TextField } from './ui.jsx'
 import '../coach.css'
@@ -43,6 +44,8 @@ export function adaptTitle(c) {
   }
 }
 
+const changesStructure = c => ['swap', 'sets', 'add', 'skip', 'move'].includes(c.type)
+
 /** The proposal as tickable cards: in the sheet during the workout, and in the Coach's chat. */
 export function AdaptProposal({ p, onDone }) {
   const S = useStore(s => s.S)
@@ -52,19 +55,30 @@ export function AdaptProposal({ p, onDone }) {
   const marked = useMemo(() => markAdaptStale(S, p), [S, p])
   const [accepted, setAccepted] = useState(() => new Set(marked.filter(c => !c.stale).map(c => c.id)))
   const toggle = id => setAccepted(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
-  const ids = [...accepted].filter(id => marked.some(c => c.id === id && !c.stale))
+  const locked = c => changesStructure(c) && structureLocked(S.active)
+  const ids = marked.filter(c => accepted.has(c.id) && !c.stale && !locked(c)).map(c => c.id)
 
   const finish = () => { try { onDone?.() } catch { /* the sheet may be gone */ } }
   const apply = () => {
-    if (!ids.length) { dismiss(); return }
+    const active = currentWorkout(useStore.getState)
+    if (!sameWorkoutTarget(S.active, active)) return
+    const changes = markAdaptStale(useStore.getState().S, p).filter(c => {
+      if (c.stale || !ids.includes(c.id)) return false
+      if (!changesStructure(c)) return true
+      if (structureLocked(active)) return false
+      // An Add without an anchor follows the current exercise, even in an empty freestyle.
+      return !Number.isInteger(c.entry) || sameWorkoutTarget(S.active, active, resolveEntry(S.active, c))
+    })
+    if (!changes.length) return
     const ui = useUI.getState()
-    ui.stopWork?.()
+    const structural = changes.some(changesStructure)
+    if (structural) ui.stopWork?.()
     // A running rest belongs to an exercise (timer.forIdx); a skip or a move shifts the indexes.
     const rest = ui.timer
-    const owner = rest?.forIdx != null ? S.active?.entries?.[rest.forIdx]?.id : null
+    const owner = structural && rest?.forIdx != null ? active.entries?.[rest.forIdx]?.id : null
     let applied = []
     update(s => {
-      applied = applyAdapt(s, p, ids).applied
+      applied = applyAdapt(s, p, changes.map(c => c.id)).applied
       if (applied.length) appendLog(s, adaptLogEntry(p, applied))
     })
     if (owner) {
@@ -94,7 +108,8 @@ export function AdaptProposal({ p, onDone }) {
         <div className="pcard-chg-w">{c.why}</div>
         {c.stale && live && <div className="pcard-chg-stale">{t('Your workout moved on, so this one no longer fits.')}</div>}
       </div>
-      {!c.stale && <Check checked={accepted.has(c.id)} onChange={() => toggle(c.id)} label={adaptTitle(c)} />}
+      {!c.stale && (locked(c) ? <span className="muted small">{t('Structure locked')}</span>
+        : <Check checked={accepted.has(c.id)} onChange={() => toggle(c.id)} label={adaptTitle(c)} />)}
     </div>)}
     <div className="pcard-note">{t('Logged sets and your routine stay as they are. The Coach is not a doctor or a physiotherapist. If something hurts, ask a professional.')}</div>
     <div className="pcard-ft">

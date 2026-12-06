@@ -622,10 +622,24 @@ describe('set ticks for screen readers', () => {
 })
 
 describe('Workout add exercise flow', () => {
+  it('revalidates both quick add and the pending configuration before inserting or reporting success', async () => {
+    await mount([exercise('plain-bench', [false])], 0, { active: { routineIds: ['r'], structureUnlocked: true } })
+    await click([...container.querySelectorAll('button')].find(b => b.textContent === 'Add exercise'))
+    const pick = mocks.exercisePicker.mock.calls.at(-1)[0]
+    const ex = { id: '0025' }
+    pick(ex)
+    const save = mocks.exConfigSheet.mock.calls.at(-1)[2]
+    mocks.storeSnapshot().update(s => { s.active.structureUnlocked = false })
+    pick(ex, true)
+    save({ sets: 2, reps: 8 })
+    expect(mocks.S.active.entries.map(e => e.id)).toEqual(['plain-bench'])
+    expect(mocks.toast).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['freestyle', {}],
     ['planned', {
-      active: { routineId: 'routine-1' },
+      active: { routineId: 'routine-1', structureUnlocked: true },
       routines: [{ id: 'routine-1', ex: [] }],
     }],
   ])('inserts after the current unit and leaves the inserted exercise selected after completion in a %s session', async (_label, overrides) => {
@@ -1190,20 +1204,24 @@ describe('progression guidance', () => {
     expect(mocks.S.active.entries[1].target.prog).toBeUndefined()
   })
 
-  it('does not save through a sheet left open from a replaced workout', async () => {
+  it.each([
+    ['a replaced workout', { id: 'replacement-workout' }],
+    ['a relock', { structureUnlocked: false }],
+    ['the saved editor of this workout', { editingWorkoutId: 'active' }],
+  ])('does not save exercise settings through a sheet left open after %s', async (_, change) => {
     const plan = {
       policy: 'linear', kind: 'up', weight: 62.5,
       why: ['Every rep last time. {0} {1} more.', 2.5, 'kg'],
     }
     const original = exercise('plain-bench', [false], { plan })
-    await mount([original])
+    await mount([original], 0, { active: { routineIds: ['r'], structureUnlocked: true } })
     await pressProgression()
     const save = mocks.exConfigSheet.mock.calls[0][2]
     const replacement = exercise('plain-bench', [false], {
       plan,
       target: { mode: 'reps', reps: 10, weight: 100, marker: 'replacement' },
     })
-    mocks.S.active = { ...mocks.S.active, id: 'replacement-workout', entries: [replacement] }
+    mocks.S.active = { ...mocks.S.active, ...change, entries: [replacement] }
 
     await act(async () => { save({ ...original.target, prog: 'double', repsMin: 6 }) })
 
@@ -2020,6 +2038,7 @@ describe('workout focus view', () => {
     expect(mocks.S.active.entries[0].sets[0].sides.L.drops[0].w).toBe(18.5)
     expect(mocks.S.active.entries[0].sets[0].sides.R.drops[0].w).toBe(16)
 
+    await rerender()
     await click(buttonNamed('Set menu'))
     await act(async () => { menuItemsOf(mocks.menuSheet.mock.calls.at(-1)[0]).find(item => item.label === 'Add burst').onClick() })
     await rerender()
@@ -3232,6 +3251,7 @@ describe('workout controls: the more menu and the set menu', () => {
     await act(async () => { item('Drop set').onClick() })
     expect(mocks.S.active.entries[0].sets[1].drops?.length).toBe(1)
 
+    await rerender()
     await act(async () => { container.querySelector('button[aria-label="Set 2"]').dispatchEvent(new dom.Event('click', { bubbles: true })) })
     await act(async () => { item('Remove this set').onClick() })
     expect(mocks.S.active.entries[0].sets.length).toBe(1)
@@ -3859,6 +3879,16 @@ describe('mark all sets done while logging a past workout', () => {
   it('is not offered once every set is ticked', async () => {
     await mount([exercise('plain-bench', [true])], 0, { active: { routineIds: [] } })
     expect(labels(await openMenu())).not.toContain('Mark all sets done')
+  })
+  it('bulk Undo does not roll back a newer fact in a locked workout', async () => {
+    await mount([exercise('plain-bench', [false, false])], 0, { active: { routineIds: ['r'] } })
+    const item = menuItemsOf(await openMenu()).find(it => it.label === 'Mark all sets done')
+    await act(async () => item.onClick())
+    await act(async () => mocks.confirmSheet.mock.calls.at(-1)[0].onConfirm())
+    const undo = mocks.toast.mock.calls.at(-1)[1].onAction
+    mocks.storeSnapshot().update(s => { s.active.entries[0].sets[1].r = 7 })
+    await act(async () => undo())
+    expect(mocks.S.active.entries[0].sets.map(s => [s.done, s.r])).toEqual([[true, 5], [true, 7]])
   })
 })
 

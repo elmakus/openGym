@@ -30,7 +30,7 @@ function mount(entry, over = {}, view = 'focus') {
     id: 'focus-test', d: '2026-09-28', start: Date.now(), routineId: null,
     name: 'Focus', bw: null, cur: 0, workoutView: view, entries: [entry],
   }
-  useStore.setState({ S, user: null })
+  useStore.setState({ S, user: null, ready: true })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)

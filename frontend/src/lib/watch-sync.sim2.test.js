@@ -429,6 +429,7 @@ describe('a set\'s identity (#1162) and the watch\'s set menu', () => {
 
   it('a set added on the watch is on the phone with its id, and its tick lands on it, even offline', async () => {
     const wid = W.phone.start('r1')
+    W.phone.edit(a => { a.structureUnlocked = true })
     await W.run(1000)
     W.setNear(false)
     const add = W.watch.addSet(1, { afterSi: 1, w: 22.5, r: 8 })
@@ -456,6 +457,7 @@ describe('a set\'s identity (#1162) and the watch\'s set menu', () => {
 
   it('a set taken out on the watch goes on the phone; one the phone ticked meanwhile stays, and the tick after it lands right', async () => {
     W.phone.start('r1')
+    W.phone.edit(a => { a.structureUnlocked = true })
     await W.run(1000)
     W.watch.removeSet(0, 2)
     await W.run(1000)

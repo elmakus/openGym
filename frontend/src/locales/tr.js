@@ -1,5 +1,9 @@
 // Turkish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Structure locked": "Antrenman yapısı kilitli",
+  "Structure unlocked": "Antrenman yapısının kilidi açık",
+  "Unlock workout structure": "Antrenman yapısının kilidini aç",
+  "Lock workout structure": "Antrenman yapısını kilitle",
   "Body weight was unavailable at the time of some workouts.": "Bazı antrenmanlar için o tarihteki vücut ağırlığı bilinmiyor.",
   "Some sets cannot be compared from the logged reps, load or setup.": "Bazı setler, kaydedilen tekrar sayısı, yük veya antrenman koşullarına göre karşılaştırılamıyor.",
   "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "İlk çalışma setine göre kaldırabileceğin yükü {0} cinsinden tahmin eder ve erken dönemle son dönemin medyanlarını karşılaştırır. Her egzersiz için karşılaştırılabilir dört antrenman, her kas için karşılaştırılabilir iki egzersiz gerekir.",

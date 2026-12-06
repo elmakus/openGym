@@ -27,7 +27,7 @@ const save = host => [...host.querySelectorAll('button')].find(b => b.textConten
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   useUI.setState({ sheets: [] })
-  useStore.setState(s => ({ S: { ...s.S, unit: 'kg', restSec: 120 } }))
+  useStore.setState(s => ({ ready: true, S: { ...s.S, unit: 'kg', restSec: 120 } }))
   document.body.innerHTML = ''
 })
 afterEach(() => { act(() => { mounted.splice(0).forEach(([root, host]) => { root.unmount(); host.remove() }) }) })
@@ -147,7 +147,7 @@ describe('the swap picker', () => {
 describe('one tap from the exercise menu (#649)', () => {
   const slot = { id: '0025', mode: 'reps', sets: 4, reps: 6, weight: 80, restSec: 150, subs: ['0047', '0289'] }
   const install = (done = false) => useStore.setState(s => ({ S: { ...s.S, workouts: [], routines: [{ id: 'r', name: 'Push', ex: [slot] }],
-    active: { id: 'a', d: '2026-10-24', start: Date.now(), routineId: 'r', name: 'Push', cur: 0,
+    active: { id: 'a', d: '2026-10-24', start: Date.now(), routineId: 'r', structureUnlocked: true, name: 'Push', cur: 0,
       entries: [{ id: '0025', rid: 'r', target: { ...slot }, plan: null, sets: [{ w: 80, r: 6, done }] }] } } }))
 
   it('puts the backup in the slot with the slot\'s plan, and swapping back is one tap too', () => {
@@ -171,5 +171,9 @@ describe('one tap from the exercise menu (#649)', () => {
     swapActiveWorkoutToBackup(0, '0047')
     expect(useStore.getState().S.active.entries[0].id).toBe('0025')
     expect(useUI.getState().sheets.length).toBe(1)
+    const confirm = useUI.getState().sheets[0].render(() => {}).props.onConfirm
+    act(() => useStore.getState().update(s => { s.active.entries[0].target.subs = [] }))
+    act(() => confirm())
+    expect(useStore.getState().S.active.entries.map(e => e.id)).toEqual(['0025'])
   })
 })

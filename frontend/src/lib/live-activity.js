@@ -44,7 +44,7 @@ import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited, stampAdpZe
 import { convertStoredLoad } from './units.js'
 import { newerAdpEdit } from './watch-sync.js'
 import { hashId } from './weigh-ins.js'
-import { blankRepKeys, tracksRepEntry, hasSuggestedReps, withEnteredReps } from './workout-controls.js'
+import { blankRepKeys, tracksRepEntry, hasSuggestedReps, withEnteredReps, currentWorkout, structureLocked } from './workout-controls.js'
 import { nextUnfinishedUnit, restSecFor } from './supersetFlow.js'
 import { speedUnitOf, fmtSpeed } from './speed.js'
 import { fmtDist, distUnitOf } from './distance.js'
@@ -75,6 +75,7 @@ const SEND_DEBOUNCE_MS = 300
 // that is updated very often: the very slowness this is about.
 const TAP_DEBOUNCE_MS = 60
 const PAGE_DRAWN = ['prev', 'warm', 'addSet']
+const structuralButton = k => k === 'warm' || k === 'addSet'
 // A send the native side turned down as older than a tap (`stale`) is tried again this often, each
 // time after a fresh drain. Still turned down then, the tap is one the page cannot get (a drain
 // that fails, an entry it cannot read): the next try goes without `seen`, which the native side
@@ -277,7 +278,7 @@ function setExtras (S, A, entryIdx, setIdx, needs, withAdj, blankR) {
   const plain = plainLift(e, s)
   const details = detailsFor(G, kind).map(k => DETAIL_TILE[k] || k)
   const keys = [...(plain ? ['weight', 'reps'] : []), ...details]
-  const btns = workButtons(G, kind, { bw: bodyweightOf(e) })
+  const btns = workButtons(G, kind, { bw: bodyweightOf(e) }).filter(k => !structuralButton(k) || !structureLocked(A))
   if (btns.includes('effort') && !keys.includes('effort')) keys.push('effort')
   const tv = keys.length ? setValues(S, A, entryIdx, setIdx, keys, { blankR }) : {}
   if (plain && blankR.length) tv.reps = ''
@@ -666,8 +667,11 @@ export function applyLiveEvents (events, getState) {
   for (const ev of events) {
     if (!ev || typeof ev.id !== 'string') continue
     if (applied.includes(ev.id)) { done.push(ev.id); continue }
-    const A = getState()?.S?.active
-    const ours = A && Array.isArray(A.entries) && !A.editingWorkoutId && (!ev.wid || ev.wid === String(A.id))
+    const structural = structuralButton(ev.type)
+    if (structural && getState()?.ready === false) break
+    const A = structural ? currentWorkout(getState) : getState()?.S?.active
+    const ours = A && Array.isArray(A.entries) && !A.editingWorkoutId
+      && (ev.wid ? ev.wid === String(A.id) : !structural) && (!structural || !structureLocked(A))
     if (ev.type === 'setDone' && ours) {
       if (!handlers) break
       const at = liveRow(A, ev)
@@ -711,7 +715,7 @@ export function applyLiveEvents (events, getState) {
       if (to != null) handlers.next?.(to)
     } else if ((ev.type === 'adjust' || ev.type === 'warm') && ours) {
       const st = getState()
-      const at = liveRow(A, ev)
+      const at = ev.type === 'warm' && ev.sid == null && A.entries[ev.entryIdx]?.id !== ev.exId ? null : liveRow(A, ev)
       const idx = at ? at[0] : -1, i = at ? at[1] : -1
       // − + through the workout screen's own setter when it is there (the cascade to the sets after),
       // else straight into the stored workout, as the Home Screen widget's numbers go.
@@ -724,10 +728,9 @@ export function applyLiveEvents (events, getState) {
       const own = at && ev.type === 'adjust' && value != null && safeUnit && !side && !repScope && !(adp && (ev.field === 'e' || ev.side != null)) &&
         (adp ? handlers?.adjust?.(idx, i, ev.field, value, { zeroEntered: ev.zeroEntered === true && ev.value === 0 ? true : ev.unit != null || ev.zeroEntered === false ? false : undefined }) : handlers?.adjust?.(idx, i, ev.field, value))
       if (at && !own && st?.update) st.update(s => { if (ev.type === 'warm') applyWarmToggle(s, idx, i); else applyAdjust(s, idx, i, ev.field, ev.value, ev) })
-    } else if (ev.type === 'addSet' && ours) {
-      if (!handlers) break
-      const idx = entryIndexOf(A, ev)
-      if (idx >= 0) handlers.addSet?.(idx)
+    } else if (ev.type === 'addSet' && ours && ev.exId && A.entries[ev.entryIdx]?.id === ev.exId) {
+      if (!handlers?.addSet) break
+      handlers.addSet(ev.entryIdx)
     } else if (ev.type === 'pause' && ours) {
       if (!handlers) break
       // The state asked for, not a toggle: two taps heard late end where the last one said.
@@ -852,6 +855,7 @@ const newId = () => `app-${Date.now().toString(36)}-${(seq++).toString(36)}-${Ma
 export function liveActionEvent (k, S, { timer = null, now = Date.now() } = {}) {
   const A = S && S.active
   if (!A || !Array.isArray(A.entries) || A.editingWorkoutId || !ACTIONS[k]) return null
+  if (structuralButton(k) && structureLocked(A)) return null
   const up = upcomingSets(S)
   const cur = up[0] || null
   const base = { id: newId(), wid: String(A.id || ''), at: now }

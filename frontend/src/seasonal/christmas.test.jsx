@@ -20,6 +20,7 @@ vi.mock('../store/useStore.js', async () => {
     React.useEffect(() => { store.listeners.add(bump); return () => { store.listeners.delete(bump) } }, [])
     return sel({ S: store.S, update })
   }
+  useStore.getState = () => ({ S: store.S, update })
   return { useStore }
 })
 const buzz = vi.hoisted(() => ({ vibrate: null }))
@@ -410,6 +411,21 @@ describe('the calendar', () => {
     expect(store.S.active.id).toBe('a')
     expect(store.S.active.entries.map(e => e.id)).toEqual(['0043', '0549'])
     expect(ui.toast).toHaveBeenCalledWith('Added to this workout. Finish strong!')
+  })
+
+  it('a pending exercise of the day cannot add to a relock or start again after Finish', async () => {
+    store.S.active = { id: 'a', routineIds: ['r'], structureUnlocked: true, cur: 0, entries: [] }
+    vi.setSystemTime(new Date(2026, 11, 4, 9))
+    await openDay(4)
+    const add = button('Add to this workout')
+    store.S = { ...store.S, active: { ...store.S.active, structureUnlocked: false } }
+    act(() => add.click())
+    expect(store.S.active.entries).toEqual([])
+    store.S = { ...store.S, active: null }
+    act(() => add.click())
+    expect(store.S.active).toBeNull()
+    expect(store.S.advent.done).toEqual([])
+    expect(ui.toast).not.toHaveBeenCalled()
   })
 
   it('the stretch door adds its routine once', async () => {

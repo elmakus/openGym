@@ -1,5 +1,9 @@
 // Bengali UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Structure locked": "ওয়ার্কআউটের কাঠামো লক করা আছে",
+  "Structure unlocked": "ওয়ার্কআউটের কাঠামো আনলক করা আছে",
+  "Unlock workout structure": "ওয়ার্কআউটের কাঠামো আনলক করুন",
+  "Lock workout structure": "ওয়ার্কআউটের কাঠামো লক করুন",
   "Body weight was unavailable at the time of some workouts.": "কিছু ওয়ার্কআউটের সময় শরীরের ওজন জানা ছিল না।",
   "Some sets cannot be compared from the logged reps, load or setup.": "কিছু সেটের ক্ষেত্রে নথিভুক্ত রিপ, ভার বা ব্যায়ামের ধরন থেকে তুলনা করা যায় না।",
   "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "প্রথম ওয়ার্কিং সেট থেকে আপনি কত ভার তুলতে পারেন তা {0} এককে অনুমান করে শুরুর ও সাম্প্রতিক মধ্যকের তুলনা করা হয়। প্রতি ব্যায়ামের জন্য চারটি তুলনাযোগ্য সেশন এবং প্রতি পেশির জন্য দুটি তুলনাযোগ্য ব্যায়াম দরকার।",

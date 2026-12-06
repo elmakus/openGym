@@ -15,6 +15,7 @@ import { yearStats, workoutsOfYear } from '../lib/wrapped.js'
 import { bestWeightForEntry, defaultConfig } from '../lib/history.js'
 import { buildSessionEntry } from '../lib/session-start.js'
 import { joinSessionNoProg } from '../lib/session-noprog.js'
+import { currentWorkout, sameWorkoutSession, structureLocked } from '../lib/workout-controls.js'
 import { closeThenNav } from '../lib/nav.js'
 import { MUSCLE_NAME } from '../lib/muscles.js'
 import { FESTIVE_FLAME } from '../lib/streak-icons.js'
@@ -921,10 +922,12 @@ const exName = id => (EXIDX[id] ? exerciseNameText(EXIDX[id]) : id)
    workout screen builds a freestyle exercise, so the hold timer, rests and sounds are the app's
    own. Two moves share a superset so they alternate. A finisher skips the weigh-in: nobody wants
    to step on the scales for five minutes of jumping jacks. */
-function startOrAdd(update, name, cfgs, close) {
+function startOrAdd(opened, name, cfgs, close) {
+  const active = currentWorkout(useStore.getState)
+  if (useStore.getState().ready === false || (opened ? !sameWorkoutSession(opened, active) || structureLocked(active) : active)) return false
   const sg = cfgs.length > 1 ? 'xm' + uid() : null
   let added = false
-  update(s => {
+  useStore.getState().update(s => {
     const entries = cfgs.map(cfg => ({ id: cfg.id, ...buildSessionEntry(s, cfg.id, cfg, null, null), ...(sg ? { sg } : {}) }))
     if (s.active) {
       added = true
@@ -933,38 +936,38 @@ function startOrAdd(update, name, cfgs, close) {
       s.active = { id: uid(), d: todayISO(), start: Date.now(), routineIds: [], name, bw: null, cur: 0, entries, workoutView: s.workoutView || 'cards' }
     }
   })
-  if (added) { useUI.getState().toast(t('Added to this workout. Finish strong!')); return }
-  useUI.getState().stopRest?.()
-  closeThenNav(close, '/workout')
+  if (added) useUI.getState().toast(t('Added to this workout. Finish strong!'))
+  else {
+    useUI.getState().stopRest?.()
+    closeThenNav(close, '/workout')
+  }
+  return true
 }
 
 function FinisherDoor({ door, close, did }) {
   const S = useStore(s => s.S)
-  const update = useStore(s => s.update)
   const moves = door.moves.filter(([id]) => EXIDX[id])
   const go = e => {
-    did(e.currentTarget)
-    startOrAdd(update, t(door.name), moves.map(([id, sets, sec]) => ({ ...defaultConfig(id, 'time'), id, sets, sec, restSec: door.rest })), close)
+    if (startOrAdd(S.active, t(door.name), moves.map(([id, sets, sec]) => ({ ...defaultConfig(id, 'time'), id, sets, sec, restSec: door.rest })), close)) did(e.currentTarget)
   }
   return <>
     <div className="xm-big-name">{t(door.name)}</div>
     <div className="muted small">{tn('About {0} minute, two moves back to back', 'About {0} minutes, two moves back to back', finisherMinutes(door))}</div>
     <ul className="xm-moves">{moves.map(([id, sets, sec]) => <li key={id}><span>{exName(id)}</span><span className="xm-dose">{sets} × {clock(sec)}</span></li>)}</ul>
-    <Button variant="primary" icon={S.active ? 'plus' : 'play'} onClick={go}>{S.active ? t('Add to this workout') : t('Start the finisher')}</Button>
+    {!structureLocked(S.active) && <Button variant="primary" icon={S.active ? 'plus' : 'play'} onClick={go}>{S.active ? t('Add to this workout') : t('Start the finisher')}</Button>}
   </>
 }
 
 function ExerciseDoor({ door, close, did }) {
   const S = useStore(s => s.S)
-  const update = useStore(s => s.update)
   if (!EXIDX[door.id]) return null
   const timed = door.sec > 0
   const cfg = timed ? { ...defaultConfig(door.id, 'time'), id: door.id, sets: door.sets, sec: door.sec } : { ...defaultConfig(door.id, 'reps'), id: door.id, sets: door.sets, reps: door.reps }
-  const go = e => { did(e.currentTarget); startOrAdd(update, exName(door.id), [cfg], close) }
+  const go = e => { if (startOrAdd(S.active, exName(door.id), [cfg], close)) did(e.currentTarget) }
   return <>
     <div className="xm-big-name">{exName(door.id)}</div>
     <div className="xm-dose-big">{door.sets} × {timed ? clock(door.sec) : door.reps}</div>
-    <Button variant="primary" icon={S.active ? 'plus' : 'play'} onClick={go}>{S.active ? t('Add to this workout') : t('Start a workout with it')}</Button>
+    {!structureLocked(S.active) && <Button variant="primary" icon={S.active ? 'plus' : 'play'} onClick={go}>{S.active ? t('Add to this workout') : t('Start a workout with it')}</Button>}
   </>
 }
 

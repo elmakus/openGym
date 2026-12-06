@@ -183,6 +183,8 @@ describe('forgotten workouts: Reopen', () => {
     const st = mem()
     const s = state()
     const A = s.active
+    A.routineIds = ['push']
+    A.structureUnlocked = true
     const rec = reopenRecord(s, A, { id: 'w1' }, { now: last + 50 * MIN })
     saveReopen(rec, st)
     // The finish: saved, best weight raised, target used.
@@ -196,6 +198,7 @@ describe('forgotten workouts: Reopen', () => {
     expect(applyReopen(s, got, last + 60 * MIN)).toBe(true)
     expect(s.workouts.map(w => w.id)).toEqual(['old'])
     expect(s.active.id).toBe('w1')
+    expect(s.active.structureUnlocked).toBe(true)
     expect(s.active.entries[0].sets[2].done).toBe(true)
     expect(s.active.reopenedAt).toBe(last + 60 * MIN)
     expect(s.exWeights.bench).toEqual({ w: 55, d: '2026-11-01' })

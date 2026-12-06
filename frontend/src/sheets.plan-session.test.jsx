@@ -50,6 +50,32 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers() })
 
 describe('what you plan is what you train', () => {
+  it('keeps the real deload and the accepted lighter-day count when the plan starts locked', () => {
+    const day = '2026-09-07'
+    install([{ id: 'A', ex: [{ id: BENCH, sets: 5, reps: 8, weight: 60, prog: 'adp' }] }], {
+      deloadCycle: { extra: [day] }, wc: { hideSuggestedReps: true },
+    })
+    startOn(day, ['A'])
+    expect(S().active.structureUnlocked).toBe(false)
+    expect(S().active.entries[0].plan.kind).toBe('deloadweek')
+    expect(rowsOf('A')).toEqual(['60x8', '60x8', '60x8'])
+    expect(S().wc.hideSuggestedReps).toBe(true)
+    upd(s => { s.active = null; s.deloadCycle = {} })
+    act(() => beginWorkout(['A'], null, { lighter: 'sets' }))
+    expect(S().active).toMatchObject({ structureUnlocked: false, lighter: 'sets' })
+    expect(rowsOf('A')).toHaveLength(4)
+  })
+
+  it.each([false, true])('only confirmed zero assistance can grow the next locked workout (confirmed: %s)', confirmed => {
+    install([{ id: 'A', ex: [{ id: '0017', sets: 3, reps: 12, repsMin: 8, weight: 0, inc: 2.5, prog: 'adp' }] }])
+    startOn('2026-09-07', ['A'])
+    if (confirmed) upd(s => s.active.entries[0].sets.forEach(row => { row.adpZero = true }))
+    trainActive('2026-09-07', 12)
+    startOn('2026-09-14', ['A'])
+    expect(S().active.structureUnlocked).toBe(false)
+    expect(S().active.entries[0].sets.map(row => row.r)).toEqual(confirmed ? [8, 8, 8, 8] : [12, 12, 12])
+  })
+
   it('a routine edited from 2 × 15 to 2 × 10 opens at 10 on the next training day', () => {
     install([{ id: 'A', name: 'Plan A', emoji: 'dumbbell', ex: [{ id: BENCH, sets: 2, reps: 15, weight: 50, mode: 'reps' }] }])
     startOn('2026-09-07', ['A'])

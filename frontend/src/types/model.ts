@@ -81,6 +81,8 @@ export interface Workout {
   adpBw?: number | { value: number; unit: WeightUnit } | null
   /** The routines it was started from; empty for freestyle. */
   routineIds?: string[]
+  /** Live planned session's choice; null when a freestyle session takes its first routine. */
+  structureUnlocked?: boolean | null
   /** Before routineIds (one routine per session). */
   routineId?: string | null
   note?: string

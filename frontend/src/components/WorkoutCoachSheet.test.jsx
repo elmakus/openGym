@@ -97,6 +97,18 @@ describe('Ask the Coach mid-workout', () => {
     expect(api.resolvePending).toHaveBeenCalledWith({ id: 'p1', dismissed: true })
   })
 
+  it('a mixed Apply after relock changes the rest and leaves the sets alone', () => {
+    mocks.S.active.structureUnlocked = true
+    render(<AdaptProposal p={adapt()} />)
+    const apply = [...host.querySelectorAll('button')].find(b => b.textContent.includes('Apply 2 changes'))
+    mocks.S = structuredClone(mocks.S)
+    mocks.S.active.structureUnlocked = false
+    act(() => apply.click())
+    expect(mocks.S.active.entries[0].target.restSec).toBe(120)
+    expect(mocks.S.active.entries[1].sets).toHaveLength(2)
+    expect(api.resolvePending).toHaveBeenCalledWith({ id: 'p1', accepted: ['a1'], rejected: ['a0'] })
+  })
+
   it('says so when the Coach sees nothing to change', () => {
     mocks.last = { id: 'j1', kind: 'adapt', outcome: 'nochange', reading: 'Looks fine, carry on.' }
     render(<WorkoutCoachSheet entryIdx={1} close={() => {}} />)

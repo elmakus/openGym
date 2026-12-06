@@ -41,7 +41,7 @@ let sheetRoot
 let sheetContainer
 
 function mount(S) {
-  useStore.setState({ S, user: null })
+  useStore.setState({ S, user: null, ready: true })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -52,7 +52,7 @@ function renderWorkout(entries, { workouts = [] } = {}) {
   S.routines = clone(routines)
   S.workouts = clone(workouts)
   // List view: every exercise's card is on screen at once.
-  S.active = { id: 'session', d: '2026-09-24', start: Date.now(), routineIds: ['main'], routineId: 'main', name: 'Main', bw: null, cur: 0, workoutView: 'list', entries }
+  S.active = { id: 'session', d: '2026-09-24', start: Date.now(), routineIds: ['main'], routineId: 'main', structureUnlocked: true, name: 'Main', bw: null, cur: 0, workoutView: 'list', entries }
   mount(S)
 }
 function renderEditor(saved) {
@@ -232,7 +232,14 @@ describe('an accepted deload week', () => {
     })
   }
 
+  function unlockStructure() {
+    const unlock = [...openHeaderMenu().querySelectorAll('.menu-item')].find(item => item.querySelector('.tt')?.textContent === 'Unlock workout structure')
+    expect(unlock).toBeTruthy()
+    act(() => unlock.click())
+  }
+
   function addBench() {
+    unlockStructure()
     const add = [...container.querySelectorAll('button')].find(b => b.textContent.trim() === 'Add exercise')
     act(() => add.click())
     const picker = renderTopSheet()
@@ -284,6 +291,7 @@ describe('an accepted deload week', () => {
 
   it('keeps the NFC-added lift out when counting the whole workout again, but counts the timed hold', () => {
     start([hold])
+    unlockStructure()
     act(() => { addExerciseToSession(BENCH) })
     expect(active().entries[1].plan.kind).toBe('deloadweek')
     expect.soft(active().entries[1].noProg).toBe(true)
@@ -296,6 +304,7 @@ describe('an accepted deload week', () => {
   it('excludes a lifting prescription rebuilt from a timed entry in Exercise settings', () => {
     start([{ ...bench, mode: 'time', sec: 30 }])
     expect(active().entries[0].noProg).toBeUndefined()
+    unlockStructure()
     act(() => container.querySelector('button[aria-label="More"]').click())
     const settings = [...unfold(renderTopSheet()).querySelectorAll('.menu-item')].find(item => item.querySelector('.tt')?.textContent === 'Exercise settings')
     act(() => settings.click())

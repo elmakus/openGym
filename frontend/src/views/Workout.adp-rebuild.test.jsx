@@ -61,7 +61,7 @@ async function mount(sets, custom, extra = {}) {
   S.unit = 'kg'
   S.active = { id: 'adp-rebuild', d: '2026-12-03', start: Date.now(), name: 'ADP', cur: 0, entries: [custom || entry(sets)] }
   Object.assign(S, clone(extra))
-  useStore.setState({ S, user: null })
+  useStore.setState({ S, user: null, ready: true })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)

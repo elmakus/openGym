@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Workout, { _resetHintQuiet } from './Workout.jsx'
 import { DEF, useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
-import { ackedIds, applyEvents, bindWatchAppActions, buildSnapshot, ensureWatchSet, _resetWatchSync } from '../lib/watch-sync.js'
+import { ackedIds, applyEvents, bindWatchAppActions, buildSnapshot, ensureWatchSet, patchSetIn, _resetWatchSync } from '../lib/watch-sync.js'
 import { garminSnapshot } from '../lib/garmin-snapshot.js'
 import { GarminWatch, unpack } from '../../garmin/test/watch-model.mjs'
 import { applyLiveEvents, liveActionEvent } from '../lib/live-activity.js'
@@ -36,9 +36,9 @@ beforeEach(() => {
   const S = clone(DEF)
   S.hints = { swipeSets: true }
   S.restSec = 90
-  S.active = { id: 'w-watch', d: '2026-10-13', start: Date.now(), name: 'Watch test', cur: 0,
+  S.active = { id: 'w-watch', d: '2026-10-13', start: Date.now(), routineIds: ['push'], structureUnlocked: false, name: 'Watch test', cur: 0,
     entries: [{ id: '0025', target: { sets: 2, reps: 8, weight: 60 }, sets: [{ w: 60, r: 8, done: false }, { w: 60, r: 8, done: false }] }] }
-  useStore.setState({ S, user: null })
+  useStore.setState({ S, user: null, ready: true })
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
   act(() => root.render(<MemoryRouter><Workout /></MemoryRouter>))
 })
@@ -76,6 +76,36 @@ describe('a set ticked on the watch', () => {
     expect(S.active).toBeNull()
     expect(S.workouts.at(-1)).toMatchObject({ id: 'w-watch' })
     expect(S.workouts.at(-1).entries[0].sets[0]).toMatchObject({ w: 60, r: 8, done: true, at })
+  })
+
+  it('a late limb tick after Finish updates only the finished workout, once', () => {
+    const at = Date.now() - 5000
+    const update = fn => act(() => useStore.getState().update(fn, false))
+    update(s => {
+      const e = s.active.entries[0]
+      e.target.side = true
+      e.sets = [{ sid: 'pair', w: 60, r: 10, done: false, sides: {
+        L: { w: 60, r: 6, done: true, at }, R: { w: 60, r: 4, done: false },
+      } }]
+    })
+    act(() => applyEvents([{ id: 'finish', type: 'finish', wid: 'w-watch', at: at + 4000 }], useStore.getState))
+    const finished = () => useStore.getState().S.workouts.find(w => w.id === 'w-watch')
+    expect(useStore.getState().S.active).toBeNull()
+    expect(finished()).not.toHaveProperty('structureUnlocked')
+    update(s => { s.active = { id: 'other', routineIds: ['push'], cur: 0, entries: [] } })
+    const unbind = bindWatchAppActions({ patchSet: (where, fields, opts) => update(s => patchSetIn(s, where, fields, null, opts)) })
+    try {
+      const ev = { id: 'late-right', wid: 'w-watch', type: 'setDone', sid: 'pair', exId: '0025', entryIdx: 0, setIdx: 0,
+        side: 'R', w: 55, r: 5, at: at + 1000, unit: 'kg' }
+      expect(applyEvents([ev], useStore.getState)).toEqual([ev.id])
+      const saved = finished()
+      expect(saved.entries[0].sets[0]).toMatchObject({ at: at + 1000, sides: {
+        L: { done: true, w: 60, r: 6, at }, R: { done: true, w: 55, r: 5 },
+      } })
+      expect(applyEvents([ev], useStore.getState)).toEqual([ev.id])
+      expect(finished()).toBe(saved)
+      expect(useStore.getState().S.active.entries).toEqual([])
+    } finally { unbind() }
   })
 
   it('the watch\'s RPE goes on the set it ticked, and a later phone rating is not overwritten', () => {

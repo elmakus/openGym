@@ -162,6 +162,20 @@ describe('a tapped sticker', () => {
     expect(m.S.active.cur).toBe(1)
   })
 
+  it('a relock withdraws a pending Add but still lets a sticker select an existing exercise', () => {
+    m.S.active = { id: 'a', routineIds: ['r1'], structureUnlocked: true, cur: 0, entries: [{ id: EX_A, sets: [] }] }
+    handleTagLink('opengym://exercise/' + EX_B, 1000)
+    const add = confirmSheet.mock.calls[0][0].onConfirm
+    m.store().update(s => { s.active.structureUnlocked = false })
+    add()
+    handleTagLink('opengym://exercise/' + EX_B, 9000)
+    expect(confirmSheet).toHaveBeenCalledOnce()
+    expect(m.S.active.entries.map(e => e.id)).toEqual([EX_A])
+    expect(m.toasts).toEqual([])
+    handleTagLink('opengym://exercise/' + EX_A, 11000)
+    expect(m.toasts).toHaveLength(1)
+  })
+
   it('outside a workout a machine sticker opens the exercise', () => {
     handleTagLink('opengym://exercise/' + EX_B, 1000)
     expect(exerciseDetailSheet).toHaveBeenCalledWith(EXIDX[EX_B])

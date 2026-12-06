@@ -1,5 +1,9 @@
 // Swedish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Structure locked": "Strukturen är låst",
+  "Structure unlocked": "Strukturen är upplåst",
+  "Unlock workout structure": "Lås upp träningspassets struktur",
+  "Lock workout structure": "Lås träningspassets struktur",
   "Body weight was unavailable at the time of some workouts.": "Kroppsvikten var okänd vid vissa träningspass.",
   "Some sets cannot be compared from the logged reps, load or setup.": "Vissa set går inte att jämföra utifrån de registrerade repetitionerna, belastningen eller träningsförhållandena.",
   "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "Första arbetssetet ger en uppskattning av hur mycket du kan lyfta i {0}. Medianen från början jämförs med den senaste. Varje övning behöver fyra jämförbara träningspass och varje muskel två jämförbara övningar.",

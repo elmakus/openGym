@@ -6,6 +6,7 @@ import { useStore } from './store/useStore.js'
 import { useUI } from './store/useUI.js'
 import { addRoutineToSessionSheet, workoutDetailSheet } from './sheets.jsx'
 import { EXDB } from './lib/exercises.js'
+import { structureLocked } from './lib/workout-controls.js'
 
 const clone = v => JSON.parse(JSON.stringify(v))
 const ids = EXDB.filter(e => e.bp !== 'cardio').slice(0, 4).map(e => e.id)
@@ -39,11 +40,11 @@ describe('Add routine mid-session sheet', () => {
     ]
     S.workouts = []
     S.active = {
-      id: 'a', d: '2026-09-06', start: 1, routineIds: ['strength'], name: 'Strength', cur: 0,
+      id: 'a', d: '2026-09-06', start: 1, routineIds: ['strength'], structureUnlocked: true, name: 'Strength', cur: 0,
       entries: [{ id: ids[0], rid: 'strength', target: {}, sets: [{ w: 60, r: 5, done: true }] }],
       workoutView: 'cards',
     }
-    useStore.setState({ S, user: null })
+    useStore.setState({ S, user: null, ready: true })
   }
 
   it('appends the picked routine’s entries with rid, updates routineIds + name, toasts', () => {
@@ -69,6 +70,29 @@ describe('Add routine mid-session sheet', () => {
     expect(rowFor(host, 'Strength').textContent).toContain('already added')
     expect(rowFor(host, 'Empty').className).toContain('disabled')
     expect(rowFor(host, 'Empty').textContent).toContain('no exercises')
+  })
+
+  it('does not append or rename when a routine picker outlives its workout', () => {
+    setup()
+    addRoutineToSessionSheet()
+    const pick = rowFor(renderTop(), 'Core')
+    act(() => {
+      useStore.getState().update(s => { s.active.id = 'next'; s.active.name = 'Next' })
+      pick.click()
+    })
+    expect(useStore.getState().S.active).toMatchObject({ name: 'Next', routineIds: ['strength'] })
+    expect(useUI.getState().toastMsg).toBe('')
+  })
+
+  it('adding the first routine to freestyle leaves it outside the lock after a reload', () => {
+    setup()
+    useStore.getState().update(s => { s.active.routineIds = []; delete s.active.structureUnlocked })
+    addRoutineToSessionSheet()
+    const host = renderTop()
+    act(() => rowFor(host, 'Core').click())
+    const { active } = JSON.parse(localStorage.getItem('gym_state_v1'))
+    expect(active.routineIds).toEqual(['core'])
+    expect(structureLocked(active)).toBeNull()
   })
 })
 
