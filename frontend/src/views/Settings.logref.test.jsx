@@ -104,14 +104,3 @@ describe('Settings — shown under each exercise', () => {
     expect(mocks.S.logRef).toBe('last')
   })
 })
-
-it('Target RIR is opt-in, even with the Effort module disabled', () => {
-  mocks.S.modules = { effort: false }
-  mount()
-  const target = host.querySelector('[role="switch"][aria-label="Target RIR"]')
-  expect(target?.getAttribute('aria-checked')).toBe('false')
-  act(() => target.click())
-  expect(mocks.S.targetRirEnabled).toBe(true)
-  expect(mocks.S.effort).toBe('none')
-  expect(mocks.S.modules.effort).toBe(false)
-})

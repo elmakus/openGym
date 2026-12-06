@@ -17,7 +17,6 @@ import { usesBar } from '../lib/bar.js'
 import { loadKindFor, baseWeightFor, inventoryFor, rowLoad, sameLoad, plateDelta, dropGrid } from '../lib/plates.js'
 import { plateText } from '../lib/plate-text.js'
 import { effectiveRoutines, effectiveRoutineIds, bestWeightFor, bestWeightForEntry, freestyleConfig, pickedExerciseConfig, setsDoneActive, setUnitsTotal, supersetUnits, unitOf, setLabel, modeOf, isBw, isPerSide, repStep, EFFORT, effortOf, warmupEffortOn, stepEffort, capEffort, cascadeWeight, liveReramp, insertWarmupRow, barFloor, makeWarmupAt, canBeWarmup, makeWorkAt, removeRowAt, removeLastSet, setSpanAt, copyRowAt, copySpanAt, insertRowAt, addedWorkRow, pairAdjacent, unpairSuperset, cleanupSg, applyIntensifierPlan, pinnedNoteFor, exNoteFor, setsRepsOf, sessionVolume } from '../lib/history.js'
-import { targetRirLabel, targetRirOf, adpRirCueLabel } from '../lib/target-rir.ts'
 import { cleanNum, fmtNum, fmtPlate, fmtVol, fmtWeight, exerciseNameText, fmtDate, fmtDaysAgo, todayISO, exCount, DAYN } from '../lib/format.js'
 import { speedUnitOf, toSpeed, fromSpeed } from '../lib/speed.js'
 import { byDistance, withCardioBy, distUnitOf, distLabel, toDist, fromDist, distanceKmOf, settleSpeed } from '../lib/distance.js'
@@ -415,15 +414,6 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
   // climb, a deload, an added set), or they carry last session's reps ("Your last session").
   // An entry built before plans were stamped, and a freestyle one, has no plan to show.
   const planned = entry.planned && mode !== 'cardio' ? entry.planned : null
-  // ADP shows the next work row's cue, not the whole range: upper aim first, lower cue after.
-  const rirGoal = (() => {
-    if (mode !== 'reps') return ''
-    if (entry.planned?.policy !== 'adp')
-      return S.targetRirEnabled === true ? targetRirLabel(entry.planned || entry.target, effortOf(S)) : ''
-    const sets = entry.sets || []
-    if (!sets.some(s => !isWarmupRow(s))) return ''
-    return adpRirCueLabel(entry.planned.adpGoal, effortOf(S), !sets.some(s => s.done && s.adpAnchor === true))
-  })()
   const planLine = (() => {
     if (!planned) return null
     const today = entry.target || {}
@@ -1024,7 +1014,6 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
     </div>}
     {/* compact view keeps the plan line: it is what the rows are measured against */}
     {dense && planLine && <div style={{ marginBottom: 4 }}>{planLine}</div>}
-    {dense && rirGoal && <div className="small dim" style={{ marginBottom: 4 }}>{t('Target {0}', rirGoal)}</div>}
     {wc.pairButtons && !compact && !dense && (onPairPrev || onPairNext) && <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
       {onPairPrev && <Button size="xs" variant="tinted" icon="link" title={t('Make superset with previous')} aria-label={several ? inEx(t('Make superset with previous')) : undefined} onClick={onPairPrev}>{t('Make superset with previous')}</Button>}
       {onPairNext && <Button size="xs" variant="tinted" icon="link" title={t('Make superset with next')} aria-label={several ? inEx(t('Make superset with next')) : undefined} onClick={onPairNext}>{t('Make superset with next')}</Button>}
@@ -1035,7 +1024,6 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
     <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8, alignItems: 'center' }}>
       {/* The plan is the quiet first item of the tag row, so plan and pills share one wrapping line. */}
       {planLine}
-      {rirGoal && <span className="tag nocap">{t('Target {0}', rirGoal)}</span>}
       {cardio && <span className="tag acc"><Icon name="figureRun" />{t('Cardio')}</span>}
       {/* A unilateral exercise is logged per side directly (the L/R rows below for reps, a
           "Left"/"Right" tag on each doubled row for a timed hold), so the old "{n} per side"
@@ -2178,10 +2166,7 @@ function ActiveWorkout() {
     // The sheet opens at the plan's sets and reps rather than today's prescription (see
     // plannedConfigOf), so saving it unchanged rebuilds the rows the entry already has.
     const opened = plannedConfigOf(entry)
-    exConfigSheet(exOr(entryId), opened, (cfg, { targetRirOnly = false } = {}) => {
-      // Store updates clone the state tree. If this exact object is no longer at the captured
-      // index, the list changed while the sheet was open; an id check alone cannot distinguish
-      // duplicate occurrences of the same exercise, so fail closed before cloning again.
+    exConfigSheet(exOr(entryId), opened, cfg => {
       // Every store write clones the tree (the bar-weight stepper inside this very sheet does
       // one), so object identity is useless here. Same workout, same list length and the same
       // exercise at the captured index is what "nothing shifted" means.
@@ -2192,15 +2177,6 @@ function ActiveWorkout() {
         // The sheet may outlive its workout or entry. Never apply its result to whatever later
         // happens to occupy the same index.
         if (!activeEntry || activeEntry.id !== entryId) return
-        if (targetRirOnly) {
-          // Changing the effort goal alone must not replace the rows already on the screen.
-          for (const plan of [activeEntry.target, activeEntry.planned].filter(Boolean)) {
-            delete plan.rirMin
-            delete plan.rirMax
-            Object.assign(plan, targetRirOf(cfg))
-          }
-          return
-        }
         const full = { ...cfg, id: activeEntry.id }
         // The weight the sheet showed is today's. Left as it was, it is not an edit of the plan's:
         // stamped as the plan, a later edit of the reps would restart from today's load as though
@@ -2218,35 +2194,14 @@ function ActiveWorkout() {
         // by hand keeps its prescription, so its Undo leaves the numbers it should count at.
         // A freestyle exercise (no routine) follows only a rule picked on it: without one it is
         // rebuilt at the numbers the sheet was saved with, never at a linear step nobody picked (#910).
-        // A rebuilt occurrence keeps the scope and effort target its exposure was opened with; a
-        // mid-session selector or target change belongs to the next exposure (PD-02, AR-08). Its
-        // opener is built with those too, or a selector change would regrade today's plan.
+        // The rebuilt opener keeps the history scope it started with.
         const keepsAdp = activeEntry.planned?.policy === 'adp'
           && policyFor(full, activeRoutine, modeOf(full), activeRoutine ? profileRule(s) : 'off') === 'adp'
         const recordedScope = keepsAdp
           && Object.hasOwn(activeEntry.planned, 'adpScope') && typeof activeEntry.planned.adpScope === 'string'
           ? activeEntry.planned.adpScope : null
-        const recordedGoal = keepsAdp
-          && Object.hasOwn(activeEntry.planned, 'adpGoal') ? targetRirOf(activeEntry.planned.adpGoal) : null
-        const savedGoal = targetRirOf(full)
-        const frozenGoal = recordedGoal && (!savedGoal || savedGoal.rirMin !== recordedGoal.rirMin
-          || savedGoal.rirMax !== recordedGoal.rirMax) ? recordedGoal : null
-        const built = buildPlannedEntry(sessionHistory(recordedScope ? { ...s, lastFrom: recordedScope } : s),
-          frozenGoal ? { ...full, ...frozenGoal } : full, activeRoutine,
+        const built = buildPlannedEntry(sessionHistory(recordedScope ? { ...s, lastFrom: recordedScope } : s), full, activeRoutine,
           { noProg: (!activeRoutine && !full.prog) || builtOutOfProgression(activeEntry, activeRoutine), first: activeEntry.planned?.first })
-        if (frozenGoal) {
-          // The sheet's new target stays config on the entry; only the rebuilt plan used the frozen goal.
-          for (const part of [built.target, built.planned]) {
-            if (!part) continue
-            delete part.rirMin
-            delete part.rirMax
-            if (savedGoal) Object.assign(part, savedGoal)
-          }
-        }
-        if (activeEntry.planned?.policy === 'adp' && built.planned?.policy === 'adp') {
-          if (recordedScope) built.planned.adpScope = recordedScope
-          if (Object.hasOwn(activeEntry.planned, 'adpGoal')) built.planned.adpGoal = activeEntry.planned.adpGoal
-        }
         const fresh = built.sets
         // A per-side set with one side ticked is logged work too, not a row to rebuild.
         const logged = x => x.done || x.sides?.L?.done || x.sides?.R?.done
@@ -2443,7 +2398,7 @@ function ActiveWorkout() {
     // Spoken cues (Settings → Timer alerts → Voice): the style's line for a record, or a clip.
     cues.record()
   }
-  const toggle = (idx, i, side, { quiet = false, onFocusProgress, logEffort, beforeTick, loggedAt, blankR } = {}) => {
+  const toggle = (idx, i, side, { quiet = false, onFocusProgress, beforeTick, loggedAt, blankR } = {}) => {
     // Ticking a set ends the typing in that row: drop the keyboard before the rest timer, the
     // effort sheet or the next exercise moves in. WebKit keeps the input focused across the
     // button tap, and a focused input with its keyboard gone is what leaves the tab bar
@@ -2471,10 +2426,6 @@ function ActiveWorkout() {
         const fact = side ? e.sets[i].sides[side] : e.sets[i]
         if (!fact.done) fact.eat = Math.max(Date.now(), limbStamp(e.sets[i], side) + 1)
         if (!fact.done || !beforeTick) delete fact.adpUnverified
-        // Native delayed ticks have no logging-time setting; never infer it from today.
-        const logged = logEffort === undefined ? effortOf(s) !== 'none' : logEffort
-        if (fact.done && typeof logged === 'boolean') fact.adpEffort = logged
-        else delete fact.adpEffort
       }
       if (side && !e.sets[i].sides[side].done) delete e.sets[i].sides[side].at
       checked = e.sets[i].done
@@ -2697,7 +2648,6 @@ function ActiveWorkout() {
         if (adp) {
           const fact = oneSide ? set.sides[oneSide] : set
           if (!fact.done && w == null) delete fact.adpZero
-          delete fact.adpEffort
         }
         if (oneSide) {
           if (w != null) {
@@ -2739,7 +2689,6 @@ function ActiveWorkout() {
       if (!wasDone) {
         const before = useUI.getState().timer
         toggleRef.current(idx, i, oneSide || undefined, {
-          logEffort: null,
           ...(blankR ? { blankR: [oneSide || 'set'] } : {}),
           ...(adp ? { beforeTick: s => inEntryUnit(s, idx, writeNumbers), loggedAt: at } : {}),
         })
@@ -2809,22 +2758,22 @@ function ActiveWorkout() {
   // Log set on the Home Screen widget: the same tick, once the widget's numbers are in the row
   // (lib/widget-logger.js puts them there first).
   useEffect(() => bindWidgetActions({
-    setDone: (idx, i, { at, beforeTick, effort }) => {
+    setDone: (idx, i, { at, beforeTick }) => {
       const A = useStore.getState().S.active
       if (!A || A.editingWorkoutId || A.entries?.[idx]?.sets?.[i]?.done) return
-      tickRowRef.current(idx, i, { quiet: true, logEffort: typeof effort === 'boolean' ? effort : null, beforeTick, loggedAt: beforeTick ? at : undefined })
+      tickRowRef.current(idx, i, { quiet: true, beforeTick, loggedAt: beforeTick ? at : undefined })
       if (at) mutEntry(idx, en => { const set = en.sets[i]; if (set?.done) set.at = at })
     },
   }), [])
   useEffect(() => bindLiveActions({
-    setDone: (idx, i, { at, effort, beforeTick, sides, blankR }) => {
+    setDone: (idx, i, { at, beforeTick, sides, blankR }) => {
       const A = useStore.getState().S.active
       if (!A || A.editingWorkoutId || A.entries?.[idx]?.sets?.[i]?.done) return
       const restBefore = useUI.getState().timer
       // Log set on a hold that is running: the hold ends there, with what was held up to the tap.
       const wk = useUI.getState().work
       if (wk?.owner && wk.owner.idx === idx && wk.owner.i === i && useUI.getState().finishWorkEarly) { useUI.getState().finishWorkEarly(at || Date.now()); return }
-      tickRowRef.current(idx, i, { logEffort: typeof effort === 'boolean' ? effort : null, sides, blankR, ...(beforeTick ? { beforeTick, loggedAt: at } : {}) })
+      tickRowRef.current(idx, i, { sides, blankR, ...(beforeTick ? { beforeTick, loggedAt: at } : {}) })
       if (!at) return
       mutEntry(idx, en => { const set = en.sets[i]; if (set?.done) set.at = at })
       // The rest this tick started began at the tap, which the Lock Screen has been counting

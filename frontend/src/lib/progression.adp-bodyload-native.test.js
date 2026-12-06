@@ -10,16 +10,15 @@ import { editCompletedSession, saveWorkoutEdit } from './session-edit.js'
 
 const assisted = '0017'
 const weighted = '0841'
-const goal = { rirMin: 0, rirMax: 2 }
 const config = (id = assisted, extra = {}) => ({ id, prog: 'adp', sets: 3, reps: 12, repsMin: 8, weight: 30, inc: 2.5, ...extra })
 const row = (w, r, extra = {}) => ({ w, r, done: true, ...extra })
 const entry = (id, rows, configExtra = {}, targetExtra = {}) => {
   const cfg = config(id, configExtra)
-  return { id, target: { ...cfg, ...targetExtra }, planned: { ...cfg, policy: 'adp', adpGoal: goal }, sets: rows }
+  return { id, target: { ...cfg, ...targetExtra }, planned: { ...cfg, policy: 'adp' }, sets: rows }
 }
-const history = (e, bw, extra = {}) => ({ unit: 'kg', targetRirEnabled: true, workouts: [{ d: '2026-12-02', adpBw: bw, entries: [e] }], ...extra })
+const history = (e, bw, extra = {}) => ({ unit: 'kg', workouts: [{ d: '2026-12-02', adpBw: bw, entries: [e] }], ...extra })
 const next = (e, bw, cfg = config(e.id)) => nextAdpPrescription(history(e, bw), cfg, null)
-const active = (e, bw, extra = {}) => ({ unit: 'kg', targetRirEnabled: true, active: { id: 'w', adpBw: bw, entries: [e] }, ...extra })
+const active = (e, bw, extra = {}) => ({ unit: 'kg', active: { id: 'w', adpBw: bw, entries: [e] }, ...extra })
 const apply = s => { for (const e of s.active.entries) stampAdpAnchor(e); applyAdpLiveWeights(s) }
 const open = (w, extra = {}) => row(w, 12, { done: false, ...extra })
 
@@ -27,7 +26,7 @@ describe('ADP body-load native integration', () => {
   it.each([
     [6, 2, 35, 35],
     [10, 2, 30, 30],
-    [12, 0, 30, 30],
+    [12, 0, 30, 27.5],
     [12, 2, 30, 27.5],
     [14, 2, 25, 25],
   ])('T53: frozen net assistance at %s reps and RIR %s', (r, rir, remaining, following) => {
@@ -56,7 +55,7 @@ describe('ADP body-load native integration', () => {
       const e = entry(id, [row(weight, 6, { rir: 2 })], { weight })
       const c = config(id, { weight })
       const w = { id: 'legacy', d: '2026-12-02', start: 1, end: 2, bw: 80, entries: [e] }
-      const S = { unit: 'kg', targetRirEnabled: true, workouts: [w], bodyweight: [{ d: '2026-12-01', w: 200 }] }
+      const S = { unit: 'kg', workouts: [w], bodyweight: [{ d: '2026-12-01', w: 200 }] }
       expect(nextAdpPrescription(S, c, null)?.weight).toBe(expected)
       expect(w).not.toHaveProperty('adpBw')
       for (const unknown of [0, null]) {
@@ -70,7 +69,7 @@ describe('ADP body-load native integration', () => {
   it('does not reinterpret a legacy ADP exposure when its editable BW changes', () => {
     const e = entry(assisted, [row(30, 6, { rir: 2 })])
     const w = { id: 'legacy-edit', d: '2026-12-02', start: 1, end: 2, bw: 80, entries: [e] }
-    const S = { unit: 'kg', targetRirEnabled: true, workouts: [w] }
+    const S = { unit: 'kg', workouts: [w] }
     expect(nextAdpPrescription(S, config(), null)?.weight).toBe(35)
     editCompletedSession(S, w.id)
     S.active.bw = 200
@@ -83,10 +82,10 @@ describe('ADP body-load native integration', () => {
   it('selects a saved-edit anchor against the original legacy check-in', () => {
     const e = entry(assisted, [row(90, 12, { rir: 2 }), row(30, 6, { rir: 2 })])
     const w = { id: 'legacy-anchor', d: '2026-12-02', start: 1, end: 2, bw: 80, entries: [e] }
-    const S = { unit: 'kg', targetRirEnabled: true, workouts: [w] }
+    const S = { unit: 'kg', workouts: [w] }
     editCompletedSession(S, w.id)
     S.active.bw = 200
-    stampAdpExposure(S.active, null, true, S)
+    stampAdpExposure(S.active, null, S)
     expect(S.active.entries[0].sets.map(r => r.adpAnchor === true)).toEqual([false, true])
     const saved = saveWorkoutEdit(S, 40)
     expect(saved.adpBw).toEqual({ value: 80, unit: 'kg' })
@@ -96,7 +95,7 @@ describe('ADP body-load native integration', () => {
   it('retains frozen unknown when a legacy check-in is added during a saved edit', () => {
     const e = entry(assisted, [row(30, 6, { rir: 2 })])
     const w = { id: 'legacy-unknown', d: '2026-12-02', start: 1, end: 2, bw: null, entries: [e] }
-    const S = { unit: 'kg', targetRirEnabled: true, workouts: [w] }
+    const S = { unit: 'kg', workouts: [w] }
     editCompletedSession(S, w.id)
     S.active.bw = 80
     const saved = saveWorkoutEdit(S, 40)
@@ -124,7 +123,7 @@ describe('ADP body-load native integration', () => {
     expect(next(e, 80, config(assisted, { weight: 2.5 }))).toMatchObject({ weight: 0, reps: 8, sets: 3 })
   })
 
-  it('T58: rep and set climb requires every prescribed actual zero and the effective anchor', () => {
+  it('T58: rep and set climb requires every prescribed actual zero and the actual anchor reps', () => {
     const z = (r, fields) => row(0, r, { adpZero: true, ...fields })
     const e = entry(assisted, [z(8), z(8), z(8)], {}, { weight: 0, reps: 8 })
     expect(next(e, 80)).toMatchObject({ weight: 0, reps: 9 })
@@ -135,9 +134,6 @@ describe('ADP body-load native integration', () => {
     e.target.reps = 12
     e.sets = [z(12), z(12), z(12)]
     expect(next(e, 80)).toMatchObject({ weight: 0, reps: 8, sets: 4 })
-    e.sets[0].rir = 0
-    expect(next(e, 80)).toMatchObject({ weight: 0, reps: 12, kind: 'hold' })
-    e.sets[0].rir = 2
     e.target.sets = 6
     e.sets = Array.from({ length: 6 }, () => z(12))
     expect(next(e, 80)).toMatchObject({ weight: 0, reps: 12, sets: 6, kind: 'hold' })
@@ -298,11 +294,11 @@ describe('intended zero is not a completed fact until the row is logged', () => 
 
   it('does not copy proof from a completed row when a native prescription grows the plan', () => {
     const factual = row(0, 8, { repEntered: { set: true }, adpReps: { manual: true }, at: 12, eat: 20, note: 'last set',
-      adpZero: true, adpEffort: true, adpAnchor: true })
+      adpZero: true, adpAnchor: true })
     const rows = applyPrescription([factual], { policy: 'double', kind: 'hold', sets: 2 })
     expect(rows[0]).toEqual(factual)
     expect(rows[1]).toMatchObject({ done: false, w: 0 })
-    for (const key of ['adpZero', 'adpEffort', 'adpAnchor']) expect(rows[1]).not.toHaveProperty(key)
+    for (const key of ['adpZero', 'adpAnchor']) expect(rows[1]).not.toHaveProperty(key)
     expect(rows[1]).toEqual({ w: 0, r: 8, done: false })
   })
 
@@ -329,7 +325,7 @@ describe('ADP through the native session builder and finish', () => {
     const previous = entry(assisted, [row(2.5, 12)], { weight: 2.5 })
     const s = history(previous, 80)
     const e = build(s, cfg)
-    expect(e.planned).toMatchObject({ policy: 'adp', adpGoal: goal, reps: 12, repsMin: 8 })
+    expect(e.planned).toMatchObject({ policy: 'adp', reps: 12, repsMin: 8 })
     expect(e.target).toMatchObject({ weight: 0, reps: 8, sets: 3 })
     expect(e.sets).toHaveLength(3)
     expect(e.sets.every(r => r.w === 0 && r.adpZero && !r.done)).toBe(true)
@@ -339,17 +335,6 @@ describe('ADP through the native session builder and finish', () => {
     const next = build({ ...s, workouts: [...s.workouts, done] }, cfg)
     expect(next.target).toMatchObject({ weight: 0, reps: 9, sets: 3 })
     expect(next.sets.every(r => r.r === 9 && r.w === 0 && r.adpZero && !r.done)).toBe(true)
-  })
-
-  it('uses the frozen mode on mid-session rebuilds and new slots', () => {
-    const cfg = config(assisted)
-    const e = entry(assisted, [row(30, 12, { rir: 0 })])
-    const s = history(e, 80, { targetRirEnabled: false, active: { id: 'current', adpTargetRirEnabled: true } })
-    const full = build(s, cfg)
-    expect(full.planned.adpGoal).toEqual(goal)
-    expect(full.target.weight).toBe(30)
-    const simplified = build({ ...s, targetRirEnabled: true, active: { id: 'current', adpTargetRirEnabled: false } }, cfg)
-    expect(simplified.planned.adpGoal).toBeNull()
   })
 
   it('does not borrow an unrelated load when no eligible anchor exists', () => {

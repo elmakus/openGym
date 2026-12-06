@@ -1658,7 +1658,7 @@ export const useStore = create((set, get) => {
       const draft = draftOf(prev)
       mut(draft.S)
       const S = withAdpSetIds(draft.done())
-      if (S.active !== prev.active) stampAdpExposure(S.active, prev.active, S.targetRirEnabled, S)
+      if (S.active !== prev.active) stampAdpExposure(S.active, prev.active, S)
       // The stamps below write the change's records into these two maps in place (stampDeletions,
       // stampEdits); a draft that never touched them still shares them with the previous state.
       for (const k of ['deleted', 'edited']) if (S[k] && typeof S[k] === 'object' && S[k] === prev[k]) S[k] = clone(S[k])

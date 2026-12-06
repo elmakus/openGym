@@ -94,25 +94,14 @@ describe('import', () => {
     expect(read.state.customEx[1].media.mime).toBe('image/jpeg')
   })
 
-  it('round-trips a disabled Target RIR preference, saved zero and history through a real backup zip', async () => {
-    const S = { ...stateWith([]), targetRirEnabled: false,
-      routines: [{ id: 'r', ex: [{ id: '0025', rirMin: 0, rirMax: 2 }] }],
-      workouts: [{ id: 'w', d: '2026-12-03', entries: [{ id: '0025', planned: { rirMin: 0, rirMax: 2 },
-        sets: [{ w: 50, r: 10, done: true, rir: 0 }] }] }] }
+  it('round-trips the ADP plan and actual zero RIR through a real backup zip', async () => {
+    const S = { ...stateWith([]),
+      routines: [{ id: 'r', prog: 'adp', ex: [{ id: '0025', mode: 'reps', sets: 3, reps: 12, repsMin: 8, prog: 'adp' }] }],
+      workouts: [{ id: 'w', d: '2026-12-03', entries: [{ id: '0025', sets: [{ w: 50, r: 10, done: true, rir: 0 }] }] }] }
     const out = await exportBackupZip(S, { media: createMediaStore(memoryBackend()) })
     const read = await readBackupFile(new File([out.blob], 'b.zip'))
-    expect(read.state.targetRirEnabled).toBe(false)
     expect(read.state.routines).toEqual(S.routines)
     expect(read.state.workouts).toEqual(S.workouts)
-  })
-
-  it('T45: round-trips ADP policy and a zero Target RIR pair through a real backup zip', async () => {
-    const S = { ...stateWith([]), targetRirEnabled: true,
-      routines: [{ id: 'r', prog: 'adp', ex: [{ id: '0025', mode: 'reps', sets: 3, reps: 12, repsMin: 8, prog: 'adp', rirMin: 0, rirMax: 0 }] }] }
-    const out = await exportBackupZip(S, { media: createMediaStore(memoryBackend()) })
-    const read = await readBackupFile(new File([out.blob], 'b.zip'))
-    expect(read.state.targetRirEnabled).toBe(true)
-    expect(read.state.routines).toEqual(S.routines)
   })
 
   it('refuses what is not an openGym backup, zipped or not', async () => {

@@ -29,29 +29,22 @@ const clone = value => JSON.parse(JSON.stringify(value))
 
 const ADP = { mode: 'reps', sets: 3, reps: 12, repsMin: 8, weight: 50, prog: 'adp' }
 const SIDE = { mode: 'reps', sets: 2, reps: 24, repsMin: 16, weight: 20, side: true, prog: 'adp' }
-const GOAL = { rirMin: 0, rirMax: 2 }
 const anchor = () => ({ w: 50, r: 14, done: true, rir: 2, at: 1 })
 const manual = () => ({ w: 52.5, r: 7, done: false, weightOrigin: WEIGHT_ORIGIN_MANUAL, adpReps: { manual: true } })
 const entry = sets => ({
   id: '0025',
   target: { ...ADP },
-  planned: { policy: 'adp', reps: 12, repsMin: 8, weight: 50, adpGoal: null, first: true },
+  planned: { policy: 'adp', reps: 12, repsMin: 8, weight: 50, first: true },
   plan: { policy: 'adp', kind: 'hold', weight: 50, why: ['Hold'] },
   sets,
 })
 const sideEntry = sets => ({
   id: '0190',
   target: { ...SIDE },
-  planned: { policy: 'adp', reps: 24, repsMin: 16, weight: 20, adpGoal: null, first: true },
+  planned: { policy: 'adp', reps: 24, repsMin: 16, weight: 20, first: true },
   plan: { policy: 'adp', kind: 'hold', weight: 20, why: ['Hold'] },
   sets,
 })
-const fullEntry = (sets, goal = GOAL) => ({
-  ...entry(sets),
-  target: { ...ADP, rirMin: goal.rirMin, rirMax: goal.rirMax },
-  planned: { ...entry(sets).planned, adpGoal: goal },
-})
-
 let root, container
 beforeEach(() => {
   vi.clearAllMocks()
@@ -63,10 +56,9 @@ afterEach(() => {
   root = container = null
 })
 
-async function mount(sets, custom, targetRirEnabled = false, extra = {}) {
+async function mount(sets, custom, extra = {}) {
   const S = clone(DEF)
   S.unit = 'kg'
-  S.targetRirEnabled = targetRirEnabled
   S.active = { id: 'adp-rebuild', d: '2026-12-03', start: Date.now(), name: 'ADP', cur: 0, entries: [custom || entry(sets)] }
   Object.assign(S, clone(extra))
   useStore.setState({ S, user: null })
@@ -93,7 +85,7 @@ const rows = () => useStore.getState().S.active.entries[0].sets
 async function mountHidden(id, { prog, ...slot }) {
   const st = { unit: 'kg', routines: [{ id: 'r', prog, ex: [{ id, ...slot }] }], workouts: [],
     wc: { ...DEF.wc, hideSuggestedReps: true, hideSuggestedRepsWidgets: true } }
-  await mount(null, buildCombinedEntries(st, ['r']).entries[0], false, st)
+  await mount(null, buildCombinedEntries(st, ['r']).entries[0], st)
 }
 
 function widgetStep(key) {
@@ -108,19 +100,19 @@ async function undoAnchor() {
   })
 }
 
-const scopedEntry = (scope, goal = GOAL) => {
-  const out = fullEntry([anchor(), { w: 50, r: 12, done: false }], goal)
+const scopedEntry = scope => {
+  const out = entry([anchor(), { w: 50, r: 12, done: false }])
   out.planned.adpScope = scope
   return out
 }
 
 // A finished exposure under one Last time means, so the opener visibly depends on the
-// exposure's recorded scope: 12@2 at the top of 8-12 earns one step only when it matches.
-function completedPrior(scope, goal = GOAL, targetRirEnabled = true) {
-  const routine = { id: 'r', ex: [{ ...ADP, id: '0025', ...goal }] }
-  const st = { unit: 'kg', targetRirEnabled, lastFrom: scope, workouts: [], routines: [routine] }
+// exposure's recorded scope: 12 reps at the top of 8-12 earns one step only when it matches.
+function completedPrior(scope) {
+  const routine = { id: 'r', ex: [{ ...ADP, id: '0025' }] }
+  const st = { unit: 'kg', lastFrom: scope, workouts: [], routines: [routine] }
   const built = buildSessionEntries(st, routine)[0]
-  built.sets = [{ w: 50, r: 12, done: true, rir: goal.rirMax, at: 1 }]
+  built.sets = [{ w: 50, r: 12, done: true, rir: 2, at: 1 }]
   return buildCompletedWorkout({ id: 'prior', d: '2026-12-02', start: 1000, routineIds: ['r'], entries: [built] }, { end: 2000 })
 }
 
@@ -130,11 +122,11 @@ function finishActive() {
   return buildCompletedWorkout({ ...S.active, id: 'finished', d: '2026-12-03', routineIds: ['r'] }, { end: Date.now() })
 }
 
-function nextState(finished, scope, goal = GOAL) {
+function nextState(finished, scope) {
   const S = clone(useStore.getState().S)
   S.lastFrom = scope
-  S.workouts = [completedPrior(scope, goal), finished]
-  S.routines = [{ id: 'r', name: 'R', ex: [{ ...ADP, id: '0025', ...goal }] }]
+  S.workouts = [completedPrior(scope), finished]
+  S.routines = [{ id: 'r', name: 'R', ex: [{ ...ADP, id: '0025' }] }]
   return S
 }
 
@@ -235,52 +227,13 @@ describe('a settings save with live ADP', () => {
     expect(rows()[2]).not.toHaveProperty('adpWeight')
   })
 
-  it('keeps the exposure target when a settings save changes it, through undo and finish', async () => {
-    await mount([anchor(), { w: 50, r: 12, done: false }], fullEntry([anchor(), { w: 50, r: 12, done: false }]), true)
-    const saved = await save({ ...ADP, rirMin: 1, rirMax: 4 })
-    expect(saved.planned.adpGoal).toEqual(GOAL)
-    expect(saved.sets[1].w).toBe(55)
-
-    const active = clone(useStore.getState().S.active)
-    active.entries.forEach(e => e.sets.forEach(x => { x.done = true }))
-    const finished = buildCompletedWorkout({ ...active, id: 'finished', d: '2026-12-03', routineIds: ['r'] }, { end: Date.now() })
-    expect(finished.entries[0].planned.adpGoal).toEqual(GOAL)
-    const st = {
-      unit: 'kg', targetRirEnabled: true, workouts: [finished],
-      routines: [{ id: 'r', ex: [{ ...ADP, id: '0025', rirMin: 1, rirMax: 4 }] }],
-    }
-    const next = buildSessionEntries(st, st.routines[0])[0]
-    expect(next.planned.adpGoal).toEqual({ rirMin: 1, rirMax: 4 })
-    expect(next.sets[0].w).toBe(50)
-
-    await undoAnchor()
-    expect(rows()[1].w).toBe(50)
-  })
-
-  it('keeps the exposure target when a settings save changes it the other way', async () => {
-    const low = () => ({ w: 50, r: 6, done: true, rir: 2, at: 1 })
-    await mount([low(), { w: 50, r: 12, done: false }], fullEntry([low(), { w: 50, r: 12, done: false }], { rirMin: 1, rirMax: 4 }), true)
-    const saved = await save({ ...ADP, rirMin: 0, rirMax: 2 })
-    expect(saved.planned.adpGoal).toEqual({ rirMin: 1, rirMax: 4 })
-    expect(saved.sets[1].w).toBe(42.5)
-    await undoAnchor()
-    expect(rows()[1].w).toBe(50)
-  })
-
-  it('keeps a simplified exposure simplified when its target is configured', async () => {
-    await mount([anchor(), { w: 50, r: 12, done: false }])
-    const saved = await save({ ...ADP, rirMin: 0, rirMax: 2 })
-    expect(saved.planned.adpGoal).toBeNull()
-    expect(saved.sets[1].w).toBe(55)
-  })
-
   it.each([['routine', 'compatible'], ['compatible', 'routine']])(
     'keeps a %s exposure built and stamped under its recorded scope when Last time means becomes %s',
     async (openedScope, selectedScope) => {
-      await mount(null, scopedEntry(openedScope), true, { workouts: [completedPrior(openedScope)] })
+      await mount(null, scopedEntry(openedScope), { workouts: [completedPrior(openedScope)] })
       useStore.getState().update(s => { s.lastFrom = selectedScope })
 
-      const saved = await save({ ...ADP, ...GOAL, sets: 4 })
+      const saved = await save({ ...ADP, sets: 4 })
       expect(saved.planned.adpScope).toBe(openedScope)
       expect(saved.plan).toMatchObject({ policy: 'adp', kind: 'up', weight: 52.5 })
       expect(saved.sets.slice(1).map(r => r.w)).toEqual([55, 55, 55])
@@ -292,13 +245,13 @@ describe('a settings save with live ADP', () => {
     }
   )
 
-  it.each([false, true])('keeps inherited routine scope through a set-count edit (Target RIR: %s)', async targetRirEnabled => {
+  it('keeps inherited routine scope through a set-count edit', async () => {
     const { prog, ...slot } = ADP
     const routine = { id: 'r', prog, ex: [{ ...slot, id: '0025' }] }
-    const st = { unit: 'kg', lastFrom: 'routine', targetRirEnabled, routines: [routine], workouts: [completedPrior('routine', GOAL, targetRirEnabled)] }
+    const st = { unit: 'kg', lastFrom: 'routine', routines: [routine], workouts: [completedPrior('routine')] }
     const [opened] = buildCombinedEntries(st, ['r']).entries
     expect(opened.sets[0].w).toBe(52.5)
-    await mount(null, opened, targetRirEnabled, st)
+    await mount(null, opened, st)
     await act(async () => { useStore.getState().update(s => { s.lastFrom = 'any' }) })
     const saved = await save({ ...opened.target, sets: 4 })
     expect([saved.planned.adpScope, saved.sets.map(r => r.w)]).toEqual(['routine', [52.5, 52.5, 52.5, 52.5]])
@@ -313,23 +266,13 @@ describe('a settings save with live ADP', () => {
     expect(next.plan).toMatchObject({ kind: 'first', weight: 52.5 })
   })
 
-  it('builds the rebuilt opener under the exposure goal when a settings save changes it', async () => {
-    await mount(null, scopedEntry('routine'), true, { workouts: [completedPrior('routine')] })
-    const saved = await save({ ...ADP, rirMin: 1, rirMax: 4, sets: 4 })
-    expect(saved.planned.adpGoal).toEqual(GOAL)
-    expect(saved.plan).toMatchObject({ policy: 'adp', kind: 'up', weight: 52.5 })
-    // The change still belongs to the next exposure, not the rebuilt one.
-    expect(saved.target).toMatchObject({ rirMin: 1, rirMax: 4 })
-    expect(saved.planned).toMatchObject({ rirMin: 1, rirMax: 4 })
-  })
-
   it('keeps the legacy no-recorded-scope rebuild on the current selector and continues', async () => {
-    const legacy = fullEntry([anchor(), { w: 50, r: 12, done: false }])
+    const legacy = entry([anchor(), { w: 50, r: 12, done: false }])
     delete legacy.planned.adpScope
-    await mount(null, legacy, true, { workouts: [completedPrior('routine')] })
+    await mount(null, legacy, { workouts: [completedPrior('routine')] })
     useStore.getState().update(s => { s.lastFrom = 'compatible' })
 
-    const saved = await save({ ...ADP, ...GOAL, sets: 4 })
+    const saved = await save({ ...ADP, sets: 4 })
     expect(saved.planned.adpScope).toBe('compatible')
 
     const st = nextState(finishActive(), 'compatible')

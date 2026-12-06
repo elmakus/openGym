@@ -5,7 +5,7 @@
 // either imports this file, so there is no cycle.
 import { buildSets, applyIntensifierPlan, modeOf, barFloor, isBw, isPerSide, lastEntryFor, insertWarmupRow, bandClimbReps } from './history.js'
 import { isWarmupRow, isSideSet, syncSideAggregate } from './workout-model.js'
-import { nextPrescription, applyPrescription, defaultIncrement, weightIncrement, plannedOf, deloadTo, DELOAD_FACTOR, sessionsFor, policyFor, profileRule, compatibleHistoryView, adpGoalNow, adpScopeNow } from './progression.js'
+import { nextPrescription, applyPrescription, defaultIncrement, weightIncrement, plannedOf, deloadTo, DELOAD_FACTOR, sessionsFor, policyFor, profileRule, compatibleHistoryView, adpScopeNow } from './progression.js'
 import { dropGrid } from './plates.js'
 import { backoffStepOf, applyBackoff } from './backoff.js'
 import { dbLoadFor, historyAs, ownedFloor, ownedWeightsFor, rowsOnOwned, withMeaning } from './dumbbells.js'
@@ -17,7 +17,6 @@ import { todayISO } from './format.js'
 import { exConverted, exView, viewTarget, storedTarget, storedRow } from './ex-unit.js'
 import { warmupSource, warmupModeOf, withWarmupBlock } from './warmup-ramp.js'
 import { withSessionTarget } from './session-targets.js'
-import { targetRirOf } from './target-rir.ts'
 
 /**
  * Where a planned session's reps come from (Settings → During a workout). 'plan', the default:
@@ -117,7 +116,6 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   }
   if (policy === 'adp') {
     planned.policy = policy
-    planned.adpGoal = adpGoalNow(stored, cfg)
     planned.adpScope = adpScopeNow(stored)
   }
   // A running programme's target for this exercise this week (lib/programmes.js) replaces the
@@ -131,10 +129,7 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   let plan = noProg ? { policy: 'off', kind: 'off' }
     : slot && policy === 'adp' ? { policy, kind: 'first', ...(cfg.weight > 0 ? { weight: cfg.weight } : {}) }
       : nextPrescription(policy === 'adp' ? native : st, cfg, routine, { compareBorrowedPlan: st !== native, planned })
-  if (policy === 'adp' && !noProg && plan.policy === 'off') {
-    planned.policy = 'off'
-    delete planned.adpGoal
-  }
+  if (policy === 'adp' && !noProg && plan.policy === 'off') planned.policy = 'off'
   // The warm-up ramp and the prescription snap to the exercise's own increment (1.25 kg
   // plates exist), not the unit default; a timed exercise's `inc` is seconds, so it keeps the
   // default for its optional load.
@@ -194,7 +189,6 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
       : shaped
   // `preType` is the routine editor's memory of the slot before a routine type (lib/circuit.js), not a target.
   const { preType: _preType, rirMin: _rirMin, rirMax: _rirMax, ...target } = cfg
-  if (modeOf(cfg) === 'reps') Object.assign(target, targetRirOf(cfg))
   // Stamped on the session, so the meaning it was logged with stays with it (dumbbells.js).
   if (meaning !== 'as') target.dbLoad = meaning
   // The target says what the rows open at, so it sits on the same rack (rowsOnOwned above).
@@ -284,9 +278,6 @@ export function plannedConfigOf(entry) {
   const out = { ...(entry?.target || {}) }
   const planned = entry?.planned
   if (!planned) return out
-  delete out.rirMin
-  delete out.rirMax
-  Object.assign(out, targetRirOf(planned))
   for (const key of ['sets', 'reps', 'repsMin', 'sec']) {
     if (planned[key] != null) out[key] = planned[key]
     // A plan with no range has no bottom to keep.

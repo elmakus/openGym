@@ -150,7 +150,7 @@ describe('ADP saved replay audit', () => {
     const s = state()
     s.exUnit = {}
     const e = s.active.entries[0]
-    e.planned = { policy: 'adp', adpGoal: null }
+    e.planned = { policy: 'adp' }
     e.sets = [{ sid: 'first', done: true, w: 50, r: 12, at: 1, rir: 0, adpAnchor: true }]
     s.workouts = [{ id: 'saved', entries: [e, { ...structuredClone(e), rid: 'second', sets: [{ sid: 'second', done: true, w: 60, r: 8 }] }] }]
     s.active = null
@@ -203,7 +203,7 @@ it.each([
     row.sides = { L: { ...actual }, R: { ...actual } }
   }
   const other = { sid: 'other', w: 40, r: 8, done: false }
-  const planned = policy === 'adp' ? { policy, adpGoal: null } : { policy }
+  const planned = { policy }
   const entry = { id: BENCH, planned, sets: [row, { ...other }] }
   const workout = buildCompletedWorkout({ id: 'w', start: 1, entries: [entry] }, { end: 3 })
   const S = { unit: 'kg', workouts: [structuredClone(workout)] }
@@ -231,7 +231,7 @@ it('preserves a verified saved ADP tuple when a newer correction lacks a load un
   const s = state()
   s.exUnit = {}
   const e = s.active.entries[0]
-  e.planned = { policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 } }
+  e.planned = { policy: 'adp' }
   e.sets = [{ sid: 'first', done: true, w: 50, r: 12, at: 1, rir: 0, adpAnchor: true }]
   s.workouts = [{ id: 'saved', entries: [e] }]
   s.active = null
@@ -247,11 +247,11 @@ it('preserves a verified saved ADP tuple when a newer correction lacks a load un
 describe('ADP deferred occurrence order through history editing', () => {
   const cfg = { id: BENCH, prog: 'adp', sets: 2, reps: 12, repsMin: 8, weight: 30, inc: 2.5 }
   const exposure = (sid, r, done = false, id = BENCH) => ({
-    id, rid: 'r', target: { ...cfg, id }, planned: { ...cfg, id, policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 }, first: false },
+    id, rid: 'r', target: { ...cfg, id }, planned: { ...cfg, id, policy: 'adp', first: false },
     sets: [{ sid, w: 30, r, done }, { sid: sid + 'b', w: 30, r, done: false }],
   })
   const stateFor = entries => ({
-    unit: 'kg', targetRirEnabled: true,
+    unit: 'kg',
     workouts: [buildCompletedWorkout({ id: 'order', d: '2026-12-01', start: 1, routineIds: ['r'], entries }, { end: 2 })],
   })
   const tick = (S, sid, exId = BENCH) => patchSetIn(S,
@@ -469,7 +469,7 @@ describe('ADP deferred occurrence order through history editing', () => {
 describe('ADP deferred exposure recovery', () => {
   const id = '0017'
   const cfg = { id, prog: 'adp', sets: 2, reps: 12, repsMin: 8, weight: 30, inc: 2.5 }
-  const planned = { ...cfg, policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 }, first: false }
+  const planned = { ...cfg, policy: 'adp', first: false }
   const exposure = (sid, rid = 'r') => ({ id, rid, target: { ...cfg }, planned: { ...planned }, sets: [
     { sid, w: 30, r: 12, done: false }, { sid: sid + 'b', w: 30, r: 12, done: false },
   ] })
@@ -483,7 +483,7 @@ describe('ADP deferred exposure recovery', () => {
 
   it('recovers the known omitted exercise without counting its empty rows as history', () => {
     const w = finished([exposure('first'), other])
-    const S = { unit: 'kg', targetRirEnabled: true, workouts: [w] }
+    const S = { unit: 'kg', workouts: [w] }
     expect(w.entries.map(e => e.id)).toEqual([SQUAT])
     expect(nextAdpPrescription(S, cfg, { id: 'r' }).weight).toBe(30)
     expect(tick(S, 'first')).toBe(true)
@@ -736,7 +736,7 @@ describe('ADP deferred exposure recovery', () => {
 
   it('preserves per-entry exclusions without excluding a known eligible late occurrence', () => {
     const w = finished([exposure('first'), { ...other, noProg: true }])
-    const S = { unit: 'kg', targetRirEnabled: true, workouts: [w] }
+    const S = { unit: 'kg', workouts: [w] }
     expect(w).not.toHaveProperty('excludeFromProgression')
     expect(tick(S, 'first')).toBe(true)
     expect(w.entries[1].noProg).toBe(true)
@@ -748,7 +748,7 @@ describe('ADP deferred exposure recovery', () => {
     const active = { id: 'late-adp', d: '2026-12-01', adpBw: 80, noProg: true, entries: [{ ...other, noProg: true }] }
     deferActiveAdpEntry(active, old)
     const w = buildCompletedWorkout(active, { end: 2 })
-    const S = { unit: 'kg', targetRirEnabled: true, workouts: [w] }
+    const S = { unit: 'kg', workouts: [w] }
     expect(w.excludeFromProgression).toBe(true)
     expect(tick(S, 'first')).toBe(true)
     expect(w.entries.find(e => e.id === id).noProg).toBe(true)
@@ -782,7 +782,7 @@ describe('ADP deferred exposure recovery', () => {
     const first = exposure('first')
     first.sets[0].done = true
     const w = finished([first, other])
-    const prior = { unit: 'kg', targetRirEnabled: true, workouts: [w], _ts: 1 }
+    const prior = { unit: 'kg', workouts: [w], _ts: 1 }
     const A = structuredClone(prior), B = structuredClone(prior)
     editCompletedSession(A, w.id)
     A.active.entries.shift()
@@ -799,7 +799,7 @@ describe('ADP deferred exposure recovery', () => {
 
   it('keeps the consumed context out when a stale copy syncs back', () => {
     const w = finished([exposure('first'), other])
-    const prior = { unit: 'kg', targetRirEnabled: true, workouts: [w], _ts: 1 }
+    const prior = { unit: 'kg', workouts: [w], _ts: 1 }
     const S = JSON.parse(JSON.stringify(prior))
     expect(tick(S, 'first')).toBe(true)
     stampWorkout(S.workouts[0], 2)
@@ -811,22 +811,18 @@ describe('ADP deferred exposure recovery', () => {
     expect(merged.workouts[0].entries).toHaveLength(2)
   })
 
-  it('uses the original mode and target rather than current preferences on a recovered exposure', () => {
+  it('uses the recovered reps and frozen bodyweight despite a later weigh-in', () => {
     const e = exposure('first')
-    e.planned.adpGoal = null
     const w = finished([e, other])
-    const S = { unit: 'kg', targetRirEnabled: true, workouts: [w], bodyweight: [{ d: '2026-12-02', w: 110 }] }
+    const S = { unit: 'kg', workouts: [w], bodyweight: [{ d: '2026-12-02', w: 110 }] }
     expect(tick(S, 'first', 0, { r: 12, rir: 0 })).toBe(true)
-    expect(w.entries[0].planned.adpGoal).toBeNull()
+    expect(w.entries[0].sets[0]).toMatchObject({ r: 12, rir: 0 })
     expect(w.adpBw).toBe(80)
-    S.targetRirEnabled = false
     expect(buildPlannedEntry(S, cfg, { id: 'r' }).target.weight).toBe(27.5)
-    S.targetRirEnabled = true
-    expect(buildPlannedEntry(S, cfg, { id: 'r' }).target.weight).toBe(30)
   })
 
   it('does not create a frozen ADP plan from a current freestyle builder for an unknown active occurrence', () => {
-    const S = { unit: 'kg', targetRirEnabled: true, active: { id: 'late-adp', entries: [other], adpBw: 80 }, routines: [{ id: 'r', ex: [cfg] }] }
+    const S = { unit: 'kg', active: { id: 'late-adp', entries: [other], adpBw: 80 }, routines: [{ id: 'r', ex: [cfg] }] }
     expect(ensureWatchSet(S, { exId: id, sid: 'unknown', entryIdx: 0, setIdx: 0 },
       exId => buildSessionEntry(S, exId, pickedExerciseConfig(exId, undefined, S), null, null),
       { w: 30, r: 14, done: true, unit: 'kg' })).toBe(true)
@@ -853,7 +849,7 @@ describe('ADP deferred exposure recovery', () => {
       const w = buildCompletedWorkout({ id: 'w', d: '2026-12-01',
         adpBw: { value: bw, unit: from }, entries: [{ ...exposure('first'), target: plan, planned: plan }, other],
       }, { unit: from })
-      const S = { unit: to, targetRirEnabled: true, exUnit: { [id]: { unit: from } }, workouts: [w],
+      const S = { unit: to, exUnit: { [id]: { unit: from } }, workouts: [w],
         bodyweight: [{ d: '2026-12-01', w: 200 }] }
       expect(w.adpDeferred[0].adpUnit).toBe(from)
       expect(patchSetIn(S, { wid: 'w', exId: id, sid: 'first' },

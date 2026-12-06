@@ -191,7 +191,6 @@ function writeRating(row, f, v) {
  * The ADP facts the phone's surface can log once the page is asleep: the stored numbers it shows,
  * a zero explicitly entered or deliberately prescribed and displayed and the profile unit
  * they were captured in. Missing numbers stay missing; each limb is captured independently.
- * The logging-time Effort setting is frozen here too, so a late tap never reads today's setting.
  */
 export function adpLiveSnapshot (S, A, entryIdx, setIdx) {
   const e = A?.entries?.[entryIdx]
@@ -200,7 +199,7 @@ export function adpLiveSnapshot (S, A, entryIdx, setIdx) {
   let mode = 'reps'
   try { mode = modeOf({ ...(e.target || {}), id: e.id }) } catch { mode = 'reps' }
   if (mode !== 'reps') return null
-  const base = { u: profileUnitOf(S), e: effortOf(S) !== 'none' }
+  const u = profileUnitOf(S)
   const sideOf = row => {
     const w = num(row?.w), r = num(row?.r)
     return { ...(w != null ? { w } : {}), ...(r != null ? { r } : {}), ...ratingSnapshot(row), ...(zeroFact(row) ? { z: true } : {}) }
@@ -209,9 +208,9 @@ export function adpLiveSnapshot (S, A, entryIdx, setIdx) {
     const L = { ...sideOf(s.sides.L), ...(s.sides.L.done ? { d: true } : {}) }
     const R = { ...sideOf(s.sides.R), ...(s.sides.R.done ? { d: true } : {}) }
     const side = !s.sides.L.done ? 'L' : !s.sides.R.done ? 'R' : null
-    return { ...base, L, R, ...(side ? { side } : {}) }
+    return { u, L, R, ...(side ? { side } : {}) }
   }
-  return { ...base, ...sideOf(s) }
+  return { u, ...sideOf(s) }
 }
 
 // Captured numbers are stored in the profile unit they were shown in. If the profile switched
@@ -655,11 +654,6 @@ function liveSnapshotOf (ev) {
   return adp && typeof adp === 'object' && !Array.isArray(adp) ? adp : null
 }
 
-function eventEffort (ev, snapshot) {
-  if (typeof ev?.effort === 'boolean') return ev.effort
-  return typeof snapshot?.e === 'boolean' ? snapshot.e : undefined
-}
-
 /**
  * Applies the events not applied yet, in order, and returns the ids that are done with: applied
  * now, applied before, or about a workout that is not running any more. Without the workout
@@ -681,7 +675,6 @@ export function applyLiveEvents (events, getState) {
       const set = at ? A.entries[idx].sets?.[i] : null
       if (set && !set.done) {
         const snapshot = liveSnapshotOf(ev)
-        const effort = eventEffort(ev, snapshot)
         const adp = A.entries[idx].planned?.policy === 'adp'
         const at = num(ev.at)
         const sides = adp && isSideSet(set) ? ['L', 'R'].filter(k =>
@@ -691,7 +684,6 @@ export function applyLiveEvents (events, getState) {
           const blankR = Array.isArray(ev.blankR) && !A.backfill ? ev.blankR : []
           handlers.setDone(idx, i, {
             at,
-            ...(typeof effort === 'boolean' ? { effort } : {}),
             ...(adp ? { beforeTick: (s, side) => applyLiveSnapshot(s, idx, i, snapshot, side, blankR),
               ...(sides ? { sides } : {}) } : {}),
             ...(blankR.length ? { blankR } : {}),
@@ -873,7 +865,7 @@ export function liveActionEvent (k, S, { timer = null, now = Date.now(), workout
     case 'log': {
       if (!at) return null
       const blankR = modeOf({ ...A.entries[at.entryIdx].target, id: A.entries[at.entryIdx].id }) === 'reps' ? blankRepKeys(S, row, preference) : []
-      return { ...base, type: 'setDone', ...at, ...(adp ? { adp } : {}), ...(adpEntry ? { effort: effortOf(S) !== 'none' } : {}), ...(blankR.length ? { blankR } : {}) }
+      return { ...base, type: 'setDone', ...at, ...(adp ? { adp } : {}), ...(blankR.length ? { blankR } : {}) }
     }
     case 'next': return cur ? { ...base, type: 'next', fromEntryIdx: A.cur || 0 } : null
     case 'prev': return { ...base, type: 'prev', fromEntryIdx: A.cur || 0 }

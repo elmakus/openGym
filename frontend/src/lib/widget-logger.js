@@ -19,7 +19,7 @@ import { MOBILE, nativePlatform } from './mobile.js'
 import { EXIDX } from './exercises.js'
 import { t } from './i18n.js'
 import { fmtNum, exerciseNameText } from './format.js'
-import { modeOf, isBw, repStep, bestWeightForEntry, effortOf } from './history.js'
+import { modeOf, isBw, repStep, bestWeightForEntry } from './history.js'
 import { shownWeight, exUnitOf, profileUnit } from './ex-unit.js'
 import { convertStoredLoad } from './units.js'
 import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited, sidOk, uniqueRowBySid, stampAdpUnverified } from './workout-model.js'
@@ -40,8 +40,7 @@ const APPLIED_KEY = 'gym_widget_applied'
 const APPLIED_MAX = 300
 
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null)
-// A rating only when it is one the profile's scale can hold: numeric RIR wins over RPE, and a
-// rating beats any logging-time boolean (the same scale check as lib/watch-sync.js effortFrom).
+// Numeric RIR wins over RPE when both are present; use the watch's scale validation.
 const ratingOf = ev => {
   for (const k of ['rir', 'rpe']) {
     const v = num(ev?.[k])
@@ -86,7 +85,6 @@ export function loggerSet (S, A, { entryIdx, setIdx }) {
     line: warm ? t('Warm-up') + ' ' + n : t('Set {0} of {1}', n, work.length),
     mode,
     ...(sidOk(s.sid) ? { sid: s.sid } : {}),
-    ...(e.planned?.policy === 'adp' ? { effort: effortOf(S) !== 'none' } : {}),
     ...(e.planned?.policy === 'adp' && s.w === 0 && s.adpZero === true ? { zeroIntent: true } : {}),
     ...(isBw(cfg) ? { bw: true } : {}),
     ...(num(s.rir) != null ? { rir: s.rir } : {}),
@@ -163,7 +161,7 @@ export function buildLogger (S) {
       revision: JSON.stringify(sets.map(x => {
         // The optional forecast may refresh without invalidating numbers already entered.
         const { forecastR: _forecast, ...r } = x.r || {}
-        return [x.sid, x.k, x.exId, x.mode, x.bw, x.w, x.r ? r : x.r, x.sec, x.zeroIntent, x.rir, x.rpe, x.effort, x.blankR]
+        return [x.sid, x.k, x.exId, x.mode, x.bw, x.w, x.r ? r : x.r, x.sec, x.zeroIntent, x.rir, x.rpe, x.blankR]
       })),
     } : {}),
     sets,
@@ -220,7 +218,7 @@ export function applyWidgetSet (s, ev) {
   // A combined scalar cannot establish either limb's facts, even when one was already logged.
   if (e.planned?.policy === 'adp' && isSideSet(row)) return false
   // The converted numbers with the blank-rep keys the widget tick carries, if any.
-  let next = widgetNumbers(e, row, { ...numbersFor(A, ev), ...eventNums(s, e.id, ev) }, explicitZero(ev), ratingOf(ev), ev.effort)
+  let next = widgetNumbers(e, row, { ...numbersFor(A, ev), ...eventNums(s, e.id, ev) }, explicitZero(ev), ratingOf(ev))
   if (isSideSet(next)) next = syncSideAggregate({ ...next, sides: { L: { ...next.sides.L, done: true }, R: { ...next.sides.R, done: true } } })
   next = { ...next, done: true, at: num(ev.at) || Date.now() }
   delete next.planSec
@@ -235,7 +233,7 @@ export function applyWidgetSet (s, ev) {
  * Applies the events not applied yet, in order, and returns the ids done with: applied now,
  * applied before, or about a workout that is not running any more.
  */
-function widgetNumbers(entry, row, nums, entered, rating = null, effort) {
+function widgetNumbers(entry, row, nums, entered, rating) {
   const adp = entry.planned?.policy === 'adp'
   let next = withNumbers(row, nums, { adp, entered })
   if (!adp) return next
@@ -243,10 +241,8 @@ function widgetNumbers(entry, row, nums, entered, rating = null, effort) {
   if (nums.w == null) delete next.adpZero
   if (nums.r != null && !nums.blankR?.includes('set') && !isWarmupRow(row)) next = markAdpRepEdited(next)
   stampAdpUnverified(next, nums.w, nums.r)
-  delete next.adpEffort
-  if (typeof effort === 'boolean') next.adpEffort = effort
-  if (rating || typeof effort === 'boolean') { delete next.rir; delete next.rpe }
-  return Object.assign(next, rating || {})
+  if (rating) { delete next.rir; delete next.rpe; Object.assign(next, rating) }
+  return next
 }
 
 export function applyWidgetEvents (events, getState) {
@@ -271,9 +267,9 @@ export function applyWidgetEvents (events, getState) {
           const entered = explicitZero(ev)
           const rating = ratingOf(ev)
           if (A.entries[idx].planned?.policy === 'adp') {
-            const logged = widgetNumbers(A.entries[idx], set, nums, entered, rating, ev.effort)
+            const logged = widgetNumbers(A.entries[idx], set, nums, entered, rating)
             const beforeTick = s => { s.active.entries[idx].sets[setIdx] = logged }
-            handlers.setDone(idx, setIdx, { at: num(ev.at), beforeTick, ...(typeof ev.effort === 'boolean' ? { effort: ev.effort } : {}) })
+            handlers.setDone(idx, setIdx, { at: num(ev.at), beforeTick })
           } else {
             // The numbers first, then the screen's own tick (rest timer, the end-of-workout sheet).
             st.update(s => {

@@ -304,7 +304,7 @@ it('ADP gym switch preserves manual weight and re-evaluates from the factual anc
   S.active = { id: 'a', entries: [{
     id: CURL,
     target: { reps: 12, repsMin: 8, weight: 50, dbLoad: 'each' },
-    planned: { policy: 'adp', reps: 12, repsMin: 8, adpGoal: null },
+    planned: { policy: 'adp', reps: 12, repsMin: 8 },
     sets: [{ w: 50, r: 14, done: true }, { w: 50, r: 12, done: false }, { w: 55, r: 12, done: false, weightOrigin: 'manual' }],
   }] }
   const e = S.active.entries[0]

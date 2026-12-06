@@ -408,21 +408,17 @@ function watchEntry (stored, H, S, ready = false) {
  * (buildCombinedEntries, as sheets.jsx beginWorkout does).
  */
 export function buildReady (S, today = todayISO()) {
-  const adpTargetRirEnabled = S.targetRirEnabled === true
-  // Ready is for the next workout, independent of the current exposure's frozen mode.
-  const upcoming = S.active ? { ...S, active: { ...S.active, adpTargetRirEnabled } } : S
   let H = null
-  try { H = sessionHistory(upcoming) } catch { H = null }
+  try { H = sessionHistory(S) } catch { H = null }
   // One routine that cannot be built is left out, not the whole list with it.
   const session = ids => {
     try {
-      const { entries, routineIds, routines } = buildCombinedEntries(upcoming, ids)
+      const { entries, routineIds, routines } = buildCombinedEntries(S, ids)
       if (!routines.length) return null
       const healthType = plannedType(entries)
       return {
         routineIds: routineIds.map(String),
         name: String(deriveSessionName(routines.map(r => r.name)) || ''),
-        adpTargetRirEnabled,
         // with their muscles, so a workout the watch starts offline fills its Muscles page too
         entries: entries.filter(e => e && e.id != null).map(e => ({ ...watchEntry(e, H, S, true), ...musclesFor(e) })),
         ...muscleNames(entries),
@@ -832,11 +828,9 @@ function applyEach (events, getState, now = Date.now()) {
           // Started at the wrist: the watch app is open already, nothing to open there (startWatchSync).
           if (wid) startedOnWatch.add(wid)
           if (wid && waited.has(wid)) rerunSoon = true
-          const adpTargetRirEnabled = ev.adpTargetRirEnabled
           appHandlers.start(Array.isArray(ev.routineIds) ? ev.routineIds : [], {
             id: wid, start: num(ev.at),
             ...(okBw(ev.bw) ? { bw: num(ev.bw) } : {}),
-            ...(typeof adpTargetRirEnabled === 'boolean' ? { adpTargetRirEnabled } : {}),
           })
         }
         if (wid && (!A || A.id === wid)) noteSeen(seen, wid)
@@ -1300,7 +1294,7 @@ async function runLink (p, { useStore, useUI }, { health = true, clips: withClip
   // Ready sessions are cached until the plan, the log, the rack, the watch reps preference or the day changes.
   let readyKey = null, ready = null
   const readyFor = S => {
-    const key = [S.routines, S.week, S.dayPlan, S.workouts, S.exWeights, S.dumbbells, S.unit, S.lastFrom, S.targetRirEnabled, S.wc?.hideSuggestedRepsWatches, todayISO()]
+    const key = [S.routines, S.week, S.dayPlan, S.workouts, S.exWeights, S.dumbbells, S.unit, S.lastFrom, S.wc?.hideSuggestedRepsWatches, todayISO()]
     if (!readyKey || key.some((v, i) => v !== readyKey[i])) {
       readyKey = key
       try { ready = buildReady(S) } catch { ready = null }
@@ -1592,7 +1586,6 @@ export function patchSetIn (s, where, fields, stamp, { ifNewer = null, recount =
           if (weightUnverified) { one.adpUnverified = true; delete one.adpZero }
           if (!one.done && w == null) delete one.adpZero
           if (Number.isFinite(f.at)) one.at = f.at
-          delete one.adpEffort
         }
         one.done = true
       }
@@ -1612,7 +1605,6 @@ export function patchSetIn (s, where, fields, stamp, { ifNewer = null, recount =
         stampAdpUnverified(set, f.w, f.r)
         if (weightUnverified) { set.adpUnverified = true; delete set.adpZero }
         if (!set.done && f.w == null) delete set.adpZero
-        delete set.adpEffort
       }
       if (adp && (f.rpe != null || f.rir != null)) { delete set.rpe; delete set.rir }
       Object.assign(set, f)

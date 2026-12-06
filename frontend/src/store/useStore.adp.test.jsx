@@ -27,28 +27,10 @@ const start = entries => update(s => { s.active = { id: 'w', d: '2026-12-03', st
 
 beforeEach(() => {
   localStorage.clear()
-  useStore.setState({ S: { ...structuredClone(DEF), workouts: [], active: null, targetRirEnabled: true } })
+  useStore.setState({ S: { ...structuredClone(DEF), workouts: [], active: null } })
 })
 
 describe('ADP exposure and anchor at the real store boundary', () => {
-  it('freezes the mode even for exercises added later and keeps the configured pair separate', () => {
-    start([entry({ planned: { policy: 'adp', rirMin: 1, rirMax: 4 } })])
-    expect(active().adpTargetRirEnabled).toBe(true)
-    expect(active().entries[0].planned.adpGoal).toEqual({ rirMin: 1, rirMax: 4 })
-    update(s => { s.targetRirEnabled = false; s.active.entries.push(entry()) })
-    expect(active().entries[1].planned.adpGoal).toEqual({ rirMin: 0, rirMax: 2 })
-    update(s => { s.active = null })
-    start([entry({ planned: { policy: 'adp', rirMin: 1, rirMax: 4 } })])
-    expect(active().adpTargetRirEnabled).toBe(false)
-    expect(active().entries[0].planned).toMatchObject({ rirMin: 1, rirMax: 4, adpGoal: null })
-  })
-
-  it('captures the start mode even when no ADP exercise is initially present', () => {
-    start([entry({ planned: { policy: 'double' } })])
-    update(s => { s.targetRirEnabled = false; s.active.entries.push(entry()) })
-    expect(active().entries[1].planned.adpGoal).toEqual({ rirMin: 0, rirMax: 2 })
-  })
-
   it('keeps the first completed work row over later completions and late watch writes across reload', () => {
     start([entry({ sets: [row({ warmup: true }), row(), row(), row()] })])
     update(s => { Object.assign(s.active.entries[0].sets[2], { done: true, at: 2000, r: 10 }) })
@@ -63,7 +45,6 @@ describe('ADP exposure and anchor at the real store boundary', () => {
     expect(before.active.entries[0].sets[1].done).toBe(false)
     expect(active().entries[0].sets.map(r => r.r)).toEqual([12, 14, 10, 15])
     const completed = buildCompletedWorkout(active(), { end: 4000 })
-    expect(completed.entries[0].planned.adpGoal).toEqual({ rirMin: 0, rirMax: 2 })
     expect(anchors(completed.entries[0])).toEqual([2])
     update(s => { s.workouts = [completed]; s.active = null })
     update(s => { patchSetIn(s, { wid: 'w', exId: '0025', entryIdx: 0, setIdx: 1 }, { r: 16, at: 5000 }) })
@@ -88,15 +69,13 @@ describe('ADP exposure and anchor at the real store boundary', () => {
     expect(anchors(active().entries[0])).toEqual([0])
   })
 
-  it('does not infer historical ADP goals or mark other policies', () => {
+  it('marks only factual ADP anchors, including in a saved-workout draft', () => {
     const e = entry({ planned: { policy: 'double' }, sets: [row({ done: true })] })
     start([e])
     expect(active().entries[0]).toEqual(e)
     update(s => { s.active = null })
     update(s => { s.active = { id: 'old', editingWorkoutId: 'old', entries: [entry({ sets: [row({ done: true })] })] } })
-    expect(active()).not.toHaveProperty('adpTargetRirEnabled')
-    expect(active().entries[0].planned).not.toHaveProperty('adpGoal')
-    expect(anchors(active().entries[0])).toEqual([])
+    expect(anchors(active().entries[0])).toEqual([0])
   })
 })
 

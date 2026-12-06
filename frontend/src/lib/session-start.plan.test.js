@@ -351,11 +351,11 @@ describe('"Your last session" for an exercise with progression off', () => {
 })
 
 describe('compatible workouts', () => {
-  const bench = { id: BENCH, mode: 'reps', prog: 'double', sets: 3, repsMin: 8, reps: 12, weight: 45, rirMin: 0, rirMax: 2 }
+  const bench = { id: BENCH, mode: 'reps', prog: 'double', sets: 3, repsMin: 8, reps: 12, weight: 45 }
   const routine = (id, patch = {}, leading = false) => ({
     id, ex: [...(leading ? [{ id: '0031', sets: 1, reps: 10, weight: 20 }] : []), { ...bench, ...patch }]
   })
-  const compatible = (routines, extra) => state(routines, { lastFrom: 'compatible', targetRirEnabled: true, ...extra })
+  const compatible = (routines, extra) => state(routines, { lastFrom: 'compatible', ...extra })
   const loads = e => work(e).map(s => s.w)
   it('starts from the plan, not the exercise-global confirmed weight, without compatible history', () => {
     for (const startFrom of ['plan', 'last']) {
@@ -394,26 +394,20 @@ describe('compatible workouts', () => {
     expect(shared.plan.kind).toBe('hold')
     expect(loads(shared)).toEqual(loads(native))
   })
-  it('does not borrow a different rep target, policy, RIR pair or planned position', () => {
-    for (const [patch, leading] of [[{ repsMin: 10 }, false], [{ prog: 'linear' }, false], [{ rirMax: 3 }, false], [{}, true]]) {
+  it('does not borrow a different rep target, policy or planned position', () => {
+    for (const [patch, leading] of [[{ repsMin: 10 }, false], [{ prog: 'linear' }, false], [{}, true]]) {
       const st = compatible([routine('A'), routine('B', patch, leading)])
       train(st, ['A'], { w: 50, r: 12 })
       expect(loads(start(st, ['B']).at(-1))).toEqual([45, 45, 45])
     }
   })
-  it('keeps an absent RIR distinct from an explicitly configured pair', () => {
-    const st = compatible([routine('A'), routine('B', { rirMin: undefined, rirMax: undefined })])
+  it('ignores an obsolete effort target when matching otherwise compatible workouts', () => {
+    const st = compatible([routine('A'), routine('B', { rirMin: 0, rirMax: 3 })], { targetRirEnabled: true })
     train(st, ['A'], { w: 50, r: 12 })
-    expect(loads(start(st, ['B'])[0])).toEqual([45,45,45])
-    st.targetRirEnabled = false
-    expect(loads(start(st, ['B'])[0])).toEqual([52.5,52.5,52.5])
-  })
-  it('ignores stored targets when Target RIR is off, without deleting them', () => {
-    const st = compatible([routine('A'), routine('B', { rirMax: 3 })], { targetRirEnabled: false })
-    train(st, ['A'], { w: 50, r: 12 })
+    Object.assign(st.workouts[0].entries[0].planned, { rirMin: 0, rirMax: 2 })
     const [b] = start(st, ['B'])
     expect(loads(b)).toEqual([52.5, 52.5, 52.5])
-    expect(b.planned.rirMax).toBe(3)
+    expect(st.routines[1].ex[0].rirMax).toBe(3)
   })
   it('records whole-session position even in the existing history modes, including after a skipped lead', () => {
     const st = compatible([routine('A'), routine('B')], { lastFrom: 'routine' })

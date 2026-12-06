@@ -107,8 +107,8 @@ describe('last time and next time on the finish summary (#324)', () => {
     { leftReps: 10, rightWeight: 25, opening: [20, 27.5], hint: null },
     { leftReps: 12, rightWeight: 20, opening: [22.5, 22.5], hint: { w: 22.5, r: 24, sets: 2, kind: 'up' } },
   ])('only gives a scalar ADP hint for a shared load (L 20 × $leftReps, R $rightWeight × 12)', ({ leftReps, rightWeight, opening, hint }) => {
-    const cfg = { id: '0007', mode: 'reps', sets: 2, reps: 24, repsMin: 16, weight: 20, inc: 2.5, prog: 'adp', side: true, rirMin: 0, rirMax: 2 }
-    const S = { unit: 'kg', routines: [{ id: 'side', ex: [cfg] }], workouts: [], exWeights: {}, lastFrom: 'routine', targetRirEnabled: true }
+    const cfg = { id: '0007', mode: 'reps', sets: 2, reps: 24, repsMin: 16, weight: 20, inc: 2.5, prog: 'adp', side: true }
+    const S = { unit: 'kg', routines: [{ id: 'side', ex: [cfg] }], workouts: [], exWeights: {}, lastFrom: 'routine' }
     const { entries, routineIds } = buildCombinedEntries(S, ['side'])
     entries[0].sets[0] = syncSideAggregate({ ...entries[0].sets[0], sides: {
       L: set(20, leftReps, { rir: 2 }), R: set(rightWeight, 12, { rir: 2 }),

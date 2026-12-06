@@ -9,7 +9,6 @@ import { exOr } from '../lib/exercises.js'
 import { clampIncline, INCLINE_MAX, INCLINE_STEP, clampLevel, LEVEL_MAX, cardioCol } from '../lib/incline.js'
 import { exerciseNameClass, exerciseNameFor, t } from '../lib/i18n.js'
 import { fmtDate, fmtNum, fmtPlate, exerciseNameText } from '../lib/format.js'
-import { targetRirLabel, adpRirCueLabel } from '../lib/target-rir.ts'
 import { EFFORT, effortOf, warmupEffortOn, modeOf } from '../lib/history.js'
 import { pinnedNoteFor, setsRepsOf } from '../lib/history.js'
 import { sessionHistory } from '../lib/backfill.js'
@@ -155,15 +154,6 @@ export default function FocusView({
   const locked = !set.done && setIdx > firstOpenSet
   const readOnly = set.done || locked
   const mode = modeOf({ ...(entry.target || {}), id: entry.id })
-  // ADP follows the set on screen: silent on warm-ups, upper aim on the first work row, lower after.
-  const rirGoal = (() => {
-    if (mode !== 'reps') return ''
-    if (entry.planned?.policy !== 'adp')
-      return S.targetRirEnabled === true ? targetRirLabel(entry.planned || entry.target, effortOf(S)) : ''
-    if (isWarmupRow(set)) return ''
-    const anchor = entry.sets.findIndex(s => s.done && s.adpAnchor === true)
-    return adpRirCueLabel(entry.planned.adpGoal, effortOf(S), anchor < 0 || setIdx === anchor)
-  })()
   const effort = effortOf(S)
   const effortField = EFFORT[effort]?.f
   const effortValue = effortField ? set[effortField] ?? null : null
@@ -367,7 +357,6 @@ export default function FocusView({
         {guidance && <button className="focus-guidance" onClick={onProgressionSettings}><Icon name="lightbulb" />{t(guidance.policyLabel)}{entry.plan?.policy === 'adp' && <> · {t(...guidance.why)}</>}</button>}
       </div>
       <Prescription entry={entry} setIdx={setIdx} unit={S.unit} fallbackRest={S.restSec}>
-        {rirGoal && <span className="focus-badge">{t('Target {0}', rirGoal)}</span>}
         <PlanBadge entry={entry} mode={mode} />
         <PlateBadge S={S} entry={entry} set={set} />
         {entry.noProg === true && <span className="focus-badge warning"><Icon name="pause" />{t('Not counted for progression')}{onNoProg && <button type="button" className="focus-badge-action" onClick={() => onNoProg(false)}>{t('Undo')}</button>}</span>}

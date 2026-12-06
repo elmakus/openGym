@@ -143,10 +143,7 @@ final class WorkoutCard {
             if (cur.has("blankR") && cur.optJSONArray("blankR") != null) ev.put("blankR", cur.optJSONArray("blankR"));
             if (cur.has("sid") && !cur.isNull("sid")) ev.put("sid", cur.optString("sid"));
             JSONObject adp = cur.optJSONObject("adp");
-            if (adp != null) {
-                ev.put("adp", new JSONObject(adp.toString()));
-                if (adp.has("e") && !adp.isNull("e")) ev.put("effort", adp.optBoolean("e"));
-            }
+            if (adp != null) ev.put("adp", new JSONObject(adp.toString()));
             JSONObject next = copy(state);
             JSONArray ahead = state.optJSONArray("ahead");
             JSONObject nextCur = ahead != null && ahead.length() > 0 ? ahead.optJSONObject(0) : null;

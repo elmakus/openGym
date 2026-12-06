@@ -291,7 +291,7 @@ describe('starting and finishing on the watch', () => {
   it('the phone keeps today\'s session and the other routines ready, built as Start builds them', () => {
     const S = { unit: 'kg', workouts: [], routines, week: { 2: 'r-push' }, dayPlan: {} }
     const ready = buildReady(S, '2026-10-13')   // a Tuesday
-    expect(ready.today).toMatchObject({ routineIds: ['r-push'], name: 'Push', adpTargetRirEnabled: false })
+    expect(ready.today).toMatchObject({ routineIds: ['r-push'], name: 'Push' })
     expect(ready.today.entries[0].sets).toHaveLength(3)
     expect(ready.others.map(o => o.routineIds)).toEqual([['r-pull']])
     const snap = buildSnapshot(S, { ready })
@@ -361,13 +361,6 @@ describe('starting and finishing on the watch', () => {
     expect(start).toHaveBeenCalledWith(['r'], expect.objectContaining({ id: 'watch-2', start: 1 }))
   })
 
-  it.each([null, 'false', 0, 1, { enabled: true }])('ignores malformed ready mode %j without discarding the start', adpTargetRirEnabled => {
-    const start = vi.fn()
-    bindWatchAppActions({ start })
-    const ev = { id: 's1', type: 'start', wid: 'watch-1', at: 1, routineIds: ['r-push'], adpTargetRirEnabled }
-    expect(applyEvents([ev], () => ({ S: { active: null } }))).toEqual(['s1'])
-    expect(start).toHaveBeenCalledWith(['r-push'], { id: 'watch-1', start: 1 })
-  })
 })
 
 describe('heart rate from the watch', () => {

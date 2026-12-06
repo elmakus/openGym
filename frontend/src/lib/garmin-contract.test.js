@@ -40,7 +40,7 @@ describe('the watch model is the Monkey C', () => {
     expect(EV_KEYS[16]).toBe('restEnd')
     // released Personal22's blankR stays at 19; the later fields are appended, not inserted
     expect(EV_KEYS[19]).toBe('blankR')
-    expect(EV_KEYS.slice(20)).toEqual(['zeroEntered', 'unit', 'adpTargetRirEnabled'])
+    expect(EV_KEYS.slice(20)).toEqual(['zeroEntered', 'unit'])
     expect(has(core, /if \(k == 11\) \{ v = \{ "avg" => v\[0\], "max" => v\[1\] \}; \}/)).toBe(true)
   })
 

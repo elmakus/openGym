@@ -91,24 +91,19 @@ describe('beginWorkout with leftovers first (#985)', () => {
 })
 
 describe('ADP across combined sessions and a routine added during a workout', () => {
-  it('uses one frozen mode and bodyweight but independent per-slot targets', () => {
-    const config = (id, rirMin, rirMax) => ({ id, sets: 3, reps: 12, repsMin: 8, weight: 30, inc: 2.5, prog: 'adp', rirMin, rirMax })
+  it('keeps the frozen bodyweight and existing row identities when adding a routine', () => {
+    const config = id => ({ id, sets: 3, reps: 12, repsMin: 8, weight: 30, inc: 2.5, prog: 'adp' })
     install([
-      { id: 'a', name: 'First', ex: [config('0017', 1, 3)] },
-      { id: 'b', name: 'Second', ex: [config('0841', 2, 4)] },
-      { id: 'c', name: 'Added', ex: [config('0025', 0, 1)] },
+      { id: 'a', name: 'First', ex: [config('0017')] },
+      { id: 'b', name: 'Second', ex: [config('0841')] },
+      { id: 'c', name: 'Added', ex: [config('0025')] },
     ])
     const update = fn => useStore.getState().update(fn)
     const active = () => useStore.getState().S.active
-    act(() => update(s => { s.targetRirEnabled = true }))
     act(() => beginWorkout(['a', 'b'], 80))
-    expect(active().adpTargetRirEnabled).toBe(true)
     expect(active().adpBw).toEqual({ value: 80, unit: 'kg' })
-    expect(active().entries.map(e => e.planned.adpGoal)).toEqual([
-      { rirMin: 1, rirMax: 3 }, { rirMin: 2, rirMax: 4 },
-    ])
     const original = active().entries.flatMap(e => e.sets.map(r => r.sid))
-    act(() => update(s => { s.targetRirEnabled = false; s.bodyweight = [{ d: s.active.d, w: 99 }] }))
+    act(() => update(s => { s.bodyweight = [{ d: s.active.d, w: 99 }] }))
     act(() => addRoutineToSessionSheet())
     const sheet = useUI.getState().sheets.at(-1)
     const host = document.createElement('div')
@@ -120,14 +115,12 @@ describe('ADP across combined sessions and a routine added during a workout', ()
       expect(added).toBeTruthy()
       act(() => added.click())
       expect(active().routineIds).toEqual(['a', 'b', 'c'])
-      expect(active().entries[2].planned.adpGoal).toEqual({ rirMin: 0, rirMax: 1 })
+      expect(active().entries[2].planned).toMatchObject({ policy: 'adp', repsMin: 8, reps: 12 })
       expect(active().adpBw).toEqual({ value: 80, unit: 'kg' })
       expect(active().entries.slice(0, 2).flatMap(e => e.sets.map(r => r.sid))).toEqual(original)
       act(() => update(s => { s.active = null }))
       act(() => beginWorkout(['a', 'b'], 99))
-      expect(active().adpTargetRirEnabled).toBe(false)
       expect(active().adpBw).toEqual({ value: 99, unit: 'kg' })
-      expect(active().entries.map(e => e.planned.adpGoal)).toEqual([null, null])
     } finally {
       act(() => root.unmount())
       host.remove()
@@ -136,7 +129,7 @@ describe('ADP across combined sessions and a routine added during a workout', ()
 })
 
 describe('ADP start from a ready workout used offline', () => {
-  const slot = { id: '0025', prog: 'adp', sets: 2, reps: 12, repsMin: 8, weight: 50, inc: 2.5, rirMin: 2, rirMax: 4 }
+  const slot = { id: '0025', prog: 'adp', sets: 2, reps: 12, repsMin: 8, weight: 50, inc: 2.5 }
   const update = fn => useStore.getState().update(fn, false)
   const state = () => useStore.getState().S
   const active = () => state().active
@@ -149,72 +142,35 @@ describe('ADP start from a ready workout used offline', () => {
   })
   afterEach(_resetWatchSync)
 
-  const replay = (ready, capture) => {
-    const event = JSON.parse(JSON.stringify({
-      type: 'start', id: 'start-offline', wid: 'watch-offline', at: startedAt,
-      routineIds: ready.routineIds, adpTargetRirEnabled: capture,
-    }))
+  const replay = ready => {
+    const event = { type: 'start', id: 'start-offline', wid: 'watch-offline', at: startedAt, routineIds: ready.routineIds }
     expect(applyEvents([event], useStore.getState)).toEqual([event.id])
   }
 
-  it.each([true, false])('uses captured mode %s for the ready opener, delayed start and later edits', captured => {
-    update(s => { s.targetRirEnabled = captured })
+  it('uses the same factual opener for the ready workout and delayed start', () => {
     beginWorkout(['r'], null, { id: 'prior', start: startedAt - 86_400_000 })
-    update(s => { Object.assign(s.active.entries[0].sets[0], { done: true, r: 12, rir: captured ? 4 : 0 }) })
+    update(s => { Object.assign(s.active.entries[0].sets[0], { done: true, r: 12, rir: 0 }) })
     const prior = buildCompletedWorkout(active(), { end: startedAt - 84_600_000 })
     update(s => { s.workouts = [prior]; s.active = null })
 
     const ready = buildReady(state()).others[0]
-    expect(ready.adpTargetRirEnabled).toBe(captured)
     expect(ready.entries[0].sets[0].w).toBe(52.5)
-    update(s => { s.targetRirEnabled = !captured })
-    replay(ready, ready.adpTargetRirEnabled)
-
-    const goal = captured ? { rirMin: 2, rirMax: 4 } : null
-    expect(active()).toMatchObject({ id: 'watch-offline', start: startedAt, routineIds: ['r'], adpTargetRirEnabled: captured })
-    expect(state().targetRirEnabled).toBe(!captured)
+    replay(ready)
+    expect(active()).toMatchObject({ id: 'watch-offline', start: startedAt, routineIds: ['r'] })
     expect(active().entries[0].sets[0].w).toBe(52.5)
-    expect(active().entries[0].planned.adpGoal).toEqual(goal)
     // Ready for the next workout even while the replayed exposure is active.
-    expect(buildReady(state()).others[0]).toMatchObject({
-      adpTargetRirEnabled: !captured, entries: [{ sets: [{ w: 50 }, { w: 50 }] }],
-    })
+    expect(buildReady(state()).others[0].entries[0].sets.map(r => r.w)).toEqual([52.5, 52.5])
     update(s => {
-      s.targetRirEnabled = captured
       Object.assign(s.active.entries[0].sets[0], { done: true, r: 8, rir: 0 })
     })
-    expect(active().entries[0].sets[1].w).toBe(captured ? 45 : 52.5)
-    update(s => {
-      s.targetRirEnabled = !captured
-      s.active.entries[0].sets[0].rir = 2
-    })
-    expect(active().adpTargetRirEnabled).toBe(captured)
-    expect(active().entries[0].planned.adpGoal).toEqual(goal)
-    expect(active().entries[0].sets[1].w).toBe(captured ? 47.5 : 52.5)
+    expect(active().entries[0].sets[1].w).toBe(52.5)
   })
 
-  it('uses the captured mode with current slot targets when duplicate exercises change before replay', () => {
-    update(s => {
-      s.targetRirEnabled = true
-      s.routines[0].ex.push({ ...slot, rirMin: 1, rirMax: 3 })
-    })
+  it('reconstructs duplicate exercise slots from the routine at delivery time', () => {
+    update(s => { s.routines[0].ex.push({ ...slot, reps: 10 }) })
     const ready = buildReady(state()).others[0]
-    update(s => {
-      s.targetRirEnabled = false
-      s.routines[0].ex.reverse()
-      Object.assign(s.routines[0].ex[1], { rirMin: 0, rirMax: 0 })
-    })
-    replay(ready, ready.adpTargetRirEnabled)
-    expect(active()).toMatchObject({ id: 'watch-offline', start: startedAt, adpTargetRirEnabled: true })
-    expect(active().entries.map(e => e.planned.adpGoal)).toEqual([{ rirMin: 1, rirMax: 3 }, { rirMin: 0, rirMax: 0 }])
-  })
-
-  it('keeps the existing delivery-time reconstruction for a legacy start with no capture', () => {
-    update(s => { s.targetRirEnabled = true })
-    const ready = buildReady(state()).others[0]
-    update(s => { s.targetRirEnabled = false })
+    update(s => { s.routines[0].ex.reverse() })
     replay(ready)
-    expect(active().adpTargetRirEnabled).toBe(false)
-    expect(active().entries[0].planned.adpGoal).toBeNull()
+    expect(active().entries.map(e => e.planned.reps)).toEqual([10, 12])
   })
 })

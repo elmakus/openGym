@@ -271,7 +271,6 @@ const sideOf = value => {
   if (v.adpWeight) out.adpWeight = v.adpWeight
   if (v.adpReps) out.adpReps = v.adpReps
   if (v.adpUnverified === true) out.adpUnverified = true
-  if (typeof v.adpEffort === 'boolean') out.adpEffort = v.adpEffort
   if (v.w === 0 && v.adpZero === true) out.adpZero = true
   if (!v.done && (v.w === 0 || v.w == null) && v.adpZeroIntent === true) out.adpZeroIntent = true
   // A side can carry its own intensifier (issue #60): drop-sets and rest-pause bursts are logged
@@ -349,7 +348,7 @@ export function markAdpRepEdited(row, side) {
 // Coach and prescription growth reuse the seed and planned shape, not the source set's facts.
 export function freshSetSeed(row) {
   const { sid, at, eat, planSec, repEntered, weightOrigin, adpAnchor,
-    adpZero, adpZeroIntent, adpUnverified, adpEffort, rir, rpe, effort, failure, drops, clusters,
+    adpZero, adpZeroIntent, adpUnverified, rir, rpe, effort, failure, drops, clusters,
     hr, restHr, note, media, video, ...seed } = row
   seed.done = false
   if (seed.adpWeight && (weightOrigin === WEIGHT_ORIGIN_MANUAL || seed.w !== seed.adpWeight.after)) delete seed.adpWeight
@@ -554,7 +553,7 @@ export function uniqueRowBySid (w, sid, exId) {
 // A known occurrence may still receive a tick from a disconnected watch after it is removed.
 // Retain only its frozen plan and row identities/shape, never a completed fact or zero proof.
 export function deferredAdpEntry(entry, unit) {
-  if (entry?.planned?.policy !== 'adp' || !Object.hasOwn(entry.planned, 'adpGoal')
+  if (entry?.planned?.policy !== 'adp'
     || !Array.isArray(entry.sets) || !entry.sets.some(row => sidOk(row?.sid))) return null
   const blank = () => ({ w: null, r: null, done: false })
   const open = row => ({

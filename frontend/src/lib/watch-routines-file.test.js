@@ -71,16 +71,16 @@ describe('sending it', () => {
     } finally { vi.useRealTimers() }
   })
 
-  it('refreshes ready loads when compatible history or Target RIR changes', async () => {
+  it('refreshes ready loads when the compatible history scope changes', async () => {
     let stop
     try {
       const b = bridge()
-      const cfg = { id: '0025', sets: 1, reps: 5, weight: 45, prog: 'linear', rirMin: 0, rirMax: 2 }
+      const cfg = { id: '0025', sets: 1, reps: 5, weight: 45, prog: 'linear' }
       const profile = { unit: 'kg', routines: [{ id: 'r1', name: 'Bench', ex: [cfg] }],
         workouts: [{ id: 'old', d: '2026-10-01', entries: [{ id: cfg.id, rid: 'r1',
-          target: cfg, planned: { sets: 1, reps: 5, policy: 'linear', first: true, rirMin: 1, rirMax: 3 },
+          target: cfg, planned: { sets: 1, reps: 5, policy: 'linear', first: false },
           sets: [{ w: 100, r: 5, done: true }] }] }],
-        active: null, week: {}, dayPlan: {}, lastFrom: 'routine', targetRirEnabled: true }
+        active: null, week: {}, dayPlan: {}, lastFrom: 'routine' }
       const st = store({ S: profile, ready: true })
       stop = await run(b, st)
       const load = () => JSON.parse(b.sendRoutines.mock.calls.at(-1)[0].json).others[0].entries[0].sets[0].w
@@ -88,7 +88,7 @@ describe('sending it', () => {
       st.setState({ S: { ...profile, lastFrom: 'compatible' } })
       await vi.advanceTimersByTimeAsync(1000)
       expect(load()).toBe(45)
-      st.setState({ S: { ...st.getState().S, targetRirEnabled: false } })
+      st.setState({ S: { ...st.getState().S, lastFrom: 'routine' } })
       await vi.advanceTimersByTimeAsync(1000)
       expect(load()).toBe(102.5)
     } finally { stop?.(); vi.useRealTimers() }
@@ -97,7 +97,7 @@ describe('sending it', () => {
   it('sends the same ADP load as Start when only the dumbbell rack changes', async () => {
     const cfg = { id: '2352', mode: 'reps', sets: 2, reps: 12, repsMin: 8, weight: 50, prog: 'adp', dbLoad: 'each', inc: 2.5 }
     const rack = top => ({ kg: { weights: [50, top] } })
-    const profile = { ...S(0), routines: [{ id: 'A', name: 'A', ex: [cfg] }], targetRirEnabled: true, dumbbells: rack(55) }
+    const profile = { ...S(0), routines: [{ id: 'A', name: 'A', ex: [cfg] }], dumbbells: rack(55) }
     const { entries, routineIds } = buildCombinedEntries(profile, ['A'])
     Object.assign(entries[0].sets[0], { w: 50, r: 16, rir: 2, done: true })
     const start = Date.UTC(2027, 0, 14, 12)
@@ -141,9 +141,8 @@ describe('sending it', () => {
       expect(b.sendRoutines).toHaveBeenCalledTimes(2)
       const [first, retry] = b.sendRoutines.mock.calls.map(([file]) => file)
       expect(retry).toEqual(first)
-      expect(JSON.parse(retry.json).others.map(r => r.adpTargetRirEnabled)).toEqual([false, false, false])
-      expect(JSON.parse(b.sendSnapshot.mock.calls.at(-1)[0].json).ready.others.map(r => r.adpTargetRirEnabled))
-        .toEqual([false, false, false])
+      const ids = list => list.map(r => r.routineIds)
+      expect(ids(JSON.parse(retry.json).others)).toEqual(ids(JSON.parse(b.sendSnapshot.mock.calls.at(-1)[0].json).ready.others))
       stop()
     } finally { vi.useRealTimers() }
   })

@@ -171,7 +171,7 @@ function world (S = S0()) {
     discard: () => { w.discards += 1; update(s => { s.active = null }) },
   }
   const appActions = {
-    start: (ids, { id, start, adpTargetRirEnabled }) => { w.starts += 1; update(s => { s.active = { id, start, cur: 0, name: 'Push', adpTargetRirEnabled, entries: clone(buildCombinedEntries(s, ids).entries) } }) },
+    start: (ids, { id, start }) => { w.starts += 1; update(s => { s.active = { id, start, cur: 0, name: 'Push', entries: clone(buildCombinedEntries(s, ids).entries) } }) },
     patchSet: (where, fields, opts = {}) => update(s => { patchSetIn(s, where, fields, null, opts) }),
     openWorkout: () => {},
   }
@@ -220,26 +220,24 @@ describe('pairing: the first hello', () => {
     expect(w.watch.s.rd.today).toMatchObject({ name: 'Push', routineIds: ['r-push'] })
     expect(w.watch.s.rd.today.entries.map(e => e.id)).toEqual(['0025', '0001', '0003'])
     // by name only: the watch asks the phone to start these
-    expect(w.watch.s.rd.others).toEqual([{ routineIds: ['r-pull'], name: 'Pull', entries: [], adpTargetRirEnabled: false }])
+    expect(w.watch.s.rd.others).toEqual([{ routineIds: ['r-pull'], name: 'Pull', entries: [] }])
     // nothing null went over the link, and the hello was never queued for the page
     expect(JSON.stringify(w.toWatch)).not.toContain('null')
     expect(w.queue).toEqual([])
   })
 
-  it('replays the mode captured at a name-only routine start after an offline setting change', async () => {
-    const w = world({ ...S0(), targetRirEnabled: false })
+  it('replays a name-only routine start once after reconnect', async () => {
+    const w = world(S0())
     await w.launch()
     await w.run(2)
     const routine = w.watch.s.rd.others[0]
-    expect(routine.adpTargetRirEnabled).toBe(false)
     w.inRange = false
     w.watch.start(routine)
-    w.update(s => { s.targetRirEnabled = true })
     await w.run(2)
     w.reconnect()
     await w.run(20)
     expect(w.starts).toBe(1)
-    expect(w.S().active.adpTargetRirEnabled).toBe(false)
+    expect(w.S().active.entries.map(e => e.id)).toEqual(w.S().routines.find(r => r.id === 'r-pull').ex.map(e => e.id))
   })
 
   it('openGym not running: the hello goes nowhere, and the watch asks again until it is heard', async () => {
@@ -939,9 +937,9 @@ describe('one rest, the two clocks, set ids (protocol 2, docs/WATCH_SYNC.md)', (
 
 it.each([['0841', 5, 6], ['0017', 2.5, 12]])('preserves an approved zero on a local offline Garmin start (%s)', (id, weight, r) => {
   const cfg = { id, prog: 'adp', sets: 1, reps: 12, repsMin: 8, weight, inc: 2.5 }
-  const past = { id, rid: 'r', target: cfg, planned: { ...cfg, policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 } },
+  const past = { id, rid: 'r', target: cfg, planned: { ...cfg, policy: 'adp' },
     sets: [{ sid: 'old', w: weight, r, rir: 2, done: true }] }
-  const S = { unit: 'kg', targetRirEnabled: true, week: { 5: 'r' }, routines: [{ id: 'r', name: 'Pull', ex: [cfg] }],
+  const S = { unit: 'kg', week: { 5: 'r' }, routines: [{ id: 'r', name: 'Pull', ex: [cfg] }],
     workouts: [{ id: 'prior', d: '2026-01-01', routineIds: ['r'], adpBw: { value: 80, unit: 'kg' }, entries: [past] }] }
   const ready = buildReady(S, '2026-12-04')
   const watch = new GarminWatch({ radio: { transmit() {} }, now: () => T0 })

@@ -135,17 +135,11 @@ describe('the Garmin snapshot', () => {
     expect(GARMIN_MAX_BYTES).toBe(3072)
   })
 
-  it('preserves the captured mode even for a start replayed from a name-only summary', () => {
-    const today = { routineIds: ['r'], name: 'Legs', adpTargetRirEnabled: false, entries: [ex('a', [row(false)])] }
+  it('retains routine identity when a full ready workout must shrink to its name', () => {
+    const today = { routineIds: ['r'], name: 'Legs', entries: [ex('a', [row(false)])] }
     const snap = { ready: { today, others: [today] } }
-    const full = JSON.parse(JSON.stringify(garminSnapshot(snap)))
-    expect(full.ready.today.adpTargetRirEnabled).toBe(false)
-    expect(full.ready.others[0]).toEqual({ routineIds: ['r'], name: 'Legs', entries: [], adpTargetRirEnabled: false })
-    const trimmed = garminSnapshot(snap, { max: bytes(full) - 1 })
-    expect(trimmed.ready.today).toEqual({ routineIds: ['r'], name: 'Legs', entries: [], adpTargetRirEnabled: false })
-    expect(garminSnapshot({ ready: { others: [{ ...today, adpTargetRirEnabled: true }] } }).ready.others[0].adpTargetRirEnabled).toBe(true)
-    const { adpTargetRirEnabled, ...legacy } = today
-    expect(garminSnapshot({ ready: { today: legacy } }).ready.today).not.toHaveProperty('adpTargetRirEnabled')
+    const trimmed = garminSnapshot(snap, { max: bytes(garminSnapshot(snap)) - 1 })
+    expect(trimmed.ready.today).toEqual({ routineIds: ['r'], name: 'Legs', entries: [] })
   })
 
   it('retains ADP zero evidence with its SID and side when the active window advances', () => {
@@ -202,7 +196,7 @@ describe('the Garmin snapshot', () => {
     const S = { unit: 'kg', wc: { hideSuggestedRepsWatches: true }, workouts: [], routines: [], restSec: 90,
       active: { id: 'w-adp', name: 'Weighted ADP', cur: 0, start: 1761742800000, entries: [{
         id: '0841', target: { side: true, bodyweight: false, reps: 16, repsMin: 12, sets: count },
-        planned: { policy: 'adp', adpGoal: null, reps: 16, repsMin: 12, sets: count },
+        planned: { policy: 'adp', reps: 16, repsMin: 12, sets: count },
         sets: Array.from({ length: count }, (_, i) => {
           const limb = { w: load, r: 8, done: i < done, ...(load === 0 ? { adpZero: true } : {}) }
           return { w: load, r: 16, done: i < done, ...(i < done ? { at: 1761742900000 + i * 1000 } : {}),
@@ -335,7 +329,7 @@ it.each([0, 280])('fits a planned 50-row bilateral ADP session with active rest 
   const note = 'x'.repeat(length)
   const start = 1761742800000
   const cfg = { id: '0289', mode: 'reps', side: true, sets: 50, reps: 16, repsMin: 12, weight: 27.5, inc: 2.5, prog: 'adp' }
-  const S = { unit: 'kg', targetRirEnabled: true, workouts: [], routines: [{ id: 'routine001', name: 'Legs', ex: [cfg] }] }
+  const S = { unit: 'kg', workouts: [], routines: [{ id: 'routine001', name: 'Legs', ex: [cfg] }] }
   const e = buildSessionEntries(S, S.routines[0])[0]
   expect(e.sets.length).toBe(50)
   for (const [i, row] of e.sets.entries()) if (i < 48) {
@@ -382,7 +376,7 @@ it.each([8, 50])('omits a long note and preserves 50 rows with %s unequal pairs'
   const note = 'Lewa ręka: wolne opuszczanie, bez odbijania. Prawa: pilnuj ustawienia łopatki i nie przenoś ciężaru na bark. Rób pełny zakres, ale nie blokuj łokcia. Ostatnie dwie serie dopiero po dłuższej przerwie. Przy następnym treningu sprawdź, czy można podnieść ciężar bez skracania ruchu.'.slice(0, 280)
   const start = 1761742800000
   const cfg = { id: '0289', mode: 'reps', side: true, sets: 50, reps: 16, repsMin: 12, weight: 27.5, inc: 2.5, prog: 'adp' }
-  const S = { unit: 'kg', restSec: 90, targetRirEnabled: true, workouts: [], routines: [{ id: 'routine001', name: 'Legs', ex: [cfg] }] }
+  const S = { unit: 'kg', restSec: 90, workouts: [], routines: [{ id: 'routine001', name: 'Legs', ex: [cfg] }] }
   const e = buildSessionEntries(S, S.routines[0])[0]
   for (const [i, row] of e.sets.entries()) {
     if (i < 48) {

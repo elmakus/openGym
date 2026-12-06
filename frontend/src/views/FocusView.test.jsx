@@ -58,28 +58,20 @@ afterEach(() => {
 })
 
 describe('Focus workout view', () => {
-  it('shows prescribed RIR independently of logging and converts to RPE without touching ratings', () => {
-    mount({ id: SQUAT, target: { mode: 'reps', sets: 1, reps: 10, rirMin: 0, rirMax: 2 },
-      planned: { sets: 1, reps: 10, rirMin: 0, rirMax: 2 },
-      sets: [{ w: 50, r: 10, rir: 0, done: false }] }, { targetRirEnabled: true, effort: 'none' })
-    expect(container.querySelector('.focus-prescription').textContent).toContain('Target RIR 0–2')
+  it('keeps a recorded zero RIR when the effort display changes scale', () => {
+    mount({ id: SQUAT, target: { mode: 'reps', sets: 1, reps: 10 },
+      sets: [{ w: 50, r: 10, rir: 0, done: false }] }, { effort: 'rir' })
+    expect(container.querySelector('.focus-effort').textContent).toBe('0')
     act(() => useStore.setState(s => ({ S: { ...s.S, effort: 'rpe' } })))
-    expect(container.querySelector('.focus-prescription').textContent).toContain('Target RPE 8–10')
-    act(() => useStore.setState(s => ({ S: { ...s.S, targetRirEnabled: false } })))
-    expect(container.querySelector('.focus-prescription').textContent).not.toContain('Target RPE')
+    expect(container.querySelector('.focus-effort').textContent).toBe('RPE')
     expect(useStore.getState().S.active.entries[0].sets[0].rir).toBe(0)
-    expect(useStore.getState().S.active.entries[0].planned.rirMax).toBe(2)
   })
 
-  it.each([null, { rirMin: 0, rirMax: 2 }])('shows the frozen ADP goal and limit reason (%j)', goal => {
-    mount({ id: SQUAT, target: { mode: 'reps', sets: 1, reps: 10, rirMin: 1, rirMax: 4 },
-      planned: { sets: 1, reps: 10, policy: 'adp', adpGoal: goal },
+  it('shows the ADP equipment limit', () => {
+    mount({ id: SQUAT, target: { mode: 'reps', sets: 1, reps: 10 },
+      planned: { sets: 1, reps: 10, policy: 'adp' },
       plan: { policy: 'adp', kind: 'hold', why: ['No heavier weight is available.'] },
-      sets: [{ w: 50, r: 10, done: false }] }, { targetRirEnabled: goal == null, effort: 'none' })
-    // A single open row is the first work set: upper aim, not the whole range.
-    expect(container.querySelector('.focus-prescription').textContent.includes('Target RIR 2')).toBe(goal != null)
-    expect(container.querySelector('.focus-prescription').textContent).not.toContain('Target RIR 0–2')
-    expect(container.querySelector('.focus-prescription').textContent).not.toContain('Target RIR 1–4')
+      sets: [{ w: 50, r: 10, done: false }] })
     expect(container.querySelector('.focus-guidance').textContent).toContain('No heavier weight is available.')
   })
 
@@ -274,7 +266,7 @@ describe('ADP load input evidence', () => {
   const entry = (id, w, side = false, policy = 'adp') => {
     const target = { mode: 'reps', sets: 1, reps: 8, repsMin: 6, weight: w, side }
     const set = { w, r: 8, done: false }
-    return { id, target, planned: { ...target, policy, adpGoal: null }, sets: [side ? makeSideSet(set) : set] }
+    return { id, target, planned: { ...target, policy }, sets: [side ? makeSideSet(set) : set] }
   }
 
   it.each([['cards', false], ['focus', false], ['cards', true], ['focus', true]])(
@@ -325,7 +317,7 @@ describe('ADP load input evidence', () => {
   })
 
   it('distinguishes blank, typed zero, and a step from positive load', () => {
-    mount({ id: '0017', target: { sets: 1, reps: 8, weight: 5 }, planned: { policy: 'adp', sets: 1, reps: 8, repsMin: 6, adpGoal: null },
+    mount({ id: '0017', target: { sets: 1, reps: 8, weight: 5 }, planned: { policy: 'adp', sets: 1, reps: 8, repsMin: 6 },
       sets: [{ w: 5, r: 8, done: false }] })
     type('')
     expect(row().w).toBe(0)
@@ -422,7 +414,7 @@ describe('Hide suggested reps — workout layouts', () => {
 
   it('reveals the forecast on an ADP row as an edited hint, leaving the plan alone', () => {
     const e = entry()
-    e.planned = { policy: 'adp', sets: 2, reps: 10, repsMin: 6, adpGoal: null }
+    e.planned = { policy: 'adp', sets: 2, reps: 10, repsMin: 6 }
     const workouts = [1, 2].map(days => ({
       id: 'past-' + days, start: Date.now() - days * 86400000, d: new Date(Date.now() - days * 86400000).toISOString().slice(0, 10),
       entries: [{ ...entry(), sets: [{ w: 95, r: 12, done: true }, { w: 95, r: 9, done: true }] }],
@@ -440,14 +432,14 @@ describe('Hide suggested reps — workout layouts', () => {
   it.each([true, false])('preserves a revealed ADP draft after an earlier set is logged (forecast: %s)', withForecast => {
     const e = entry()
     e.target = { mode: 'reps', sets: 3, reps: 12, repsMin: 8, weight: 95 }
-    e.planned = { ...e.target, policy: 'adp', adpGoal: null }
+    e.planned = { ...e.target, policy: 'adp' }
     e.sets = [0, 1, 2].map(i => ({ sid: 'set-' + i, w: 95, r: 10, done: false }))
     const workouts = withForecast ? [1, 2].map(days => ({
       id: 'past-' + days, start: Date.now() - days * 86400000,
       d: new Date(Date.now() - days * 86400000).toISOString().slice(0, 10),
       entries: [{ ...e, sets: [12, 10, 9].map(r => ({ w: 95, r, done: true })) }],
     })) : []
-    mount(e, { ...pref, workouts, effort: 'none', targetRirEnabled: false }, 'cards')
+    mount(e, { ...pref, workouts, effort: 'none' }, 'cards')
     const fields = () => [...container.querySelectorAll('input')].filter(input => /(?:^|: )reps(?:,|$)/i.test(input.getAttribute('aria-label') || ''))
     const rows = () => useStore.getState().S.active.entries[0].sets
     const expected = withForecast ? 11 : 10
@@ -465,9 +457,9 @@ describe('Hide suggested reps — workout layouts', () => {
   it('preserves actual ADP results when sets are logged in reverse row order', () => {
     const e = entry()
     e.target = { mode: 'reps', sets: 3, reps: 12, repsMin: 8, weight: 95 }
-    e.planned = { ...e.target, policy: 'adp', adpGoal: null }
+    e.planned = { ...e.target, policy: 'adp' }
     e.sets = [0, 1, 2].map(i => ({ sid: 'set-' + i, w: 95, r: 10, done: false }))
-    mount(e, { ...pref, effort: 'none', targetRirEnabled: false }, 'cards')
+    mount(e, { ...pref, effort: 'none' }, 'cards')
     const fields = () => [...container.querySelectorAll('input')].filter(input => /(?:^|: )reps(?:,|$)/i.test(input.getAttribute('aria-label') || ''))
     const rows = () => useStore.getState().S.active.entries[0].sets
     for (const [i, r] of [[2, 9], [1, 11], [0, 12]]) {

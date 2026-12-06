@@ -23,12 +23,12 @@ import { taggedAdpBw } from '../../../api/weight-units.js'
 // Rows that carry none of this bookkeeping are passed through by reference, so an ordinary
 // session is the shape it always was.
 //
-// adpZero/adpEffort/adpAnchor are evidence of a set that was actually logged. An open row can
+// adpZero/adpAnchor are evidence of a set that was actually logged. An open row can
 // carry the intended zero of its recommendation, but none of it is a fact yet; kept, a later
 // tick with no weight would read as a completed zero. The displayed zero stays as a separate
 // intention on that exact row/side, which a later captured numeric tick may confirm.
 // Completed rows (and completed sides) keep their evidence.
-const ADP_PROOF = ['adpZero', 'adpEffort', 'adpAnchor', 'adpUnverified']
+const ADP_PROOF = ['adpZero', 'adpAnchor', 'adpUnverified']
 const staleProof = row => !!row && row.done !== true && ADP_PROOF.some(key => key in row)
 const openZero = row => row?.done !== true && row?.w === 0
 const clearStaleProof = row => {
@@ -232,8 +232,6 @@ export function buildCompletedWorkout(active, { end = Date.now(), prs = [], snap
     bw: active.bw,
     ...((adpDeferred.length || entries.some(e => e.planned?.policy === 'adp'))
       && (taggedAdpBw(active.adpBw) || Number.isFinite(active.adpBw)) ? { adpBw: active.adpBw } : {}),
-    ...((adpDeferred.length || entries.some(e => e.planned?.policy === 'adp')) && typeof active.adpTargetRirEnabled === 'boolean'
-      ? { adpTargetRirEnabled: active.adpTargetRirEnabled } : {}),
     ...(adpDeferred.length ? { adpDeferred } : {}),
     entries,
     prs,

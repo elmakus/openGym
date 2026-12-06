@@ -19,9 +19,9 @@ describe('ADP live snapshot', () => {
       set({ sid: 's3', w: 20 }),
     ])] }
     const live = L.buildLiveActivity(S(A))
-    expect(live.state.cur).toMatchObject({ sid: 's1', adp: { w: 30, r: 8, u: 'kg', e: true } })
+    expect(live.state.cur).toMatchObject({ sid: 's1', adp: { w: 30, r: 8, u: 'kg' } })
     expect(live.state.cur.adp).not.toHaveProperty('z')
-    expect(live.state.ahead[0]).toMatchObject({ sid: 's2', adp: { w: 0, r: 8, u: 'kg', e: true, z: true } })
+    expect(live.state.ahead[0]).toMatchObject({ sid: 's2', adp: { w: 0, r: 8, u: 'kg', z: true } })
     // The third carried set has no − + list, but still has the numbers Log set needs.
     expect(live.state.ahead[1]).toMatchObject({ sid: 's3', adp: { w: 20, r: 8 } })
     expect(live.state.ahead[1].adj).toBeUndefined()
@@ -35,7 +35,7 @@ describe('ADP live snapshot', () => {
     const paired = set({ sid: 'p', w: 20, r: 8, sides: { L: side(), R: side() } })
     const A = { id: 'w1', cur: 0, entries: [entry('0190', [paired], { target: { mode: 'reps', side: true } })] }
     expect(L.buildLiveActivity(S(A)).state.cur.adp).toMatchObject({
-      u: 'kg', e: true, side: 'L',
+      u: 'kg', side: 'L',
       L: { w: 20, r: 4 }, R: { w: 20, r: 4 },
     })
     const missing = { ...paired, sides: { L: side(), R: { w: 20, done: false } } }
@@ -120,14 +120,13 @@ describe('ADP live event identity', () => {
 
   it('the in-app card log carries the same stable facts', () => {
     expect(L.liveActionEvent('log', state)).toMatchObject({
-      type: 'setDone', sid: 'a', effort: true, adp: { w: 60, r: 8, u: 'kg', e: true },
+      type: 'setDone', sid: 'a', adp: { w: 60, r: 8, u: 'kg' },
     })
   })
 
-  it('hands a captured snapshot to the screen atomically, with logging-time Effort', () => {
-    const adp = { w: 62.5, r: 8, u: 'kg', e: false }
-    L.applyLiveEvents([{ id: 'e1', type: 'setDone', wid: 'w1', sid: 'b', at: 5, effort: false, adp }], getState)
-    expect(calls[0][2].effort).toBe(false)
+  it('hands a captured snapshot to the screen atomically', () => {
+    const adp = { w: 62.5, r: 8, u: 'kg' }
+    L.applyLiveEvents([{ id: 'e1', type: 'setDone', wid: 'w1', sid: 'b', at: 5, adp }], getState)
     expect(calls[0][2].beforeTick).toBeTypeOf('function')
     calls[0][2].beforeTick(state, undefined)
     expect(state.active.entries[0].sets[1]).toMatchObject({ w: 62.5, r: 8, adpReps: { manual: true } })
@@ -139,10 +138,10 @@ describe('applying ADP live facts', () => {
 
   it('writes the captured zero as proof only when it was explicit', () => {
     const s = active({ sid: 's', w: 20, r: 8, done: false, adpWeight: { before: 20, after: 0 } })
-    L.applyLiveSnapshot(s, 0, 0, { w: 0, r: 8, u: 'kg', e: true, z: true })
+    L.applyLiveSnapshot(s, 0, 0, { w: 0, r: 8, u: 'kg', z: true })
     expect(s.active.entries[0].sets[0]).toMatchObject({ w: 0, r: 8, adpZero: true })
     const t = active({ sid: 's', w: 20, r: 8, done: false, adpWeight: { before: 20, after: 0 } })
-    L.applyLiveSnapshot(t, 0, 0, { w: 0, r: 8, u: 'kg', e: true })
+    L.applyLiveSnapshot(t, 0, 0, { w: 0, r: 8, u: 'kg' })
     expect(t.active.entries[0].sets[0]).toMatchObject({ w: 0, r: 8 })
     expect(t.active.entries[0].sets[0]).not.toHaveProperty('adpZero')
   })
@@ -154,7 +153,6 @@ describe('applying ADP live facts', () => {
     expect(row).toMatchObject({ w: 0, r: 8, adpUnverified: true })
     expect(row).not.toHaveProperty('adpZero')
     expect(row).not.toHaveProperty('adpReps')
-    expect(row).not.toHaveProperty('adpEffort')
   })
 
   it('writes each factual side separately and leaves a completed limb alone', () => {
@@ -162,7 +160,7 @@ describe('applying ADP live facts', () => {
       sid: 'p', w: 20, r: 8, done: false,
       sides: { L: { w: 20, r: 4, done: true }, R: { w: 20, r: 4, done: false, adpZero: true } },
     }, { target: { mode: 'reps', side: true } })
-    L.applyLiveSnapshot(s, 0, 0, { u: 'kg', e: true, side: 'R', L: { w: 20, r: 4 }, R: { w: 0, r: 4, z: true } }, 'R')
+    L.applyLiveSnapshot(s, 0, 0, { u: 'kg', side: 'R', L: { w: 20, r: 4 }, R: { w: 0, r: 4, z: true } }, 'R')
     const row = s.active.entries[0].sets[0]
     expect(row.sides.L).toEqual({ w: 20, r: 4, done: true })
     expect(row.sides.R).toMatchObject({ w: 0, r: 4, adpZero: true })
@@ -178,7 +176,7 @@ describe('applying ADP live facts', () => {
   it('converts a per-side limb from the snapshot root unit', () => {
     const side = w => ({ w, r: 4, done: false })
     const s = { unit: 'lb', active: { id: 'w1', entries: [entry('0017', [{ sid: 'p', w: 100, r: 8, done: false, sides: { L: side(100), R: side(100) } }], { target: { mode: 'reps', side: true } })] } }
-    L.applyLiveSnapshot(s, 0, 0, { u: 'kg', e: true, side: 'R', L: { w: 100, r: 4 }, R: { w: 100, r: 4 } }, 'R')
+    L.applyLiveSnapshot(s, 0, 0, { u: 'kg', side: 'R', L: { w: 100, r: 4 }, R: { w: 100, r: 4 } }, 'R')
     expect(s.active.entries[0].sets[0].sides.L.w).toBe(100)
     expect(s.active.entries[0].sets[0].sides.R.w).toBe(convertWeight(100, 'kg', 'lb'))
   })
@@ -263,7 +261,7 @@ it('retains actual native-event RPE and rejects explicitly invalid source units'
   const calls = []
   const unbind = L.bindLiveActions({ setDone: (...args) => calls.push(args) })
   try {
-    L.applyLiveEvents([{ id: 'native', type: 'setDone', wid: 'w', sid: 'a', adp: { w: 50, r: 8, f: 'rpe', v: 8, e: false, u: 'kg' } }], () => ({ S: s }))
+    L.applyLiveEvents([{ id: 'native', type: 'setDone', wid: 'w', sid: 'a', adp: { w: 50, r: 8, f: 'rpe', v: 8, u: 'kg' } }], () => ({ S: s }))
     calls[0][2].beforeTick(s)
     expect(row).toMatchObject({ w: 50, rpe: 8 })
     expect(row).not.toHaveProperty('rir')

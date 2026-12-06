@@ -14,7 +14,7 @@ it.each(['each', 'total'])('uses recorded %s loads for bells but not after a cus
   const routine = { id: 'r', ex: [slot] }
   const bells = { ...routine, ex: [{ ...slot, dbLoad }] }
   const start = Date.UTC(2026, 11, 4, 12)
-  const S = { unit: 'kg', targetRirEnabled: true, routines: [routine], workouts: [] }
+  const S = { unit: 'kg', routines: [routine], workouts: [] }
   registerCustom([custom])
   try {
     const [bell] = buildSessionEntries(S, bells)
@@ -39,11 +39,11 @@ it.each(['each', 'total'])('uses recorded %s loads for bells but not after a cus
 it('keeps ADP prescription and completed facts independent of a revealed watch forecast', () => {
   const id = '0861'
   const target = { mode: 'reps', sets: 1, reps: 12, repsMin: 8, weight: 60 }
-  const planned = { ...target, policy: 'adp', adpGoal: null }
+  const planned = { ...target, policy: 'adp' }
   const entry = (w, r, done) => ({ id, target, planned, sets: [{ sid: 'a', w, r, done }] })
   const start = Date.UTC(2026, 11, 4, 12)
   const S = {
-    unit: 'kg', targetRirEnabled: false, routines: [], restSec: 90,
+    unit: 'kg', routines: [], restSec: 90,
     wc: { hideSuggestedRepsWatches: true },
     workouts: [1, 2].map(days => ({
       id: 'history-' + days, start: start - days * 86400000,

@@ -127,7 +127,7 @@ describe('ADP zero evidence in native watch messages', () => {
 
 describe('ADP direct watch tick evidence', () => {
   const where = { wid: 'w', exId: '0841', entryIdx: 0, setIdx: 0 }
-  const state = row => ({ workouts: [{ id: 'w', entries: [{ id: '0841', planned: { policy: 'adp', adpGoal: null }, sets: [row] }] }] })
+  const state = row => ({ workouts: [{ id: 'w', entries: [{ id: '0841', planned: { policy: 'adp' }, sets: [row] }] }] })
   const read = s => s.workouts[0].entries[0].sets[0]
   it('does not promote an unfinished zero intent on a tick with no numeric load', () => {
     const s = state({ w: 0, r: 12, done: false, adpZero: true })
@@ -167,25 +167,24 @@ describe('ADP direct watch tick evidence', () => {
     expect(read(s).adpAnchor).toBe(true)
   })
   it('does not invalidate a completed fact on a heart-rate-only update', () => {
-    const s = state({ w: 0, r: 12, done: true, adpZero: true, adpEffort: true, at: 1000 })
+    const s = state({ w: 0, r: 12, done: true, adpZero: true, at: 1000 })
     patchSetIn(s, where, { hr: { avg: 110 } })
-    expect(read(s)).toMatchObject({ w: 0, adpZero: true, adpEffort: true })
+    expect(read(s)).toMatchObject({ w: 0, adpZero: true })
     expect(read(s)).not.toHaveProperty('adpUnverified')
   })
-  it('clears logging-time effort when a newer authoritative watch tick replaces a phone tick', () => {
-    const s = state({ w: 0, r: 12, done: true, adpZero: true, adpEffort: true, at: 1000 })
+  it('keeps the proven zero when a newer watch tick corrects the reps', () => {
+    const s = state({ w: 0, r: 12, done: true, adpZero: true, at: 1000 })
     patchSetIn(s, where, { done: true, w: 0, r: 10, at: 2000 }, null, { ifNewer: 2000 })
     expect(read(s)).toMatchObject({ w: 0, r: 10, adpZero: true })
-    expect(read(s)).not.toHaveProperty('adpEffort')
     expect(read(s)).not.toHaveProperty('adpUnverified')
   })
   it('clears only the incomplete side on a missing-weight tick', () => {
     const s = state({ w: 0, r: 16, done: false, sides: {
-      L: { w: 0, r: 8, done: true, adpZero: true, adpEffort: true },
+      L: { w: 0, r: 8, done: true, adpZero: true },
       R: { w: 0, r: 8, done: false, adpZero: true }
     } })
     patchSetIn(s, { ...where, side: 'R' }, { done: true, r: 8 })
-    expect(read(s).sides.L).toMatchObject({ done: true, adpZero: true, adpEffort: true })
+    expect(read(s).sides.L).toMatchObject({ done: true, adpZero: true })
     expect(read(s).sides.L).not.toHaveProperty('adpUnverified')
     expect(read(s).sides.R).toMatchObject({ done: true, adpUnverified: true })
     expect(read(s).sides.R).not.toHaveProperty('adpZero')
@@ -196,7 +195,7 @@ describe('ADP direct watch tick evidence', () => {
 
 describe('ADP displayed-zero intention saved with the workout', () => {
   const where = (id, sid = 'z') => ({ wid: 'w', exId: id, entryIdx: 0, setIdx: 0, sid })
-  const state = (id, row) => ({ workouts: [{ id: 'w', entries: [{ id, planned: { policy: 'adp', adpGoal: null }, sets: [row] }] }] })
+  const state = (id, row) => ({ workouts: [{ id: 'w', entries: [{ id, planned: { policy: 'adp' }, sets: [row] }] }] })
   const read = s => s.workouts[0].entries[0].sets[0]
   it('promotes only on an exact captured numeric tick, once, including duplicate delivery', () => {
     const s = state('0841', { sid: 'z', w: 0, r: 8, done: false, adpZeroIntent: true })
@@ -206,7 +205,7 @@ describe('ADP displayed-zero intention saved with the workout', () => {
     expect(read(s)).not.toHaveProperty('adpZeroIntent')
     // The same displayed row after an undo is open again with its intention, not a fact.
     s.workouts[0].entries[0].sets[0] = buildCompletedWorkout({ id: 'a', d: '2026-12-03', start: 1, entries: [{
-      id: '0841', planned: { policy: 'adp', adpGoal: null },
+      id: '0841', planned: { policy: 'adp' },
       sets: [{ sid: 'anchor', w: 10, r: 8, done: true }, { sid: 'z', w: 0, r: 8, done: false, adpZero: true }],
     }] }, { end: 2 }).entries[0].sets[1]
     expect(read(s)).toMatchObject({ adpZeroIntent: true })
@@ -219,7 +218,7 @@ describe('ADP displayed-zero intention saved with the workout', () => {
   })
   it.each(['adpZero', 'adpZeroIntent'])('requires captured zero evidence instead of a newer phone suggestion (%s)', flag => {
     const row = { sid: 'z', w: 0, r: 8, done: false, [flag]: true }
-    const active = { id: 'w', entries: [{ id: '0841', planned: { policy: 'adp', adpGoal: null }, sets: [row] }] }
+    const active = { id: 'w', entries: [{ id: '0841', planned: { policy: 'adp' }, sets: [row] }] }
     const fields = { done: true, w: 0, r: 8, unit: 'kg', at: 10 }
     patchSetIn({ active }, where('0841'), fields)
     expect(row).toMatchObject({ done: true, w: 0, r: 8 })
@@ -267,7 +266,7 @@ describe('ADP displayed-zero intention saved with the workout', () => {
   it.each(['0017', '0841'])('keeps exact zero intention when Finish omits an entire %s occurrence', id => {
     const open = { w: 0, r: 8, done: false, adpZero: true }
     const w = buildCompletedWorkout({ id: 'w', d: '2026-12-03', start: 1, entries: [
-      { id, planned: { policy: 'adp', adpGoal: null }, sets: [
+      { id, planned: { policy: 'adp' }, sets: [
         { ...open, sid: 'z' }, { ...open, sid: 'p', sides: { L: { ...open }, R: { ...open } } },
       ] },
       { id: '0025', sets: [{ w: 20, r: 8, done: true }] },
@@ -294,7 +293,7 @@ describe('ADP displayed-zero intention saved with the workout', () => {
 })
 
 it('a late native tick with a removed sid never consumes another row zero intent', () => {
-  const e = { id: '0841', planned: { policy: 'adp', adpGoal: null }, sets: [
+  const e = { id: '0841', planned: { policy: 'adp' }, sets: [
     { sid: 'replacement', w: 0, r: 12, done: false, adpZero: true },
   ] }
   const s = { workouts: [{ id: 'w', entries: [e] }] }
@@ -307,7 +306,7 @@ it('a late native tick with a removed sid never consumes another row zero intent
 
 describe('ADP delayed watch replay', () => {
   const where = { wid: 'w', exId: '0841', entryIdx: 0, setIdx: 0 }
-  const state = sets => ({ workouts: [{ id: 'w', entries: [{ id: '0841', planned: { policy: 'adp', adpGoal: null }, sets }] }] })
+  const state = sets => ({ workouts: [{ id: 'w', entries: [{ id: '0841', planned: { policy: 'adp' }, sets }] }] })
   const row = s => s.workouts[0].entries[0].sets[0]
 
   it('rejects a malformed explicit sid instead of using its place, while an absent sid stays legacy', () => {
@@ -320,7 +319,7 @@ describe('ADP delayed watch replay', () => {
   })
 
   it('keeps a malformed sid from the queue off the mounted row and out of a late append', () => {
-    const S = { active: { id: 'w', entries: [{ id: '0841', planned: { policy: 'adp', adpGoal: null }, sets: [{ sid: 'keep', w: 20, r: 8, done: false }] }] } }
+    const S = { active: { id: 'w', entries: [{ id: '0841', planned: { policy: 'adp' }, sets: [{ sid: 'keep', w: 20, r: 8, done: false }] }] } }
     const setDone = vi.fn()
     bindWatchActions({ setDone })
     applyEvents([{ id: 'bad', type: 'setDone', ...where, sid: 'bad sid', w: 25, r: 6, at: 2000 }], () => ({ S }))
@@ -346,7 +345,7 @@ describe('ADP delayed watch replay', () => {
 
   it('does not let a delayed per-side tick reopen a newer completed limb', () => {
     const target = { w: 20, r: 16, done: false, at: 2000, sid: 'keep', sides: {
-      L: { w: 20, r: 8, done: true, adpZero: true, adpEffort: true },
+      L: { w: 20, r: 8, done: true, adpZero: true },
       R: { w: 20, r: 8, done: false },
     } }
     const s = state([target])
@@ -360,7 +359,7 @@ describe('ADP delayed watch replay', () => {
       L: { w: 20, r: 8, done: true },
       R: { w: 20, r: 8, done: false },
     } }
-    const s = { active: { id: 'w', entries: [{ id: '0841', planned: { policy: 'adp', adpGoal: null }, sets: [target] }] } }
+    const s = { active: { id: 'w', entries: [{ id: '0841', planned: { policy: 'adp' }, sets: [target] }] } }
     const before = JSON.parse(JSON.stringify(target))
     patchSetIn(s, { ...where, sid: 'keep', side: 'L' }, { done: true, w: 15, r: 6, at: 1000, rir: 1 }, null)
     expect(target).toEqual(before)
@@ -393,7 +392,7 @@ describe('ADP per-limb completion times in a saved workout', () => {
   const pair = () => ({ w: 20, r: 16, done: false, sides: { L: limb(), R: limb() } })
   const entry = sets => ({
     id: '0190', target: { side: true, reps: 24, repsMin: 16, weight: 20 },
-    planned: { policy: 'adp', reps: 24, repsMin: 16, weight: 20, adpGoal: null }, sets,
+    planned: { policy: 'adp', reps: 24, repsMin: 16, weight: 20 }, sets,
   })
   const saved = sets => ({ workouts: [{ id: 'w', entries: [entry(sets)] }] })
   const tick = (w, setIdx, side, at, extra = {}) => patchSetIn(w,

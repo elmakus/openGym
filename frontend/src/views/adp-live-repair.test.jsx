@@ -18,7 +18,7 @@ let root, container
 const lift = { id: '0025', mode: 'reps', sets: 3, reps: 12, repsMin: 8, weight: 50, inc: 2.5, prog: 'adp' }
 const START = new Date('2026-12-02T17:00:00').getTime()
 const state = (cfg = lift) => ({
-  ...structuredClone(DEF), unit: 'kg', targetRirEnabled: true, lastFrom: 'routine',
+  ...structuredClone(DEF), unit: 'kg', lastFrom: 'routine',
   workouts: [], routines: [{ id: 'audit-r', name: 'Audit', ex: [cfg] }],
 })
 const begin = S => {
@@ -125,7 +125,7 @@ it('T68/UI: a weighted zero hold shows the limit, an assisted zero climb shows n
   const bw = [{ d: '2026-12-01', w: 80 }]
   const prior = (id, weight, r, rir) => ({
     id: 'older', d: '2026-12-01', adpBw: 80, routineId: 'audit-r',
-    entries: [{ id, target: { id, weight }, planned: { id, prog: 'adp', sets: 3, reps: 12, repsMin: 8, weight, inc: 2.5, policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 } },
+    entries: [{ id, target: { id, weight }, planned: { id, prog: 'adp', sets: 3, reps: 12, repsMin: 8, weight, inc: 2.5, policy: 'adp' },
       sets: [{ w: weight, r, rir, done: true }] }],
   })
   // Weighted pull-up at zero added, below range: no lighter load exists.

@@ -13,7 +13,7 @@
 // a hold (#1403): the set it is for (Core.holdFor / holdAt), its end, and its end when the phone
 // logged that set first (Actions.followTick).
 
-export const EV_KEYS = ['id', 'type', 'at', 'wid', 'exId', 'entryIdx', 'setIdx', 'w', 'r', 'sec', 'side', 'hr', 'rir', 'rpe', 'routineIds', 'sid', 'restEnd', 'endsAt', 'off', 'blankR', 'zeroEntered', 'unit', 'adpTargetRirEnabled']
+export const EV_KEYS = ['id', 'type', 'at', 'wid', 'exId', 'entryIdx', 'setIdx', 'w', 'r', 'sec', 'side', 'hr', 'rir', 'rpe', 'routineIds', 'sid', 'restEnd', 'endsAt', 'off', 'blankR', 'zeroEntered', 'unit']
 export const BATCH = 4            // Link.flush: events per message
 export const MAX = 60             // Link.MAX
 export const HARD = 90            // Link.HARD
@@ -576,11 +576,6 @@ export class GarminWatch {
     if (rd && rd.today === session) rd.today = { name: strOf(session.name), routineIds: arrOf(session.routineIds), entries: [] }
     s.p = {}; s.sk = []; s.pos = 0; s.rest = null; s.rh = null; s.ra = 0
     const ev = { id: this.newId(), type: 'start', routineIds: arrOf(session.routineIds), wid, at }
-    // ADP's Target RIR mode only from the exact ready session started: a strict Boolean out,
-    // false kept, anything else left out (the iPhone hands a JSON yes over as 1, like isTrue).
-    const adp = session.adpTargetRirEnabled
-    if (isTrue(adp)) ev.adpTargetRirEnabled = true
-    else if (adp === false || adp === 0) ev.adpTargetRirEnabled = false
     this.ended = null
     this.send(ev)
     this.save()

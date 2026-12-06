@@ -255,7 +255,7 @@ describe('remove-exercise edge cases', () => {
     const pair = syncSideAggregate(makeSideSet({ sid: 'pair', w: 50, r: 24 }))
     pair.sides.L = { w: 50, r: 12, done: true, at: 20 }
     pair.sides.R = { w: 50, r: 12, done: false }
-    setActive([{ id: cfg.id, rid: 'r', target: { ...cfg }, planned: { ...cfg, policy: 'adp', adpGoal: null }, sets: [pair] }])
+    setActive([{ id: cfg.id, rid: 'r', target: { ...cfg }, planned: { ...cfg, policy: 'adp' }, sets: [pair] }])
 
     act(() => { removeActiveExercise(0) })
 
