@@ -4,6 +4,7 @@ import { parseHTML } from 'linkedom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CoachChat from './CoachChat.jsx'
 import { resolvePending } from '../lib/coach-api.js'
+import { confirmSheet } from '../sheets.jsx'
 import { CONSENT_VERSION } from '../lib/coach.js'   // the consent a fixture grants is the current one, whatever its number
 import { effectiveRoutine } from '../lib/history.js'
 import { todayISO } from '../lib/format.js'
@@ -72,6 +73,12 @@ const bundle = week => ({
 })
 const everyDay = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, 'x1']))
 
+const target = { routineId: 'x1', exId: '0001' }
+const storedChanges = [
+  { id: 'a', type: 'sets', target, before: 3, after: 4, why: 'Ready for another set' },
+  { id: 'b', type: 'target-rir', target, before: null, after: { rirMin: 1, rirMax: 3 }, why: 'Keep a reserve' }
+]
+
 const state = () => ({
   unit: 'kg', lang: 'en', customEx: [], workouts: [], bodyweight: [], exWeights: {},
   dayPlan: {}, routines: [], week: {},
@@ -126,24 +133,12 @@ describe('the Coach chat', () => {
     expect(container.querySelector('.pcard-rt-h b').textContent).toContain('Full body B')
   })
 
-  it('hides the prescribed effort in a plan proposal and does not import it behind the switch', async () => {
-    const b = bundle(everyDay)
-    Object.assign(b.routines[0].ex[0], { rirMin: 0, rirMax: 2 })
-    const S = { ...state(), targetRirEnabled: false, effort: 'rpe' }
-    await mount({ id: 'p1', kind: 'create', bundle: b }, null, { S })
-    expect(container.querySelector('.pcard-ex-l').textContent).not.toContain('RPE 8–10')
-    await click(byText(/Import this plan/))
-    expect(S.routines).toHaveLength(0)
-    expect(resolvePending).not.toHaveBeenCalled()
-    expect(mocks.toast).toHaveBeenCalledWith(expect.stringContaining('Target RIR: Off'))
-  })
-
-  it('shows the proposed RPE range when Target RIR is on', async () => {
+  it('shows the ordinary prescription on a plan card with legacy effort targets', async () => {
     const b = bundle(everyDay)
     Object.assign(b.routines[0].ex[0], { rirMin: 0, rirMax: 2 })
     const S = { ...state(), targetRirEnabled: true, effort: 'rpe' }
     await mount({ id: 'p1', kind: 'create', bundle: b }, null, { S })
-    expect(container.querySelector('.pcard-ex-l').textContent).toContain('RPE 8–10')
+    expect(container.querySelector('.pcard-ex-l').textContent).toBe('3 × 10')
   })
 
   it('imports the plan through the store, records it in the thread, and leaves today startable', async () => {
@@ -220,33 +215,6 @@ describe('the Coach chat', () => {
     expect(mocks.S.coach.log.at(-1).decisions.map(d => d.status)).toEqual(['accepted', 'rejected'])
   })
 
-  it('does not display or apply a stale Target RIR review while the switch is off', async () => {
-    const S = state()
-    S.targetRirEnabled = false
-    S.routines = [{ id: 'r1', name: 'Full body A', ex: [{ id: '0001', sets: 3, reps: 10, mode: 'reps' }] }]
-    await mount({ id: 'r1', kind: 'review', summary: 's', changes: [
-      { id: 'a', type: 'target-rir', target: { routineId: 'r1', exId: '0001' }, before: null, after: { rirMin: 0, rirMax: 2 }, why: 'target' }
-    ] }, null, { S })
-    expect(container.querySelector('.pcard-chg.stale')).not.toBeNull()
-    expect(container.querySelector('.pcard-chg-v')).toBeNull()
-    expect(container.querySelectorAll('[role="checkbox"]')).toHaveLength(0)
-    expect(S.routines[0].ex[0]).not.toHaveProperty('rirMin')
-  })
-
-  it('previews and applies a target RIR change from a review', async () => {
-    const S = state()
-    S.targetRirEnabled = true
-    S.routines = [{ id: 'r1', name: 'Full body A', ex: [{ id: '0001', sets: 3, reps: 10, mode: 'reps' }] }]
-    await mount({ id: 'r1', kind: 'review', summary: 's', changes: [
-      { id: 'a', type: 'target-rir', target: { routineId: 'r1', exId: '0001' }, before: null, after: { rirMin: 0, rirMax: 2 }, why: 'top sets at RIR 0' }
-    ] }, null, { S })
-    expect(container.textContent).toContain('Target RIR')
-    expect(container.textContent).toContain('RIR 0–2')
-    await click(byText(/Apply 1 change/))
-    expect(S.routines[0].ex[0]).toMatchObject({ rirMin: 0, rirMax: 2 })
-    expect(S.coach.log.at(-1).decisions[0]).toMatchObject({ type: 'target-rir', status: 'accepted' })
-  })
-
   it('keeps an applied review in the thread as a card that opens the whole proposal', async () => {
     await mount({ id: 'r1', kind: 'review', summary: 'a reading', changes: [
       { id: 'a', type: 'week', target: { weekday: 1 }, before: null, after: null, why: 'rest' },
@@ -265,6 +233,44 @@ describe('the Coach chat', () => {
     expect(mocks.S.coach.chat.at(-1).ref).toBe(mocks.S.coach.log.at(-1).id)
     await click(recap)
     expect(mocks.openSheet).toHaveBeenCalled()
+  })
+
+  it('lets the user dismiss an unexpired review with an unsupported change and ask again', async () => {
+    const S = state()
+    S.routines = bundle(everyDay).routines
+    const before = structuredClone(S.routines)
+    await mount({ id: 'old', kind: 'review', expiresAt: Date.now() + 86400000, changes: storedChanges }, null, { S })
+    expect(byText(/^Apply/)).toBeUndefined()
+    expect(container.querySelector('[role="checkbox"]')).toBeNull()
+    expect(container.textContent).toContain('That proposal can’t be read.')
+    expect(container.textContent).not.toMatch(/target-rir|rirMin|rirMax/)
+    await click(byText(/^Dismiss all$/))
+    await act(async () => { confirmSheet.mock.lastCall[0].onConfirm() })
+    expect(resolvePending).toHaveBeenCalledWith({ id: 'old', dismissed: true })
+    expect(S.routines).toEqual(before)
+    expect(S.coach.snapshots).toHaveLength(0)
+    await act(async () => { root.render(<CoachChat />) })
+    expect(byText(/^Review my training$/)).toBeTruthy()
+  })
+
+  it('shows historical decisions without exposing an unsupported operation in the recap or detail', async () => {
+    const S = state()
+    S.coach.log.push({ id: 'l1', kind: 'review', at: 1, decisions: [
+      { ...storedChanges[0], status: 'rejected' }, { ...storedChanges[1], status: 'accepted' }
+    ] })
+    S.coach.chat.push({ id: 'm1', role: 'coach', kind: 'applied', ref: 'l1' })
+    const history = structuredClone(S.coach.log)
+    await mount(null, null, { S })
+    const recap = container.querySelector('.recap')
+    expect(recap.textContent).toContain('1 accepted · 1 declined')
+    expect(recap.textContent).not.toContain('target-rir')
+    await click(recap)
+    await act(async () => { root.render(mocks.openSheet.mock.lastCall[0]()) })
+    expect(container.textContent).not.toMatch(/target-rir|rirMin|rirMax/)
+    expect(container.textContent).toContain('Accepted')
+    expect(container.textContent).toContain('Declined')
+    expect([...container.querySelectorAll('.pcard-chg-v .tag')].map(el => el.textContent)).toEqual(['3', '4'])
+    expect(S.coach.log).toEqual(history)
   })
 
   it('shows a debrief with its score ring and files it on "Got it"', async () => {
