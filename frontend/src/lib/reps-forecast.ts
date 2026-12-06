@@ -6,8 +6,8 @@ import { usesBands, setBandsOf } from './bands.js'
 import { entryAs, entryDbLoad, isBellEx } from './dumbbells.js'
 import { exerciseOf, isAssisted, isBuiltinEx, isLoadedEq } from './exercises.js'
 import { contextOf, entryContext, gymSplitView, isGymSplit, matchesContext } from './gym-split.js'
-import { entriesForExercise, entryExcluded, entryRoutineId, isBw, workoutAt } from './history.js'
-import { isDropSet, isRestPauseSet, isSideSet, isWarmupRow, modeForSet, setType } from './workout-model.js'
+import { entriesForExercise, entryExcluded, entryRoutineId, isBw, isPerSide, repStep, sideReps, workoutAt } from './history.js'
+import { isSideSet, isWarmupRow, modeForSet, setType } from './workout-model.js'
 import { estimateRepsAtLoad } from './nuzzo.ts'
 import type { Entry, SetRow, State, Workout } from '../types/model.ts'
 
@@ -17,18 +17,26 @@ interface CatalogueEx { eq?: unknown; n?: unknown }
 
 const DAY = 86400000
 const cfgOf = (entry: Entry) => ({ ...entry.target, id: entry.id })
-const ordinaryRows = (entry: Entry) => (entry.sets || []).filter(row =>
-  !isWarmupRow(row) && !isDropSet(row) && !isRestPauseSet(row) && modeForSet(row, entry.target) === 'reps')
+function shapeRow(row: SetRow, side: Side | null) {
+  // syncSideAggregate mirrors either limb's intensifier. Keep an unattributed parent marker.
+  if (side && row.sides?.[side] && (setType(row.sides.L) !== 'straight' || setType(row.sides.R) !== 'straight')) return row.sides[side]
+  return row
+}
+const ordinaryRows = (entry: Entry, side: Side | null) => (entry.sets || []).filter(row =>
+  !isWarmupRow(row) && setType(shapeRow(row, side)) === 'straight' && modeForSet(row, entry.target) === 'reps')
 
 // Compare the sequence through this ordinary row; added later sets do not affect it.
-function workShape(entry: Entry, ordinal: number) {
+function workShape(entry: Entry, ordinal: number, side: Side | null) {
   const rows = entry.sets || []
-  const wanted = ordinaryRows(entry)[ordinal]
+  const wanted = ordinaryRows(entry, side)[ordinal]
   const stop = wanted ? rows.indexOf(wanted) : -1
   const target = entry.target
   const pyramid = target && isPyramid(target) ? Array.from({ length: ordinal + 1 }, (_, i) => pyramidTargetAt(target.pyramid, i)) : null
   return [pyramid, ...rows.slice(0, stop + 1).filter(row => !isWarmupRow(row))
-    .map(row => [modeForSet(row, entry.target), setType(row), !!row.cluster, isSideSet(row)])]
+    .map(row => {
+      const shape = shapeRow(row, side)
+      return [modeForSet(row, entry.target), setType(shape), !!shape.cluster, isSideSet(row)]
+    })]
 }
 
 function curveFor(ex: CatalogueEx) {
@@ -73,11 +81,16 @@ function effectiveLoad(S: State, workout: Workout, value: SetRow, mode: string) 
   return load > 0 ? load : null
 }
 
-function comparablePlace(S: State, w: Workout, e: Entry, id: string) {
-  if (isGymSplit(S, id)) return true // already filtered by the native gymSplitView
-  const here = contextOf(S, id)
-  const there = entryContext(w, e)
-  return here.gym === there.gym && (matchesContext(there, here) || (!here.brand && !there.brand))
+function occurrencePosition(S: State, w: Workout, entry: Entry, rid: string | null) {
+  const plan = entry.planned
+  const first = plan && typeof plan === 'object' && 'first' in plan ? plan.first : undefined
+  if (first === true) return 'first'
+  const slots = S.routines?.find(r => r.id === rid)?.ex?.filter(slot => slot.id === entry.id)
+  // Finish can omit either twin. A saved "later" (or missing stamp) cannot tell them apart.
+  if (slots && slots.length > 1) return 'ambiguous'
+  // A unique slot can be first on its own day and later after another routine.
+  if (slots?.length === 1 && rid && w.routineIds && w.routineIds.indexOf(rid) > 0) return null
+  return first === false ? 'later' : null
 }
 
 const hasBands = (S: unknown, entry: Entry, row: SetRow, value: SetRow) =>
@@ -91,8 +104,7 @@ function currentForecastRow(S: State, entryIndex: number, rowIndex: number, side
   if (!active || !entry || !row || !ex || entryExcluded(active, entry) || active.editingWorkoutId || active.backfill) return null
   const value = side ? row.sides?.[side] : row
   if (!value || value.done || isSideSet(row) !== !!side || hasBands(S, entry, row, value)) return null
-  if (side && (isDropSet(value) || isRestPauseSet(value))) return null
-  const ordinal = ordinaryRows(entry).indexOf(row)
+  const ordinal = ordinaryRows(entry, side).indexOf(row)
   const mode = loadMode(entry, ex, value)
   const at = forecastStart(active)
   if (ordinal < 0 || !mode || !Number.isFinite(at)) return null
@@ -122,28 +134,36 @@ export function estimatedRepsForRow(S: State, entryIndex: number, rowIndex: numb
   const id = entry.id
   let rid = current.rid
   let selected = rid != null
+  let position = occurrencePosition(S, active, entry, rid)
+  if (position === 'ambiguous') return null
   const curve = curveFor(ex)
   const meaning = isBellEx(ex) ? entryDbLoad(entry) : 'as'
-  const shape = JSON.stringify(workShape(entry, ordinal))
+  const shape = JSON.stringify(workShape(entry, ordinal, side))
   const history: Workout[] = gymSplitView(S, id).workouts || []
   // gymSplitView preserves workout order but can remove entries carrying routine IDs.
-  const sessions = history.map((w, i) => ({ w, original: S.workouts[i] }))
+  const sessions = history.map((w, i) => ({ w, original: S.workouts[i]! }))
     .filter(({ w }) => (active.id == null || w.id !== active.id) &&
       workoutAt(w) < at && workoutAt(w) >= at - 42 * DAY).sort((a, b) => workoutAt(b.w) - workoutAt(a.w))
   const estimates: (number | null)[] = []
+  const here = isGymSplit(S, id) ? null : contextOf(S, id)
+  let samplePlace = here
   for (const { w, original } of sessions) {
     const candidates = entriesForExercise(w, id).filter((e: Entry) => !selected || entryRoutineId(original, e) === rid)
     if (candidates.length !== 1) continue
     const old = candidates[0]
-    if (entryExcluded(w, old) || !comparablePlace(S, w, old, id)) continue
+    if (entryExcluded(w, old)) continue
+    const there = entryContext(w, old)
+    if (here && (here.gym !== there.gym || ((here.brand || there.brand) && !matchesContext(there, here)))) continue
+    const oldRid = entryRoutineId(original, old)
+    const oldPosition = occurrencePosition(S, original, old, oldRid)
+    if (oldPosition === 'ambiguous' || (position != null && oldPosition != null && position !== oldPosition)) continue
     const oldMeaning = entryDbLoad(old)
     if (oldMeaning !== meaning && (oldMeaning === 'as' || meaning === 'as')) continue
-    if (isBackoff(entry.target) !== isBackoff(old.target) || shape !== JSON.stringify(workShape(old, ordinal))) continue
-    const prior = ordinaryRows(entryAs(old, meaning))[ordinal]
+    if (isBackoff(entry.target) !== isBackoff(old.target) || shape !== JSON.stringify(workShape(old, ordinal, side))) continue
+    const prior = ordinaryRows(entryAs(old, meaning), side)[ordinal]
     if (!prior || isSideSet(prior) !== !!side) continue
     const actual = side ? prior.sides?.[side] : prior
     if (!actual) continue
-    if (side && (isDropSet(actual) || isRestPauseSet(actual))) continue
     // Native ADP proof (progression.js validLoad): an unverified log is never factual, and an ADP
     // zero without its explicit-edit stamp is a missing load, not a measured one. Legacy rows from
     // before ADP carry no plan and stay valid.
@@ -151,23 +171,30 @@ export function estimatedRepsForRow(S: State, entryIndex: number, rowIndex: numb
     if (actual.adpUnverified === true || (typeof completedAt === 'number' && completedAt > at) || (typeof w.end === 'number' && w.end > at)) continue
     if (actual.w === 0 && actual.adpZero !== true && old?.planned?.policy === 'adp') continue
     if (actual.done !== true || typeof actual.r !== 'number' || !Number.isFinite(actual.r) || actual.r <= 0 || hasBands({}, old, prior, actual) || loadMode(old, ex, actual) !== mode) continue
+    const combined = !side && isPerSide(old.target)
+    const reps = combined ? sideReps(actual.r) : actual.r
+    if (combined && !Number.isInteger(reps)) continue
     const oldLoad = effectiveLoad(S, w, actual, mode)
     if (oldLoad === null) continue
     // Never pool distinct routine slots when the current workout has no known slot.
-    if (!selected) { rid = entryRoutineId(original, old); selected = true }
-    const estimate = mode === 'bodyweight' ? actual.r + 2 : estimateRepsAtLoad(actual.r, oldLoad, load, curve)
+    if (!selected) { rid = oldRid; selected = true }
+    position ??= oldPosition
+    // A blank at this gym can match either machine on its own, but cannot connect the two.
+    if (samplePlace && there.brand) {
+      if (samplePlace.brand && !matchesContext(there, samplePlace)) return null
+      samplePlace = there
+    }
+    const estimate = mode === 'bodyweight' ? reps + 2 : estimateRepsAtLoad(reps, oldLoad, load, curve)
     estimates.push(estimate)
     if (estimates.length === 3) break
   }
   const valid = estimates.filter((v): v is number => Number.isFinite(v)).sort((a, b) => a - b)
-  if (valid.length < 2) return null
-  const middle = Math.floor(valid.length / 2)
-  const mid = valid[middle]
-  if (mid === undefined) return null
-  if (valid.length % 2) return Math.round(mid)
-  const prev = valid[middle - 1]
-  if (prev === undefined) return null
-  return Math.round((prev + mid) / 2)
+  const [low, middle, high] = valid
+  if (low === undefined || middle === undefined) return null
+  const median = high === undefined ? (low + middle) / 2 : middle
+  // The inverse and forward interpolations can undershoot a half by 6.7e-15 reps.
+  const count = Math.round(median + 32 * Number.EPSILON)
+  return side ? count : count * repStep(entry.target)
 }
 
 // A widget has only one count and one load. Do not invent a split it cannot represent.

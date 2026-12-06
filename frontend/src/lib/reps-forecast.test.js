@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { canReplayRepForecast, estimatedRepsForRow, estimatedRepsForKeys } from './reps-forecast.ts'
 import { convertStateUnit } from './units.js'
 import { registerCustom } from './exercises.js'
+import { buildCombinedEntries } from './session-merge.js'
+import { buildCompletedWorkout } from './finish-workout.js'
+import { syncSideAggregate } from './workout-model.js'
 
 const day = 86400000
 const now = Date.UTC(2026, 11, 4, 12)
@@ -10,6 +13,7 @@ const entry = (sets, extra = {}) => ({ id: '0861', target: { mode: 'reps', sets:
 const session = (days, e, extra = {}) => ({ id: 'w' + days, start: now - days * day, entries: [e], ...extra })
 const state = (entries, history, extra = {}) => ({ unit: 'kg', active: { id: 'active', start: now, entries }, workouts: history, ...extra })
 const forecast = S => estimatedRepsForRow(S, 0, 0)
+const pair = (L, R) => syncSideAggregate({ sides: { L, R } })
 
 describe('estimated reps from comparable history', () => {
   it('uses the median of three most recent comparable observations without mutating state', () => {
@@ -40,6 +44,23 @@ describe('estimated reps from comparable history', () => {
       expect(forecast(S)).toBe(expected)
     },
   )
+  it.each([['0739', 82, 5, 84.5, 4], ['0025', 58.9, 15, 56.4, 19]])(
+    'rounds a mathematical half up at the final median for %s', (id, w, r, load, rounded) => {
+      const current = row(load, 8, false)
+      for (const days of [[1, 2], [1, 2, 3]]) {
+        const S = state([entry([current], { id })], days.map(d => session(d, entry([row(w, r)], { id }))))
+        for (const [change, expected] of [[1e-11, rounded - 1], [0, rounded], [-1e-11, rounded]]) {
+          current.w = load + change
+          expect.soft(forecast(S)).toBe(expected)
+        }
+      }
+    },
+  )
+  it('averages the two unrounded estimates', () => {
+    const S = state([entry([row(65, 8, false)])], [8, 9].map((r, i) => session(i + 1, entry([row(60, r)]))))
+    // 6.64… and 7.62… average to 7.13…; rounding them to 7 and 8 first would give 8.
+    expect(forecast(S)).toBe(7)
+  })
   it('needs two completed positive observations within 42 days', () => {
     const S = state([entry([row(60, 8, false)])], [
       session(43, entry([row(60, 12)])), session(1, entry([row(60, 12)])),
@@ -88,6 +109,20 @@ describe('estimated reps from comparable history', () => {
     expect(estimatedRepsForKeys(S, 0, 0, ['L','R'], 60)).toBe(27)
     expect(estimatedRepsForKeys(S, 0, 0, ['L','R','L'], 60)).toBeNull()
   })
+  it('reads a recorded both-sides total in comparable whole reps, never as a limb result', () => {
+    const target = { mode: 'reps', side: true }
+    const saved = total => [1, 2].map(d => buildCompletedWorkout(session(d, entry([row(60, total)], { target })), { end: now - d * day + 1000 }))
+    const S = state([entry([row(60, 8, false)])], saved(24))
+    expect.soft(forecast(S)).toBe(14)
+    S.workouts = saved(25)
+    expect.soft(forecast(S)).toBeNull()
+    S.workouts = saved(24)
+    S.active.entries[0].target = target
+    expect.soft(forecast(S)).toBe(28) // the scalar field itself asks for the total
+    S.active.entries = [entry([pair(row(60, 8, false), row(60, 8, false))], { target })]
+    expect(estimatedRepsForRow(S, 0, 0, 'L')).toBeNull()
+    expect(estimatedRepsForRow(S, 0, 0, 'R')).toBeNull()
+  })
   it('uses the native parent timestamp when a historical limb has no own stamp', () => {
     const sideRow = (done, at) => ({ w: 60, r: 24, done, at, sides: { L: row(60, 12, done), R: row(60, 12, done) } })
     const S = state([entry([sideRow(false)])], [
@@ -101,23 +136,36 @@ describe('estimated reps from comparable history', () => {
   })
   it('excludes a selected-side active dropset while keeping the ordinary opposite side', () => {
     const sideRow = (l, r, done = true) => ({ w: 60, r: l + r, done, sides: { L: row(60, l, done), R: row(60, r, done) } })
-    const active = { w: 60, r: 16, done: false, sides: { L: { ...row(60, 8, false), type: 'dropset', drops: [{ w: 50, r: 6 }] }, R: row(60, 8, false) } }
+    const active = pair({ ...row(60, 8, false), type: 'dropset', drops: [{ w: 50, r: 6 }] }, row(60, 8, false))
     const S = state([entry([active])], [
       session(1, entry([sideRow(10, 14)])), session(2, entry([sideRow(12, 16)])),
     ])
     expect(estimatedRepsForRow(S, 0, 0, 'L')).toBeNull()
     expect(estimatedRepsForRow(S, 0, 0, 'R')).toBe(17)
   })
-  it('excludes selected-side historical restpause and cluster while keeping the ordinary opposite side', () => {
-    const sideRow = (l, r, done = true) => ({ w: 60, r: l + r, done, sides: { L: row(60, l, done), R: row(60, r, done) } })
-    for (const extra of [{ type: 'restpause', clusters: [{ r: 4, restSec: 15 }] }, { type: 'restpause', cluster: true, clusters: [{ r: 4, restSec: 20 }] }]) {
-      const hist = { w: 60, r: 24, done: true, sides: { L: { ...row(60, 12, true), ...extra }, R: row(60, 12, true) } }
-      const S = state([entry([sideRow(8, 8, false)])], [
-        session(1, entry([hist])), session(2, entry([hist])),
-      ])
-      expect(estimatedRepsForRow(S, 0, 0, 'L')).toBeNull()
-      expect(estimatedRepsForRow(S, 0, 0, 'R')).toBe(14)
-    }
+  it.each([
+    { type: 'dropset', drops: [{ w: 50, r: 6 }] },
+    { type: 'restpause', clusters: [{ r: 4, restSec: 15 }] },
+    { type: 'restpause', cluster: true, clusters: [{ r: 4, restSec: 20 }] },
+  ])('reads the ordinary limb of an aggregate marked $type', extra => {
+    const hist = pair({ ...row(60, 12), ...extra }, row(60, 12))
+    const target = { side: true, mode: 'reps' }
+    const S = state([entry([pair(row(60, 8, false), row(60, 8, false))], { target })],
+      [1, 2].map(d => session(d, entry([hist], { target }))))
+    expect(hist.type).toBe(extra.type)
+    expect(estimatedRepsForRow(S, 0, 0, 'L')).toBeNull()
+    expect(estimatedRepsForRow(S, 0, 0, 'R')).toBe(14)
+  })
+  it('keeps skipped limb positions and compares the selected limb’s special-set prefix', () => {
+    const next = pair(row(60, 8, false), row(60, 8, false))
+    const burst = { ...row(60, 6), type: 'restpause', clusters: [{ r: 2 }] }
+    const S = state([entry([pair(burst, row(60, 8, false)), next])], [1, 2].map(d =>
+      session(d, entry([pair({ ...burst, cluster: true }, row(60, 10, false)), pair(row(60, 12), row(60, 14))]))))
+    expect(estimatedRepsForRow(S, 0, 0, 'R')).toBeNull()
+    expect(estimatedRepsForRow(S, 0, 1, 'R')).toBe(16)
+    expect(estimatedRepsForRow(S, 0, 1, 'L')).toBeNull()
+    S.active.entries[0].sets[0] = structuredClone(next) // no intensifier on either limb today
+    expect(estimatedRepsForRow(S, 0, 1, 'R')).toBe(16)
   })
   it('does not use a warmup, a completed active row or zero external load', () => {
     const history = [1, 2].map(d => session(d, entry([row(60, 12)])))
@@ -139,6 +187,61 @@ describe('estimated reps from comparable history', () => {
     expect(forecast(S)).toBeNull()
     S.workouts = S.workouts.map(w => ({ ...w, gym: { id: 'here' } }))
     expect(forecast(S)).toBe(14)
+  })
+  it('keeps known machine brands apart with Per gym off and preserves the opted-in gym view', () => {
+    const gym = { id: 'g' }
+    const saved = (d, r, brand) => buildCompletedWorkout(session(d, entry([row(60, r)]), { gym }),
+      { end: now - d * day + 1000, brandFor: () => brand })
+    const settings = { split: false, brands: {} }
+    const S = state([entry([row(60, 8, false)])], [saved(1, 10, 'Alpha'), saved(2, 14, 'Beta')], { exGym: { '0861': settings } })
+    S.active.gym = gym
+    expect.soft(forecast(S)).toBeNull()
+    settings.split = true
+    expect(forecast(S)).toBe(14)
+    settings.split = false
+    S.workouts = [saved(1, 10, 'Alpha max'), saved(2, 14, '  ALPHA   Max ')]
+    expect(forecast(S)).toBe(14)
+    S.workouts = [saved(1, 10, 'Alpha'), saved(2, 12, ''), saved(3, 14, 'Beta')]
+    expect(forecast(S)).toBeNull()
+    settings.brands.g = 'Alpha'
+    expect(forecast(S)).toBe(13) // 10 and 12; the known Beta is not comparable
+  })
+  it('does not substitute a later-only saved occurrence for the first of a repeated routine exercise', () => {
+    const slot = { id: '0861', sets: 1, reps: 8, weight: 60 }
+    const routine = { id: 'r', prog: 'off', ex: [slot, slot] }
+    const S = state([], [], { routines: [routine] })
+    const build = () => buildCombinedEntries(S, ['r']).entries
+    const saved = (d, index, reps) => {
+      const entries = build()
+      Object.assign(entries[index].sets[0], { r: reps, done: true })
+      return buildCompletedWorkout({ ...session(d), entries, routineIds: ['r'] }, { end: now - d * day + 1000 })
+    }
+    S.active.entries = [build()[0]]
+    S.workouts = [1, 2].map(d => saved(d, 1, 18))
+    expect(S.workouts[0].entries.map(e => e.planned.first)).toEqual([false])
+    expect.soft(forecast(S)).toBeNull()
+    expect.soft(forecast({ ...S, routines: [] })).toBeNull()
+    S.workouts = [1, 2].map(d => saved(d, 0, 12))
+    expect(forecast(S)).toBe(14)
+    // Both twins are later when a different exercise leads. Finish can omit either twin.
+    routine.ex = [{ ...slot, id: '0025' }, slot, slot]
+    S.active.entries = [build()[1]]
+    S.workouts = [1, 2].map(d => saved(d, 2, 18))
+    expect(forecast(S)).toBeNull()
+  })
+  it('recognizes a unique routine slot when combining routines changes the whole-session first marker', () => {
+    const slot = { id: '0861', sets: 1, reps: 8, weight: 60 }
+    const S = state([], [], { routines: ['a', 'b'].map(id => ({ id, prog: 'off', ex: [slot] })) })
+    const build = ids => buildCombinedEntries(S, ids).entries
+    for (const [current, past] of [[['a'], ['b', 'a']], [['b', 'a'], ['a']]]) {
+      S.active = { ...S.active, routineIds: current, entries: build(current) }
+      S.workouts = [1, 2].map(d => {
+        const entries = build(past)
+        for (const e of entries) Object.assign(e.sets[0], { r: e.rid === 'a' ? 12 : 18, done: true })
+        return buildCompletedWorkout({ ...session(d), entries, routineIds: past }, { end: now - d * day + 1000 })
+      })
+      expect(estimatedRepsForRow(S, current.indexOf('a'), 0)).toBe(14)
+    }
   })
   it('keeps original routine identity when gym filtering removes a labelled occurrence', () => {
     const id = '0861'
