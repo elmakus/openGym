@@ -4,6 +4,7 @@ import { parseHTML } from 'linkedom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CoachChat from './CoachChat.jsx'
 import { resolvePending } from '../lib/coach-api.js'
+import { confirmSheet } from '../sheets.jsx'
 import { CONSENT_VERSION } from '../lib/coach.js'   // the consent a fixture grants is the current one, whatever its number
 import { effectiveRoutine } from '../lib/history.js'
 import { todayISO } from '../lib/format.js'
@@ -71,6 +72,12 @@ const bundle = week => ({
   customEx: [],
 })
 const everyDay = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, 'x1']))
+
+const target = { routineId: 'x1', exId: '0001' }
+const storedChanges = [
+  { id: 'a', type: 'sets', target, before: 3, after: 4, why: 'Ready for another set' },
+  { id: 'b', type: 'target-rir', target, before: null, after: { rirMin: 1, rirMax: 3 }, why: 'Keep a reserve' }
+]
 
 const state = () => ({
   unit: 'kg', lang: 'en', customEx: [], workouts: [], bodyweight: [], exWeights: {},
@@ -226,6 +233,44 @@ describe('the Coach chat', () => {
     expect(mocks.S.coach.chat.at(-1).ref).toBe(mocks.S.coach.log.at(-1).id)
     await click(recap)
     expect(mocks.openSheet).toHaveBeenCalled()
+  })
+
+  it('lets the user dismiss an unexpired review with an unsupported change and ask again', async () => {
+    const S = state()
+    S.routines = bundle(everyDay).routines
+    const before = structuredClone(S.routines)
+    await mount({ id: 'old', kind: 'review', expiresAt: Date.now() + 86400000, changes: storedChanges }, null, { S })
+    expect(byText(/^Apply/)).toBeUndefined()
+    expect(container.querySelector('[role="checkbox"]')).toBeNull()
+    expect(container.textContent).toContain('That proposal can’t be read.')
+    expect(container.textContent).not.toMatch(/target-rir|rirMin|rirMax/)
+    await click(byText(/^Dismiss all$/))
+    await act(async () => { confirmSheet.mock.lastCall[0].onConfirm() })
+    expect(resolvePending).toHaveBeenCalledWith({ id: 'old', dismissed: true })
+    expect(S.routines).toEqual(before)
+    expect(S.coach.snapshots).toHaveLength(0)
+    await act(async () => { root.render(<CoachChat />) })
+    expect(byText(/^Review my training$/)).toBeTruthy()
+  })
+
+  it('shows historical decisions without exposing an unsupported operation in the recap or detail', async () => {
+    const S = state()
+    S.coach.log.push({ id: 'l1', kind: 'review', at: 1, decisions: [
+      { ...storedChanges[0], status: 'rejected' }, { ...storedChanges[1], status: 'accepted' }
+    ] })
+    S.coach.chat.push({ id: 'm1', role: 'coach', kind: 'applied', ref: 'l1' })
+    const history = structuredClone(S.coach.log)
+    await mount(null, null, { S })
+    const recap = container.querySelector('.recap')
+    expect(recap.textContent).toContain('1 accepted · 1 declined')
+    expect(recap.textContent).not.toContain('target-rir')
+    await click(recap)
+    await act(async () => { root.render(mocks.openSheet.mock.lastCall[0]()) })
+    expect(container.textContent).not.toMatch(/target-rir|rirMin|rirMax/)
+    expect(container.textContent).toContain('Accepted')
+    expect(container.textContent).toContain('Declined')
+    expect([...container.querySelectorAll('.pcard-chg-v .tag')].map(el => el.textContent)).toEqual(['3', '4'])
+    expect(S.coach.log).toEqual(history)
   })
 
   it('shows a debrief with its score ring and files it on "Got it"', async () => {

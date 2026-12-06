@@ -28,7 +28,7 @@ import ChatInput from '../components/ChatInput.jsx'
 import {
   coachAvailable, hasConsent, emptyCoach, appendChat, recordTiming, estimateMs, profileLines,
   markStale, applicable, applyChangeSet, applyCreatedPlan, recordDismissal, recordDebrief, decisionBody, logEntry,
-  changeTitle, changeValues, changeMeaning, exName, canRevert, revertLast
+  CHANGE_TYPES, changeTitle, changeValues, changeMeaning, exName, canRevert, revertLast
 } from '../lib/coach.js'
 import { AdaptProposal, adaptTitle } from '../components/WorkoutCoachSheet.jsx'
 import { insightsFor, sessionInsights } from '../lib/coach-insights.js'
@@ -449,6 +449,8 @@ const RoutineBlock = ({ r, unit, speedUnit }) => <div className="pcard-rt">
 
 /* ---------------------------------- a review ---------------------------------- */
 
+const supportedChange = c => CHANGE_TYPES.includes(c.type)
+
 function ReviewCard({ p, S, update, toast, refresh }) {
   const marked = useMemo(() => markStale(p, S), [p, S])
   const usable = applicable(marked)
@@ -475,6 +477,12 @@ function ReviewCard({ p, S, update, toast, refresh }) {
       resolvePending({ id: p.id, dismissed: true }).catch(() => {}).finally(refresh)
     }
   })
+
+  // A saved review can outlive a change type. Apply validates the whole card, even for a subset.
+  if (!marked.changes.every(supportedChange)) return <Bubble role="coach">
+    <p>{t('That proposal can’t be read.')}</p>
+    <Button onClick={discard}>{t('Dismiss all')}</Button>
+  </Bubble>
 
   return <div className="msg coach" style={{ maxWidth: '100%', width: '100%' }}>
     <div className="pcard">
@@ -516,6 +524,9 @@ function ReviewCard({ p, S, update, toast, refresh }) {
 }
 
 function ChangeRow({ c, S, stale, badge, children }) {
+  if (!supportedChange(c)) return <div className="pcard-chg">
+    <div className="grow">{changeTitle(c, S)}</div>{badge}
+  </div>
   const vals = changeValues(c, S)
   return <div className={'pcard-chg' + (stale ? ' stale' : '') + (c.status === 'rejected' ? ' declined' : '')}>
     <div className="grow">

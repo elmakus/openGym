@@ -740,7 +740,7 @@ export function changeTitle(c, S) {
     case 'week': return Number.isInteger(c.target?.weekday) ? t('{0}: what’s planned', t(DAYN[c.target.weekday])) : t('Change what’s planned on one day')
     case 'warmup': return t('{0}: warm-ups', ex)
     case 'programme': return c.target?.programmeId ? t('Revise programme “{0}”', c.after?.name || '') : t('New programme “{0}”', c.after?.name || '')
-    default: return c.type
+    default: return t('Not available on this device')
   }
 }
 
