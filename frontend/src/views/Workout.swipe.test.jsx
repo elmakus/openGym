@@ -7,6 +7,7 @@ import Workout, { deleteActiveSet, undoDeleteSet, copyActiveSet, removeActiveExe
 import { DEF, useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { beginWorkout } from '../sheets.jsx'
+import { editCompletedSession } from '../lib/session-edit.js'
 import { menuItemsOf } from '../lib/menu-items.js'
 import { closeOpenRow } from '../lib/use-swipe-row.js'
 import { liveActionEvent, applyLiveEvents } from '../lib/live-activity.js'
@@ -233,6 +234,30 @@ describe('removing a set, and Undo', () => {
     act(() => useUI.getState().runToastAction())
     expect(sets()).toEqual([row(80, true), drop, row(80)])
     expect(useUI.getState().setFlash).toMatchObject({ idx: 0, i: 1 })
+  })
+
+  it('restores the original logged history row when its unticked copy shares the SID', () => {
+    const logged = row(37.5, true, { sid: 'original', r: 0, rir: 0, at: 60 })
+    const other = row(42.5, true, { sid: 'other', r: 7, at: 70 })
+    const S = clone(DEF)
+    S.workouts = [{ id: 'saved', d: '2026-10-06', name: 'History', duration: 60, entries: [entry('0025', [logged, other])] }]
+    editCompletedSession(S, 'saved')
+    useStore.setState({ S, user: null, ready: true })
+
+    expect(copyActiveSet(0, 0)).toBe(true)
+    expect(sets()[1]).toMatchObject({ sid: 'original', done: false })
+    const untickedCopy = clone(sets()[1])
+    expect(deleteActiveSet(0, 0, { editing: true })).toBe(true)
+    const action = useUI.getState().toastAction.run
+    act(() => useUI.getState().runToastAction())
+    expect(sets()).toHaveLength(3)
+    expect(sets()[0]).toEqual(logged)
+    // Even a retained old callback must not put the original in twice.
+    act(() => action())
+    expect(sets()).toHaveLength(3)
+
+    const saved = useStore.getState().saveHistoryEdit()
+    expect(saved.entries[0].sets).toEqual([logged, untickedCopy, other])
   })
 
   it('numbers a warm-up as a warm-up', () => {

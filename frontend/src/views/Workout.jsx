@@ -1259,7 +1259,11 @@ export function undoDeleteSet(token, opened = { id: token.activeId }) {
   if (at >= 0 && 'ownerSid' in token) {
     if (token.ownerSid) at = uniqueRowBySid(A, token.ownerSid, token.entryId)?.[0] ?? -1
     else if (opened.entries?.[token.idx] !== A.entries[at] && (!token.uniqueExercise || A.entries.filter(en => en.id === token.entryId).length !== 1)) at = -1
-    if (rows.some(row => rowBySid(A, row.sid))) at = -1
+    // The saved-workout editor deliberately does not assign new SIDs to unticked copies.
+    // An immediate Undo on the unchanged ordinary editor entry may restore its original.
+    const sameHistoryEntry = A.editingWorkoutId && at >= 0 && A.entries[at].planned?.policy !== 'adp'
+      && opened.entries?.[token.idx] === A.entries[at]
+    if (!sameHistoryEntry && rows.some(row => rowBySid(A, row.sid))) at = -1
   }
   if (at < 0) { ui.toast(t('Too late, that one’s gone')); return false }
   const i = Math.min(token.i, A.entries[at].sets.length)
