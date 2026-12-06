@@ -2717,10 +2717,8 @@ function ActiveWorkout() {
   // is the rest's start.
   const liveToggleRef = useRef(toggle)
   liveToggleRef.current = toggle
-  // Log set from the notification, the Lock Screen or the Home Screen widget names a row, not a
-  // side. On a per-side row that tick has to be its open sides' own ticks: a bare toggle marked the
-  // row done with R still open, so the screen showed R unticked while the notification moved on
-  // to the next set (QA66).
+  // A live or Home Screen Log ticks the selected open limbs. A bare toggle marked the row done
+  // with R still open, so the screen showed R unticked while the notification moved on (QA66).
   const tickRowRef = useRef(null)
   tickRowRef.current = (idx, i, opts) => {
     const row = useStore.getState().S.active?.entries?.[idx]?.sets?.[i]
@@ -2753,11 +2751,10 @@ function ActiveWorkout() {
   // Log set on the Home Screen widget: the same tick, once the widget's numbers are in the row
   // (lib/widget-logger.js puts them there first).
   useEffect(() => bindWidgetActions({
-    setDone: (idx, i, { at, beforeTick }) => {
+    setDone: (idx, i, { at, beforeTick, sides }) => {
       const A = useStore.getState().S.active
       if (!A || A.editingWorkoutId || A.entries?.[idx]?.sets?.[i]?.done) return
-      tickRowRef.current(idx, i, { quiet: true, beforeTick, loggedAt: beforeTick ? at : undefined })
-      if (at) mutEntry(idx, en => { const set = en.sets[i]; if (set?.done) set.at = at })
+      tickRowRef.current(idx, i, { quiet: true, beforeTick, sides, loggedAt: at })
     },
   }), [])
   useEffect(() => bindLiveActions({

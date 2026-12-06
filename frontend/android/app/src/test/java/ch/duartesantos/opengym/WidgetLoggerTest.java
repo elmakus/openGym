@@ -182,6 +182,32 @@ public class WidgetLoggerTest {
     }
 
     @Test
+    public void aWeightSteppedFrom65IsNotReinterpretedOnTheOpenRightLadder() throws Exception {
+        JSONObject lg = logger();
+        JSONObject row = lg.getJSONArray("sets").getJSONObject(0).put("sid", "late-pair");
+        row.put("w", new JSONObject("{\"v\":[62.5,65,67.5,70,72.5],\"t\":[\"62.5 kg\",\"65 kg\",\"67.5 kg\",\"70 kg\",\"72.5 kg\"],\"i\":1}"));
+        JSONObject draft = press(lg, null, "w+", "left", 1, null);
+        assertEquals("67.5 kg", WidgetLogger.view(lg, draft).wText);
+
+        JSONObject right = logger();
+        JSONObject open = right.getJSONArray("sets").getJSONObject(0).put("sid", "late-pair");
+        open.put("w", new JSONObject("{\"v\":[57.5,60,62.5,65,67.5],\"t\":[\"57.5 kg\",\"60 kg\",\"62.5 kg\",\"65 kg\",\"67.5 kg\"],\"i\":1}"));
+        open.getJSONObject("r").put("sides", "R").put("open", 9);
+        JSONObject refreshed = WidgetLogger.stateFor(right, draft);
+        assertEquals("60 kg", WidgetLogger.view(right, refreshed).wText);
+        JSONObject[] event = new JSONObject[1];
+        press(right, draft, "log", "untouched", 2, event);
+        assertFalse(event[0].has("w"));
+        refreshed = press(right, refreshed, "w+", "right", 3, null);
+        for (int i = 0; i < 9; i++) refreshed = press(right, refreshed, "r-", "down", 4, null);
+        press(right, refreshed, "log", "right-log", 5, event);
+        assertEquals("late-pair", event[0].getString("sid"));
+        assertEquals("R", event[0].getString("rSides"));
+        assertEquals(62.5, event[0].getDouble("w"), 0);
+        assertEquals(0, event[0].getInt("r"));
+    }
+
+    @Test
     public void revealingPairDoesNotReplaceItsAsymmetricReps() throws Exception {
         JSONObject lg = logger();
         JSONObject row = lg.getJSONArray("sets").getJSONObject(0).put("sid", "lift");
