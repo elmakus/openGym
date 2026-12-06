@@ -56,7 +56,7 @@ import LinkSign, { showLinkSign } from '../components/LinkSign.jsx'
 import LiveCard from '../components/LiveCard.jsx'
 import Icon from '../components/Icon.jsx'
 import { Button, Check, NumberField } from '../components/ui.jsx'
-import { canConfirmAdpZero, defaultIncrement, weightIncrement, stepWeight, lastEntryForPlan } from '../lib/progression.js'
+import { canConfirmAdpZero, defaultIncrement, weightIncrement, stepWeight, lastEntryForPlan, policyFor, profileRule } from '../lib/progression.js'
 import { progressionGuidance } from '../lib/progression-copy.js'
 import { rpeAs } from '../lib/programmes.js'
 import { buildPlannedEntry, buildSessionEntry, plannedConfigOf, builtOutOfProgression } from '../lib/session-start.js'
@@ -2221,10 +2221,12 @@ function ActiveWorkout() {
         // A rebuilt occurrence keeps the scope and effort target its exposure was opened with; a
         // mid-session selector or target change belongs to the next exposure (PD-02, AR-08). Its
         // opener is built with those too, or a selector change would regrade today's plan.
-        const recordedScope = activeEntry.planned?.policy === 'adp' && full.prog === 'adp'
+        const keepsAdp = activeEntry.planned?.policy === 'adp'
+          && policyFor(full, activeRoutine, modeOf(full), activeRoutine ? profileRule(s) : 'off') === 'adp'
+        const recordedScope = keepsAdp
           && Object.hasOwn(activeEntry.planned, 'adpScope') && typeof activeEntry.planned.adpScope === 'string'
           ? activeEntry.planned.adpScope : null
-        const recordedGoal = activeEntry.planned?.policy === 'adp' && full.prog === 'adp'
+        const recordedGoal = keepsAdp
           && Object.hasOwn(activeEntry.planned, 'adpGoal') ? targetRirOf(activeEntry.planned.adpGoal) : null
         const savedGoal = targetRirOf(full)
         const frozenGoal = recordedGoal && (!savedGoal || savedGoal.rirMin !== recordedGoal.rirMin

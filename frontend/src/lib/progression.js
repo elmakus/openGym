@@ -30,7 +30,7 @@ import { usesBands, setBandsOf } from './bands.js'
 import { plateLoadsAround } from './plates.js'
 import { bodyLoadOf, bodyweightForAdp, recordedAdpBw } from './bw-load.js'
 import { exView, viewTarget, viewRow, storedWeight, profileUnit } from './ex-unit.js'
-import { dbLoadFor, historyAs, ownedWeightsFor, ownedKindFor, ownedUp, ownedDeload, ownedAround } from './dumbbells.js'
+import { dbLoadFor, historyAs, isBellEx, ownedWeightsFor, ownedKindFor, ownedUp, ownedDeload, ownedAround } from './dumbbells.js'
 import { frozenAdpValue } from '../../../api/weight-units.js'
 
 export const POLICIES = ['off', 'linear', 'greyskull', 'double', 'steady', 'triple', 'adp', 'undulating', 'density', 'ladder', 'time']
@@ -151,13 +151,15 @@ export function snapWeight(v, step) {
 // grid the sum is snapped to it, from one off the grid the step is simply added. Progression
 // uses the same rule (issue #175): a sled logged as 397 lb — its own weight plus plates — with
 // a 10 lb step goes to 407, not to the grid's 410.
-export function addStep(w, step, inc) {
+export function addStep(w, step, inc, preserveOffset = false) {
   const v = +w || 0
   // "On the grid" within a tenth (61.3 is 61.25 as one place stored it), or within a quarter of a
   // step finer than 0.4: with a 0.1 step everything is within a tenth of the grid.
   const onGrid = inc > 0 && Math.abs(v - Math.round(v / inc) * inc) <= Math.min(0.1, inc / 4) + 1e-9
   const next = v + step
-  return Math.max(0, onGrid ? snapWeight(next, inc) : roundToStep(next, Math.abs(step) || inc))
+  // An off-grid ADP anchor can need more places than the jump (29.75 + 2.5 = 32.25).
+  const precision = preserveOffset ? next : Math.abs(step) || inc
+  return Math.max(0, onGrid ? snapWeight(next, inc) : roundToStep(next, precision))
 }
 export function stepWeight(value, step, direction) {
   const v = Number(value) || 0
@@ -284,7 +286,7 @@ export function adpDecision({ weight, effectiveReps, repsMin, reps, step, owned 
       : assisted && knownBody ? Math.floor((bodyweight - weight - eps) / step) : Infinity
     candidates = limit < minStep ? [] : [Math.floor(n), Math.ceil(n)]
       .map(k => Math.max(minStep, Math.min(k, limit)))
-      .map(k => k === 0 ? base : addStep(base, dir * k * step, step))
+      .map(k => k === 0 ? base : addStep(base, dir * k * step, step, true))
   }
   const corrected = candidates
     .filter(w => Number.isFinite(w) && (w > 0 || (bodyLoad && w === 0)) && w >= floor
@@ -295,7 +297,7 @@ export function adpDecision({ weight, effectiveReps, repsMin, reps, step, owned 
     ...(corrected == null ? { why: [dir > 0 ? 'No heavier weight is available.' : 'No lighter weight is available.'] } : {}) }
 }
 
-function adpSupported(S, cfg) {
+export function adpSupported(S, cfg) {
   const weighted = adpBodyKind(cfg) === 'weighted'
   return modeOf(cfg) === 'reps' && !isBw(cfg)
     && (weighted ? bodyLoadOf(cfg.id)?.share === 1 : !isBodyweightEq(cfg.id) && isLoadedEq(cfg.id))
@@ -410,6 +412,7 @@ export function adpScopeNow(S) {
 }
 
 function adpLoadMatches(historical, cfg) {
+  if (dbLoadFor(null, historical) !== 'as' && !isBellEx(cfg.id)) return false
   return isPerSide(historical) === isPerSide(cfg) && adpBodyKind(historical) === adpBodyKind(cfg)
 }
 

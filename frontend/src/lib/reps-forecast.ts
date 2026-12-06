@@ -123,7 +123,7 @@ export function estimatedRepsForRow(S: State, entryIndex: number, rowIndex: numb
   let rid = current.rid
   let selected = rid != null
   const curve = curveFor(ex)
-  const meaning = entryDbLoad(entry)
+  const meaning = isBellEx(ex) ? entryDbLoad(entry) : 'as'
   const shape = JSON.stringify(workShape(entry, ordinal))
   const history: Workout[] = gymSplitView(S, id).workouts || []
   // gymSplitView preserves workout order but can remove entries carrying routine IDs.
@@ -136,7 +136,8 @@ export function estimatedRepsForRow(S: State, entryIndex: number, rowIndex: numb
     if (candidates.length !== 1) continue
     const old = candidates[0]
     if (entryExcluded(w, old) || !comparablePlace(S, w, old, id)) continue
-    if (isBellEx(ex) && entryDbLoad(old) !== meaning && (entryDbLoad(old) === 'as' || meaning === 'as')) continue
+    const oldMeaning = entryDbLoad(old)
+    if (oldMeaning !== meaning && (oldMeaning === 'as' || meaning === 'as')) continue
     if (isBackoff(entry.target) !== isBackoff(old.target) || shape !== JSON.stringify(workShape(old, ordinal))) continue
     const prior = ordinaryRows(entryAs(old, meaning))[ordinal]
     if (!prior || isSideSet(prior) !== !!side) continue

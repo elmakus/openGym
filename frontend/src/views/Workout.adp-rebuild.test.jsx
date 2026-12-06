@@ -11,6 +11,7 @@ import { useUI } from '../store/useUI.js'
 import { WEIGHT_ORIGIN_MANUAL } from '../lib/workout-model.js'
 import { menuItemsOf } from '../lib/menu-items.js'
 import { buildSessionEntries } from '../lib/session-start.js'
+import { buildCombinedEntries } from '../lib/session-merge.js'
 import { buildCompletedWorkout } from '../lib/finish-workout.js'
 
 vi.mock('../lib/sound.js', () => ({ prepareAudio: vi.fn(), beep: vi.fn(), vibrate: vi.fn(), alertBuzz: vi.fn(), unlock: vi.fn(), restOver: vi.fn() }))
@@ -102,9 +103,9 @@ const scopedEntry = (scope, goal = GOAL) => {
 
 // A finished exposure under one Last time means, so the opener visibly depends on the
 // exposure's recorded scope: 12@2 at the top of 8-12 earns one step only when it matches.
-function completedPrior(scope, goal = GOAL) {
+function completedPrior(scope, goal = GOAL, targetRirEnabled = true) {
   const routine = { id: 'r', ex: [{ ...ADP, id: '0025', ...goal }] }
-  const st = { unit: 'kg', targetRirEnabled: true, lastFrom: scope, workouts: [], routines: [routine] }
+  const st = { unit: 'kg', targetRirEnabled, lastFrom: scope, workouts: [], routines: [routine] }
   const built = buildSessionEntries(st, routine)[0]
   built.sets = [{ w: 50, r: 12, done: true, rir: goal.rirMax, at: 1 }]
   return buildCompletedWorkout({ id: 'prior', d: '2026-12-02', start: 1000, routineIds: ['r'], entries: [built] }, { end: 2000 })
@@ -243,6 +244,27 @@ describe('a settings save with live ADP', () => {
       expect(next.plan).toMatchObject({ policy: 'adp', kind: 'up', weight: 55 })
     }
   )
+
+  it.each([false, true])('keeps inherited routine scope through a set-count edit (Target RIR: %s)', async targetRirEnabled => {
+    const { prog, ...slot } = ADP
+    const routine = { id: 'r', prog, ex: [{ ...slot, id: '0025' }] }
+    const st = { unit: 'kg', lastFrom: 'routine', targetRirEnabled, routines: [routine], workouts: [completedPrior('routine', GOAL, targetRirEnabled)] }
+    const [opened] = buildCombinedEntries(st, ['r']).entries
+    expect(opened.sets[0].w).toBe(52.5)
+    await mount(null, opened, targetRirEnabled, st)
+    await act(async () => { useStore.getState().update(s => { s.lastFrom = 'any' }) })
+    const saved = await save({ ...opened.target, sets: 4 })
+    expect([saved.planned.adpScope, saved.sets.map(r => r.w)]).toEqual(['routine', [52.5, 52.5, 52.5, 52.5]])
+
+    await act(async () => { useStore.getState().update(s => { Object.assign(s.active.entries[0].sets[0], { done: true, r: 14, rir: 2 }) }) })
+    expect(rows()[1].w).toBe(57.5)
+    await undoAnchor()
+    expect(rows()[1].w).toBe(52.5)
+
+    const next = buildSessionEntries({ ...st, lastFrom: 'any', workouts: [...st.workouts, finishActive()] }, routine)[0]
+    expect(next.planned.adpScope).toBe('any')
+    expect(next.plan).toMatchObject({ kind: 'first', weight: 52.5 })
+  })
 
   it('builds the rebuilt opener under the exposure goal when a settings save changes it', async () => {
     await mount(null, scopedEntry('routine'), true, { workouts: [completedPrior('routine')] })

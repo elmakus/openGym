@@ -3,6 +3,38 @@ import { expect, it } from 'vitest'
 import { buildSnapshot, patchSetIn } from './watch-sync.js'
 import { buildCompletedWorkout } from './finish-workout.js'
 import { nextAdpPrescription, stampAdpAnchor } from './progression.js'
+import { buildSessionEntries } from './session-start.js'
+import { estimatedRepsForRow } from './reps-forecast.ts'
+import { registerCustom } from './exercises.js'
+
+it.each(['each', 'total'])('uses recorded %s loads for bells but not after a custom lift changes to a barbell', dbLoad => {
+  const id = 'c-bell-press'
+  const custom = { id, n: 'Press', bp: 'chest', eq: 'dumbbell', custom: true }
+  const slot = { id, prog: 'adp', sets: 1, reps: 12, repsMin: 8, weight: 20, inc: 2.5 }
+  const routine = { id: 'r', ex: [slot] }
+  const bells = { ...routine, ex: [{ ...slot, dbLoad }] }
+  const start = Date.UTC(2026, 11, 4, 12)
+  const S = { unit: 'kg', targetRirEnabled: true, routines: [routine], workouts: [] }
+  registerCustom([custom])
+  try {
+    const [bell] = buildSessionEntries(S, bells)
+    Object.assign(bell.sets[0], { done: true, r: 15, rir: 2 })
+    S.workouts = [2, 1].map(d => buildCompletedWorkout({
+      id: 'prior-' + d, start: start - d * 86400000, routineIds: ['r'], entries: [bell],
+    }, { end: start - d * 86400000 + 60000 }))
+    const before = structuredClone(S.workouts)
+    const opening = r => {
+      const entries = buildSessionEntries(S, r)
+      const active = { id: 'next', start, routineIds: ['r'], entries }
+      return [entries[0].sets[0].w, estimatedRepsForRow({ ...S, active }, 0, 0)]
+    }
+    expect(opening(bells)).toEqual([22.5, 13])
+    registerCustom([{ ...custom, eq: 'barbell' }])
+    expect(opening(routine)).toEqual([20, null])
+    expect(opening({ ...routine, ex: [{ ...slot, weight: 0 }] })).toEqual([0, null])
+    expect(S.workouts).toEqual(before)
+  } finally { registerCustom([]) }
+})
 
 it('keeps ADP prescription and completed facts independent of a revealed watch forecast', () => {
   const id = '0861'

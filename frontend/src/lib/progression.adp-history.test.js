@@ -198,6 +198,13 @@ describe('ADP scoped history identity', () => {
 describe('ADP effort and equipment identity', () => {
   const old = (goal, patch = {}) => state([workout('2026-01-01', [entry([row(50, 12)], { planned: plan({ ...patch, adpGoal: goal }) })])])
 
+  it.each([[1.25, 14, 32.25], [1.25, 6, 27.25], [2.5, 14, 32.25]])(
+    'keeps the %s kg steps relative to the actual 29.75 × %s', (inc, reps, expected) => {
+      const S = state([workout('2026-01-01', [entry([row(29.75, reps)])])])
+      const built = buildPlannedEntry(S, adp({ inc }), null)
+      expect(built.sets.map(r => r.w)).toEqual([expected, expected, expected])
+    })
+
   it('T65: implicit and explicit 0–2 match; another target, mode or an unknown history does not', () => {
     expect(nextAdpPrescription(old({ rirMin: 0, rirMax: 2 }), adp(), null).weight).toBe(52.5)
     expect(nextAdpPrescription(old({ rirMin: 0, rirMax: 2 }), adp({ rirMin: 0, rirMax: 2 }), null).weight).toBe(52.5)

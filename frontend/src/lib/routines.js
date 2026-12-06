@@ -1,7 +1,7 @@
 import { uid } from './format.js'
 import { defaultConfig, isBw, modeOf, MAX_PLANNED_WARMUPS, NOTE_MAX } from './history.js'
 import { isAssisted, isBodyweightEq, isCardio } from './exercises.js'
-import { sessionsFor, compatibleHistoryView, plannedOf, policyFor, profileRule } from './progression.js'
+import { sessionsFor, compatibleHistoryView, plannedOf, policyFor, profileRule, adpSupported } from './progression.js'
 import { isWarmupRow } from './workout-model.js'
 import { ownExerciseRest } from './supersetFlow.js'
 import { warmupModeOf, ownRowsOf, ownRowsFromSession, sameOwnRows } from './warmup-ramp.js'
@@ -165,13 +165,16 @@ export function replaceSlotExercise(slot, id, S, rid, first) {
     delete out.repsMax
   }
   if (isAssisted(old) !== isAssisted(id)) out.weight = 0
+  const mode = modeOf(out)
+  const routine = S?.routines?.find(r => r.id === rid)
+  const policy = policyFor(out, routine, mode, profileRule(S))
+  // ADP reads the replacement's own first work set at start. The old slot's load is not an explicit edit.
+  if (routine && !routine.excludeFromProgression && policy === 'adp' && adpSupported(S, out)) return { ...out, weight: 0 }
   // The session the next prescription will read for this slot (nextPrescription), so the weight
   // put here is the one that session was planned at: the restart rule then sees no edit and
   // holds at what was lifted, or the plan carries on from it. A session saved before plans were
   // stamped has no planned weight, and what was lifted in it is the nearest thing.
-  const mode = modeOf(out)
-  const routine = S?.routines?.find(r => r.id === rid)
-  const history = S && !routine?.excludeFromProgression && (routine || typeof first === 'boolean') ? compatibleHistoryView(S, out, { ...plannedOf(out), first, policy: policyFor(out, routine, mode, profileRule(S)) }) : S
+  const history = S && !routine?.excludeFromProgression && (routine || typeof first === 'boolean') ? compatibleHistoryView(S, out, { ...plannedOf(out), first, policy }) : S
   const last = history ? sessionsFor(history, id, out, rid).filter(s => s.mode === mode).at(-1) : null
   if (last) out.weight = last.planned?.weight ?? last.weight ?? 0
   return out
