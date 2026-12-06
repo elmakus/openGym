@@ -1,5 +1,13 @@
 // Persian UI strings. Keys are the English source strings.
 export default {
+  "Body weight was unavailable at the time of some workouts.": "وزن بدن در زمان بعضی از تمرین‌ها مشخص نبود.",
+  "Some sets cannot be compared from the logged reps, load or setup.": "بعضی ست‌ها را نمی‌توان بر اساس تعداد تکرار، بار یا شرایط اجرای ثبت‌شده مقایسه کرد.",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "وزنه‌ای که می‌توانید بلند کنید از روی اولین ست کاری بر حسب {0} تخمین زده می‌شود و میانهٔ مقادیر اولیه و اخیر با هم مقایسه می‌شوند. هر حرکت به چهار جلسهٔ تمرینی قابل مقایسه و هر عضله به دو حرکت قابل مقایسه نیاز دارد.",
+  "All time": "همهٔ زمان‌ها",
+  "Insufficient data": "دادهٔ ناکافی",
+  "Rising": "افزایشی",
+  "Falling": "کاهشی",
+  "Stable": "پایدار",
   "Autoregulated double progression": "پیشرفت دوگانه خودتنظیم",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "ست کاری اول بار را تعیین می‌کند. تکرارهای خارج از محدوده یک‌بار ست‌های دیگر را اصلاح می‌کنند و رسیدن به سقف محدوده، جلسه بعد را سنگین‌تر می‌کند.",
   "No heavier weight is available.": "وزنهٔ سنگین‌تری در دسترس نیست.",

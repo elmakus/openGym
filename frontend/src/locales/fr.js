@@ -1,5 +1,13 @@
 // French UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Body weight was unavailable at the time of some workouts.": "Le poids du corps n’était pas connu au moment de certaines séances.",
+  "Some sets cannot be compared from the logged reps, load or setup.": "Les répétitions, la charge ou les conditions d’exécution notées ne permettent pas de comparer certaines séries.",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "La première série de travail sert à estimer la charge que tu peux soulever en {0}. Les médianes du début et de la fin de la période sont comparées. Il faut quatre séances comparables par exercice et deux exercices comparables par muscle.",
+  "All time": "Tout l’historique",
+  "Insufficient data": "Données insuffisantes",
+  "Rising": "En hausse",
+  "Falling": "En baisse",
+  "Stable": "Stable",
   "Autoregulated double progression": "Double progression autorégulée",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "La première série de travail fixe la charge. Les répétitions hors de la plage corrigent une fois les autres séries, et le haut de la plage augmente la séance suivante.",
   "No heavier weight is available.": "Aucune charge plus lourde n’est disponible.",

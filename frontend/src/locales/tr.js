@@ -1,5 +1,13 @@
 // Turkish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Body weight was unavailable at the time of some workouts.": "Bazı antrenmanlar için o tarihteki vücut ağırlığı bilinmiyor.",
+  "Some sets cannot be compared from the logged reps, load or setup.": "Bazı setler, kaydedilen tekrar sayısı, yük veya antrenman koşullarına göre karşılaştırılamıyor.",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "İlk çalışma setine göre kaldırabileceğin yükü {0} cinsinden tahmin eder ve erken dönemle son dönemin medyanlarını karşılaştırır. Her egzersiz için karşılaştırılabilir dört antrenman, her kas için karşılaştırılabilir iki egzersiz gerekir.",
+  "All time": "Tüm zamanlar",
+  "Insufficient data": "Yetersiz veri",
+  "Rising": "Yükseliyor",
+  "Falling": "Düşüyor",
+  "Stable": "Sabit",
   "Autoregulated double progression": "Otoregüle çift ilerleme",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Yükü ilk çalışma seti belirler. Aralığın dışındaki tekrarlar diğer setleri bir kez düzeltir, aralığın üst sınırına ulaşmak sonraki antrenmanı ağırlaştırır.",
   "No heavier weight is available.": "Daha ağır bir ağırlık mevcut değil.",

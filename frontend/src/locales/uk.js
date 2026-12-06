@@ -1,5 +1,13 @@
 // Ukrainian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Body weight was unavailable at the time of some workouts.": "Для деяких тренувань невідома маса тіла на той момент.",
+  "Some sets cannot be compared from the logged reps, load or setup.": "Деякі підходи неможливо порівняти за записаною кількістю повторень, навантаженням або умовами виконання.",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "За першим робочим підходом оцінюється вага, яку ви можете підняти в {0}, і порівнюються медіани початкових і нещодавніх оцінок. Для вправи потрібні чотири порівнювані тренування, а для м’яза потрібні дві порівнювані вправи.",
+  "All time": "За весь час",
+  "Insufficient data": "Недостатньо даних",
+  "Rising": "Зростання",
+  "Falling": "Зниження",
+  "Stable": "Стабільно",
   "Autoregulated double progression": "Саморегульована подвійна прогресія",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Перший робочий підхід визначає вагу. Повтори поза діапазоном один раз коригують інші підходи, а досягнення верхньої межі підвищує вагу наступного тренування.",
   "No heavier weight is available.": "Важча вага недоступна.",

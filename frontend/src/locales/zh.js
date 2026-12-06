@@ -1,5 +1,13 @@
 // Simplified Chinese UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Body weight was unavailable at the time of some workouts.": "部分训练缺少当时的体重数据。",
+  "Some sets cannot be compared from the logged reps, load or setup.": "根据记录的次数、负荷或训练条件，无法比较部分训练组。",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "根据第一组正式组估算可举起的重量（{0}），并比较早期和近期的中位数。每个动作需要四次可比较的训练，每个肌群需要两个有可比数据的动作。",
+  "All time": "全部时间",
+  "Insufficient data": "数据不足",
+  "Rising": "上升",
+  "Falling": "下降",
+  "Stable": "稳定",
   "Autoregulated double progression": "自我调节双重渐进",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "第一组工作组决定重量。次数超出范围时只修正其余组一次，达到范围上限则下次训练加重。",
   "No heavier weight is available.": "没有可用的更重重量。",

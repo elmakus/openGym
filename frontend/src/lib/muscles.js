@@ -197,6 +197,18 @@ function canonicalUnique(values, legacy = false) {
   return out
 }
 
+/** Primary groups only: snapshots' combined muscleGroups may also contain secondaries. */
+export function primaryGroupsOf(entry) {
+  const ex = metadataOf(entry)
+  const parts = explicitPartsOf(ex)
+  const target = ex?.tg || ex?.mg
+  const secondary = parts?.secondary || (!ex?.tg ? smOf(ex) : [])
+  const fallback = secondary.map(canonicalMuscle).includes(canonicalMuscle(target)) ? [] : arrayOf(target)
+  const names = parts?.primary.length ? parts.primary : fallback
+  const groups = canonicalUnique(names, isLegacy(ex)).flatMap(expandSlug)
+  return MUSCLES.filter(m => groups.includes(m))
+}
+
 /** Canonical unique muscle groups, accepting new primary/secondary arrays and legacy fields. */
 export function muscleGroupsOf(entry) {
   const ex = metadataOf(entry)

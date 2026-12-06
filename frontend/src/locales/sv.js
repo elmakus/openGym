@@ -1,5 +1,13 @@
 // Swedish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Body weight was unavailable at the time of some workouts.": "Kroppsvikten var okänd vid vissa träningspass.",
+  "Some sets cannot be compared from the logged reps, load or setup.": "Vissa set går inte att jämföra utifrån de registrerade repetitionerna, belastningen eller träningsförhållandena.",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "Första arbetssetet ger en uppskattning av hur mycket du kan lyfta i {0}. Medianen från början jämförs med den senaste. Varje övning behöver fyra jämförbara träningspass och varje muskel två jämförbara övningar.",
+  "All time": "Hela perioden",
+  "Insufficient data": "Otillräckliga data",
+  "Rising": "Stigande",
+  "Falling": "Sjunkande",
+  "Stable": "Stabil",
   "Autoregulated double progression": "Autoreglerad dubbel progression",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Första arbetssetet bestämmer vikten. Reps utanför intervallet korrigerar de övriga seten en gång, och intervallets topp höjer nästa pass.",
   "No heavier weight is available.": "Ingen tyngre vikt finns tillgänglig.",

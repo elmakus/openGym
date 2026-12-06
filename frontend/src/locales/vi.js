@@ -1,5 +1,13 @@
 // Vietnamese UI strings. Generated for openGym.
 export default {
+  "Body weight was unavailable at the time of some workouts.": "Không có thông tin về cân nặng tại thời điểm diễn ra một số buổi tập.",
+  "Some sets cannot be compared from the logged reps, load or setup.": "Không thể so sánh một số hiệp dựa trên số lần lặp, mức tải hoặc điều kiện tập đã ghi.",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "Ước tính mức tạ bạn có thể nâng theo đơn vị {0} từ hiệp tập chính đầu tiên rồi so sánh trung vị của giai đoạn đầu và gần đây. Mỗi bài tập cần bốn buổi tập có thể so sánh với nhau, còn mỗi nhóm cơ cần hai bài tập có dữ liệu so sánh.",
+  "All time": "Toàn bộ thời gian",
+  "Insufficient data": "Không đủ dữ liệu",
+  "Rising": "Tăng",
+  "Falling": "Giảm",
+  "Stable": "Ổn định",
   "Autoregulated double progression": "Tăng tiến kép tự điều chỉnh",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Hiệp làm việc đầu tiên quyết định mức tạ. Số lần ngoài khoảng sẽ chỉnh các hiệp còn lại một lần, và chạm đỉnh khoảng sẽ tăng tạ cho buổi sau.",
   "No heavier weight is available.": "Không có mức tạ nặng hơn.",

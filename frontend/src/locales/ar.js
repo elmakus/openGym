@@ -1,5 +1,13 @@
 // Arabic UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Body weight was unavailable at the time of some workouts.": "لم يكن وزن الجسم متاحًا وقت بعض التمارين.",
+  "Some sets cannot be compared from the logged reps, load or setup.": "لا تكفي التكرارات أو الأوزان أو ظروف أداء التمرين المسجّلة لمقارنة بعض المجموعات.",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "يقارن الحمل المقدّر الذي يمكنك رفعه بوحدة {0}، باستخدام وسيط القيم المبكرة والحديثة من أول مجموعة عمل. يحتاج كل تمرين إلى أربع حصص تدريبية قابلة للمقارنة، وتحتاج كل عضلة إلى تمرينين قابلين للمقارنة.",
+  "All time": "كل الوقت",
+  "Insufficient data": "بيانات غير كافية",
+  "Rising": "صاعد",
+  "Falling": "هابط",
+  "Stable": "مستقر",
   "Autoregulated double progression": "التقدم المزدوج ذاتي التنظيم",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "تحدد المجموعة العاملة الأولى الحمل. التكرارات خارج النطاق تصحح المجموعات الأخرى مرة واحدة، وأعلى النطاق يرفع الجلسة التالية.",
   "No heavier weight is available.": "لا يتوفر وزن أثقل.",

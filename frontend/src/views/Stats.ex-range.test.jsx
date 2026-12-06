@@ -6,7 +6,14 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Stats from './Stats.jsx'
-import { pickFrom } from './stats-pick.test-util.js'
+import { pickFrom, pickerOptions } from './stats-pick.test-util.js'
+import { useUI } from '../store/useUI.js'
+import { fmtDate, isoOf } from '../lib/format.js'
+import Modals from '../components/Modals.jsx'
+import { buildCompletedWorkout } from '../lib/finish-workout.js'
+import { buildCombinedEntries } from '../lib/session-merge.js'
+import { registerCustom } from '../lib/exercises.js'
+import { setLang } from '../lib/i18n.js'
 
 const mocks = vi.hoisted(() => ({ charts: [], S: null }))
 vi.mock('../store/useStore.js', () => ({ useStore: selector => selector({ S: mocks.S }) }))
@@ -26,24 +33,189 @@ const DAY = 86400000
 const session = (ago, w) => {
   const start = Date.now() - ago * DAY
   return {
-    id: 'w' + ago, d: new Date(start).toISOString().slice(0, 10), start, end: start + 3600000, name: 'Push',
+    id: 'w' + ago, d: isoOf(new Date(start)), start, end: start + 3600000, name: 'Push',
     entries: [{ id: BENCH, target: { id: BENCH, sets: 2, reps: 5 }, sets: [{ w, r: 5, done: true }, { w, r: 4, done: true }] }],
   }
 }
 let root, host
-afterEach(() => { act(() => root.unmount()); host.remove(); mocks.charts = [] })
+afterEach(() => {
+  act(() => root.unmount())
+  useUI.getState().closeAll()
+  host.remove()
+  mocks.charts = []
+  if (vi.isFakeTimers()) vi.runOnlyPendingTimers()
+  vi.useRealTimers()
+})
 
-function mount(workouts) {
-  mocks.S = { body: 'male', effort: 'none', unit: 'kg', targetW: null, bodyweight: [], routines: [], exWeights: {}, workouts }
+function mount(workouts, extra = null, unit = 'kg') {
+  if (extra) vi.useFakeTimers() // Finish the sheet's delayed scroll restore before happy-dom goes away.
+  mocks.S = { body: 'male', effort: 'none', unit, targetW: null, bodyweight: [], routines: [], exWeights: {}, workouts }
   host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
-  act(() => root.render(<Stats />))
+  act(() => root.render(<><Stats />{extra}</>))
 }
 // The exercise card's chart (150 tall) is the last one drawn; Body weight's is 160 and Effort's 140.
 const exChart = () => mocks.charts.filter(c => c.h === 150).at(-1)
 const exCard = () => [...host.querySelectorAll('.card')].find(c => c.querySelector('h2')?.textContent === 'Exercise progress')
 const press = (scope, label) => act(() => [...scope.querySelectorAll('.seg button')].find(b => b.textContent === label).click())
+
+it('remembers the strength trends period and opens actual comparable dates and equipment', () => {
+  vi.useFakeTimers({ now: new Date(2026, 11, 6, 7) })
+  const slot = { id: '0289', sets: 1, reps: 5 }
+  const routines = [{ id: 'A', prog: 'off', ex: [slot] }, { id: 'B', prog: 'off', ex: [{ ...slot, dbLoad: 'each' }] }]
+  const workouts = [session(130, 60), session(120, 60), session(10, 65), session(3, 65)].map((w, i) => {
+    const gym = i < 2 ? { id: 'n', name: 'North' } : { id: 's', name: 'South' }
+    const { entries, routineIds } = buildCombinedEntries({ unit: 'lb', routines, workouts: [] }, [i < 2 ? 'A' : 'B'])
+    Object.assign(entries[0].sets[0], w.entries[0].sets[0])
+    return buildCompletedWorkout({ ...w, gym, entries, routineIds }, { end: w.end, brandFor: () => i < 2 ? 'Alpha' : 'Beta' })
+  })
+  mount(workouts, <Modals />, 'lb')
+  expect(workouts.map(w => w.d)).toEqual(['2026-07-29', '2026-08-08', '2026-11-26', '2026-12-03'])
+  const card = () => host.querySelector('[data-card="strength-trends"]')
+  const openChest = () => {
+    act(() => card().querySelector('button.lrow').click())
+    return host.querySelector('[role="dialog"][aria-label="Chest"]')
+  }
+  const options = pickerOptions(card(), 'Period')
+  expect(options).toHaveLength(25)
+  expect(options.slice(-2)).toEqual(['24 months', 'All time'])
+  expect(card().querySelector('[aria-label="Period: 3 months"]')).toBeTruthy()
+  expect(card().textContent).toContain('An exercise needs four comparable workouts')
+  expect(card().textContent).toContain('Exercises: 0/1')
+  expect(card().textContent).toContain('Insufficient data')
+  try {
+    const short = openChest()
+    expect(short.textContent).toContain('Compatible workouts: 2 of 4')
+    expect(short.textContent).toContain('26 Nov 2026, 3 Dec 2026')
+    expect(short.textContent).not.toContain('Jul 2026')
+    act(() => [...short.querySelectorAll('button')].find(b => b.textContent === 'Done').click())
+    pickFrom(card(), 'Period', 'All time')
+    act(() => root.render(null))
+    act(() => root.render(<><Stats /><Modals /></>))
+    expect(card().querySelector('[aria-label="Period: All time"]')).toBeTruthy()
+    expect(card().textContent).toContain('Exercises: 1/1')
+    expect(card().textContent).toContain('Insufficient data')
+    const all = openChest().textContent
+    expect(all).toContain('Rising · +8.3%')
+    expect(all).toMatch(/Equipment: dumbbell/i)
+    expect(all).not.toMatch(/North|South|Alpha|Beta/)
+    expect(all).toContain('Sessions: 4')
+    expect(all).toContain('29 Jul 2026, 8 Aug 2026 → 26 Nov 2026, 3 Dec 2026')
+    expect(all).toContain('Compares the estimated load you can lift in lb')
+    expect(all).not.toContain('Insufficient data')
+  } finally {
+    localStorage.removeItem('gym_strength_trends_months')
+    act(() => useUI.getState().closeAll())
+  }
+})
+
+function openTrendSheet(workouts) {
+  mount(workouts, <Modals />)
+  act(() => host.querySelector('[data-card="strength-trends"] button.lrow').click())
+  return host.querySelector('#modal-root [role="dialog"]')
+}
+
+it('shows saved local days in the selected month', () => {
+  vi.useFakeTimers({ now: new Date(2026, 2, 31, 18) })
+  const workouts = ['2026-02-27', '2026-02-28', '2026-03-01', '2026-03-28', '2026-03-31'].map(d => {
+    const start = +new Date(`${d}T15:00:00`)
+    return buildCompletedWorkout({ ...session(0, 60), id: d, d, start }, { end: start + 45 * 60000 })
+  })
+  mount(workouts, <Modals />)
+  try {
+    const card = host.querySelector('[data-card="strength-trends"]')
+    pickFrom(card, 'Period', '1 month')
+    act(() => card.querySelector('button.lrow').click())
+    const text = host.querySelector('#modal-root [role="dialog"]').textContent
+    expect(text).toContain('Sessions: 4')
+    expect(text).toContain('28 Feb 2026, 1 Mar 2026 → 28 Mar 2026, 31 Mar 2026')
+  } finally {
+    localStorage.removeItem('gym_strength_trends_months')
+    act(() => useUI.getState().closeAll())
+  }
+})
+
+function chestHistory(lifts) {
+  return [4, 3, 2, 1].map((ago, i) => ({ ...session(ago, 0), entries: lifts.map(([id, r, early, recent]) =>
+    ({ id, sets: [{ done: true, w: i < 2 ? early : recent, r }] })) }))
+}
+
+it('explains mixed gaps in the selected muscle and shows only comparable dates', async () => {
+  const workouts = chestHistory([[BENCH, 10, 60, 65], ['0017', 10, 20, 20], ['0015', 10, 20, 20]])
+  workouts[2].entries[1].sets[0].bands = ['red']
+  workouts[2].bw = 80
+  // Only one ordinary set of the second pull-up was performed.
+  for (const w of workouts) w.entries[2].sets[0].done = w === workouts[2]
+  await setLang('pl')
+  try {
+    mount(workouts, <Modals />)
+    const card = host.querySelector('[data-card="strength-trends"]')
+    const lats = [...card.querySelectorAll('button.lrow')].find(b => b.querySelector('.lrow-t').textContent === 'Najszersze grzbietu')
+    act(() => lats.click())
+    const sheet = host.querySelector('#modal-root [role="dialog"]')
+    expect(sheet.getAttribute('aria-label')).toBe('Najszersze grzbietu')
+    const rows = [...sheet.querySelectorAll('.card')]
+    expect(rows).toHaveLength(2)
+    const mixed = rows.find(r => /podciąganie nachwytem z asystą/i.test(r.querySelector('h3').textContent))
+    const sparse = rows.find(r => /podciąganie równoległym wąskim chwytem/i.test(r.querySelector('h3').textContent))
+    expect(mixed.textContent).toContain('Dla części treningów brakuje ówczesnej masy ciała.')
+    expect(mixed.textContent).toContain('Niektórych serii nie można porównać na podstawie zapisanych powtórzeń, obciążenia lub warunków wykonania.')
+    expect(mixed.textContent).toContain('Kompatybilne treningi: 0 z 4')
+    for (const w of workouts) expect(mixed.textContent).not.toContain(fmtDate(w.d, false, true))
+    expect(sparse.textContent).toContain('Kompatybilne treningi: 1 z 4')
+    expect(sparse.textContent).toContain(fmtDate(workouts[2].d, false, true))
+    expect(sparse.textContent).not.toContain('masy ciała')
+    expect(sparse.textContent).not.toContain('Niektórych serii')
+    expect(sheet.textContent).not.toContain('%')
+  } finally { await setLang('en') }
+})
+
+it.each([
+  ['+1.25%', [['0289', 5, 40, 40.5], ['3359', 12, 40, 40.5]], '+1.3%'],
+  ['-1.25%', [['0025', 10, 80, 79], ['0151', 10, 80, 79]], '-1.3%'],
+  ['-1.96%', [['0289', 5, 100, 98.04], ['3359', 12, 100, 98.04]], '-2.0%'],
+  ['rounded zero', [['0289', 5, 100, 99.96], ['3359', 12, 100, 100]], '0.0%'],
+])('shows consistent signed strength percentages for %s', (_, lifts, expected) => {
+  const sheet = openTrendSheet(chestHistory(lifts))
+  const label = `Stable · ${expected}`
+  expect([...sheet.querySelectorAll('.card p')].map(p => p.textContent)).toEqual([label, label])
+  expect(host.querySelector('[data-card="strength-trends"]').textContent).toContain(label)
+})
+
+it('classifies the muscle using the unrounded mean of +1.96% and +2.01%', () => {
+  const sheet = openTrendSheet(chestHistory([['0289', 5, 100, 101.96], ['3359', 12, 100, 102.01]]))
+  expect([...sheet.querySelectorAll('.card p')].map(p => p.textContent)).toEqual(['Stable · +2.0%', 'Rising · +2.0%'])
+  expect(host.querySelector('[data-card="strength-trends"]').textContent).toContain('Stable · +2.0%')
+})
+
+it('shows opposite assisted half-tenths and their unsigned group zero', () => {
+  const workouts = chestHistory([['0015', 10, 50, 50], ['0017', 10, 50, 51]])
+  const sheet = openTrendSheet(workouts.map((w, i) => ({ ...w, bw: i < 2 ? 90 : 90.5 })))
+  expect([...sheet.querySelectorAll('.card p')].map(p => p.textContent)).toEqual(['Stable · +1.3%', 'Stable · -1.3%'])
+  expect(host.querySelector('[data-card="strength-trends"]').textContent).toContain('Stable · 0.0%')
+})
+
+it('shows an exact -2% for the muscle and its exercises in the selected language', async () => {
+  const workouts = [49, 51, 48, 50].map((w, i) => ({ ...session(4 - i, w),
+    entries: ['0289', '3359'].map(id => ({ id, sets: [{ w, r: 15, done: true }] })) }))
+  await setLang('pl')
+  try {
+    const sheet = openTrendSheet(workouts)
+    const label = 'Spadek · -2,0%'
+    expect([...sheet.querySelectorAll('.card p')].map(p => p.textContent)).toEqual([label, label])
+    expect(host.querySelector('[data-card="strength-trends"]').textContent).toContain(label)
+  } finally { await setLang('en') }
+})
+
+it('keeps the spelling of a live custom exercise in the strength detail sheet', () => {
+  const w = session(1, 20)
+  w.entries[0].id = 'my-curl'
+  registerCustom([{ id: 'my-curl', n: 'am Turm DB', eq: 'dumbbell', primaries: ['biceps'] }])
+  try {
+    expect(openTrendSheet([w]).querySelector('h3').textContent).toBe('am Turm DB')
+  } finally { registerCustom([]) }
+})
 
 describe('Stats: exercise progress date range', () => {
   it('starts on All and cuts the top-set line to the picked range, Best staying all-time', () => {

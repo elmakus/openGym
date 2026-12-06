@@ -39,14 +39,16 @@ function workShape(entry: Entry, ordinal: number, side: Side | null) {
     })]
 }
 
-function curveFor(ex: CatalogueEx) {
+export function curveFor(ex: CatalogueEx) {
   if (isBuiltinEx(ex) && ex.eq === 'barbell' && ex.n === 'barbell bench press') return 'bench'
-  if (isBuiltinEx(ex) && (ex.eq === 'leverage machine' || ex.eq === 'sled machine') && typeof ex.n === 'string' && /\bleg press$/.test(ex.n)
-    && !/\b(?:one leg|single|alternate|assisted|calf|side)\b/.test(ex.n)) return 'leg'
+  if (isBuiltinEx(ex) && (ex.eq === 'leverage machine' || ex.eq === 'sled machine') && typeof ex.n === 'string') {
+    const name = ex.n.replace(/^(sled 45° leg press) \((?:side|back) pov\)$/, '$1')
+    if (/\bleg press$/.test(name) && !/\b(?:one leg|single|alternate|assisted|calf|side)\b/.test(name)) return 'leg'
+  }
   return 'general'
 }
 
-function loadMode(entry: Entry, ex: CatalogueEx, value: SetRow) {
+export function loadMode(entry: Entry, ex: CatalogueEx, value: SetRow) {
   const assisted = isAssisted(entry)
   const model = bodyLoadOf({ ...ex, assisted })
   if (assisted) return model?.share === 1 ? 'assisted' : null
@@ -57,13 +59,13 @@ function loadMode(entry: Entry, ex: CatalogueEx, value: SetRow) {
 }
 
 // The native workout clock advances start by the accumulated pause time.
-function forecastStart(workout: Workout): number {
+export function forecastStart(workout: Workout): number {
   const paused = typeof workout.pausedMs === 'number' && Number.isFinite(workout.pausedMs) ? Math.max(0, workout.pausedMs) : 0
   return workoutAt(workout) - paused
 }
 
 // Reuse the native prior-only lookup; frozen ADP evidence (including unknown) wins.
-function priorBodyweight(S: State, workout: Workout): number | null {
+export function priorBodyweight(S: State, workout: Workout): number | null {
   const bw = Object.hasOwn(workout, 'adpBw')
     ? recordedAdpBw(workout, profileUnit(S))
     : bodyweightForAdp(Number.isFinite(workout.start) ? { ...workout, start: forecastStart(workout) } : workout, S)

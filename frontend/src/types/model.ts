@@ -33,6 +33,10 @@ export interface SetRow {
   /** Metres, for carries and sleds. */
   m?: number | null
   done?: boolean
+  /** Time the row or limb was ticked complete. */
+  at?: Millis
+  adpZero?: boolean
+  adpUnverified?: boolean
   phase?: SetPhase | string
   /** Legacy warm-up flag, read only when `phase` is missing. */
   warmup?: boolean
@@ -55,6 +59,7 @@ export interface Entry {
   sets: SetRow[]
   /** What the session prescribed; older workouts have none. */
   target?: Partial<RoutineSlot> | null
+  planned?: { policy?: string; [key: string]: unknown }
   note?: string
   [key: string]: unknown
 }
@@ -66,9 +71,14 @@ export interface Workout {
   d: ISODate
   start?: Millis
   end?: Millis
+  /** Accumulated pause duration of the running clock. */
+  pausedMs?: number
+  editingWorkoutId?: string
   name?: string
   /** Body weight that day, when known. */
   bw?: number | null
+  /** Frozen ADP body weight; an explicit unknown also takes precedence over the log. */
+  adpBw?: number | { value: number; unit: WeightUnit } | null
   /** The routines it was started from; empty for freestyle. */
   routineIds?: string[]
   /** Before routineIds (one routine per session). */
@@ -86,6 +96,8 @@ export interface RoutineSlot {
   sets?: number
   reps?: number
   repsMin?: number
+  pyramid?: (number | 'max')[]
+  side?: boolean
   setsMax?: number
   sec?: number
   m?: number

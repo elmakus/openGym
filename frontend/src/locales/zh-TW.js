@@ -1,4 +1,12 @@
 export default {
+  "Body weight was unavailable at the time of some workouts.": "部分訓練缺少當時的體重資料。",
+  "Some sets cannot be compared from the logged reps, load or setup.": "部分組數無法根據記錄的次數、負荷或訓練條件進行比較。",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "根據第一組正式組估算可舉起的重量（{0}），並比較早期與近期的中位數。每個動作需要四次可比較的訓練，每個肌群需要兩個有可比資料的動作。",
+  "All time": "全部時間",
+  "Insufficient data": "資料不足",
+  "Rising": "上升",
+  "Falling": "下降",
+  "Stable": "穩定",
   "Autoregulated double progression": "自我調節雙重漸進",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "第一組工作組決定重量。次數超出範圍時只修正其餘組一次，達到範圍上限則下次訓練加重。",
   "No heavier weight is available.": "沒有可用的更重重量。",

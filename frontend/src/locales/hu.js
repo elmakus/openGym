@@ -1,5 +1,13 @@
 // Hungarian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Body weight was unavailable at the time of some workouts.": "Néhány edzésnél nem ismert az akkori testsúly.",
+  "Some sets cannot be compared from the logged reps, load or setup.": "Egyes sorozatok a rögzített ismétlésszám, terhelés vagy edzéskörülmények alapján nem hasonlíthatók össze.",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "Az első munkasorozatból becsüli meg, mennyi súlyt tudsz megemelni ({0}), és a korai és a legutóbbi értékek mediánját hasonlítja össze. Gyakorlatonként négy összehasonlítható edzés, izmonként két összehasonlítható gyakorlat szükséges.",
+  "All time": "Teljes időszak",
+  "Insufficient data": "Nincs elég adat",
+  "Rising": "Növekvő",
+  "Falling": "Csökkenő",
+  "Stable": "Stabil",
   "Autoregulated double progression": "Autoregulált dupla progresszió",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "A terhelést az első munkasorozat határozza meg. A tartományon kívüli ismétlések egyszer korrigálják a többi sorozatot, a tartomány tetején pedig a következő edzés emelkedik.",
   "No heavier weight is available.": "Nincs elérhető nehezebb súly.",

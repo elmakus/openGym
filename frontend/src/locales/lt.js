@@ -1,5 +1,13 @@
 // Lithuanian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Body weight was unavailable at the time of some workouts.": "Nežinomas kūno svoris kai kurių treniruočių metu.",
+  "Some sets cannot be compared from the logged reps, load or setup.": "Kai kurių serijų negalima palyginti pagal užfiksuotą pakartojimų skaičių, apkrovą ar atlikimo sąlygas.",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "Pagal pirmąją darbinę seriją įvertinama, kokį svorį galite pakelti ({0}), ir palyginamos ankstyvųjų bei naujausių įverčių medianos. Kiekvienam pratimui reikia keturių palyginamų treniruočių, o kiekvienam raumeniui – dviejų palyginamų pratimų.",
+  "All time": "Visas laikotarpis",
+  "Insufficient data": "Nepakanka duomenų",
+  "Rising": "Kyla",
+  "Falling": "Krinta",
+  "Stable": "Stabilu",
   "Autoregulated double progression": "Autoreguliuojama dviguba progresija",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Pirmasis darbinis setas nustato svorį. Pakartojimai už diapazono ribų vieną kartą pakoreguoja kitus setus, o pasiekus diapazono viršų kitas treniruotės svoris didėja.",
   "No heavier weight is available.": "Nėra didesnio svorio.",

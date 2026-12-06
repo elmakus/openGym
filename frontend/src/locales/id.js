@@ -1,5 +1,13 @@
 // Indonesian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Body weight was unavailable at the time of some workouts.": "Berat badan saat beberapa sesi latihan tidak diketahui.",
+  "Some sets cannot be compared from the logged reps, load or setup.": "Beberapa set tidak dapat dibandingkan berdasarkan repetisi, beban, atau kondisi latihan yang tercatat.",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "Membandingkan perkiraan beban yang dapat Anda angkat dalam {0}, menggunakan median awal dan terkini dari set kerja pertama. Setiap gerakan memerlukan empat sesi latihan yang dapat dibandingkan, dan setiap otot memerlukan dua gerakan yang dapat dibandingkan.",
+  "All time": "Sepanjang waktu",
+  "Insufficient data": "Data tidak cukup",
+  "Rising": "Meningkat",
+  "Falling": "Menurun",
+  "Stable": "Stabil",
   "Autoregulated double progression": "Progresi ganda autorregulasi",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "Set kerja pertama menentukan beban. Repetisi di luar rentang mengoreksi set lainnya sekali, dan bagian atas rentang menaikkan sesi berikutnya.",
   "No heavier weight is available.": "Tidak ada beban yang lebih berat.",

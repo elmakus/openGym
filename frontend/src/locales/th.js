@@ -1,5 +1,13 @@
 // Thai UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Body weight was unavailable at the time of some workouts.": "ไม่ทราบน้ำหนักตัว ณ เวลาที่ฝึกในบางครั้ง",
+  "Some sets cannot be compared from the logged reps, load or setup.": "บางเซตไม่สามารถเปรียบเทียบกันได้จากจำนวนครั้ง แรงต้าน หรือรูปแบบการฝึกที่บันทึกไว้",
+  "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "ประมาณน้ำหนักที่คุณยกได้ในหน่วย {0} จากเซตทำงานแรก แล้วเปรียบเทียบค่ามัธยฐานช่วงแรกกับช่วงล่าสุด แต่ละท่าต้องมีการฝึกที่เปรียบเทียบได้สี่ครั้ง และกล้ามเนื้อแต่ละส่วนต้องมีท่าฝึกที่เปรียบเทียบได้สองท่า",
+  "All time": "ตลอดช่วงเวลา",
+  "Insufficient data": "ข้อมูลไม่เพียงพอ",
+  "Rising": "เพิ่มขึ้น",
+  "Falling": "ลดลง",
+  "Stable": "คงที่",
   "Autoregulated double progression": "การเพิ่มน้ำหนักสองชั้นแบบปรับเอง",
   "The first work set sets the load. Reps outside the range correct the other sets once, and the top of the range raises the next session.": "เซ็ตทำงานแรกเป็นตัวกำหนดน้ำหนัก หากจำนวนครั้งอยู่นอกช่วงจะแก้ไขเซ็ตที่เหลือหนึ่งครั้ง และเมื่อถึงขอบบนของช่วงจะเพิ่มน้ำหนักในเซสชันถัดไป",
   "No heavier weight is available.": "ไม่มีน้ำหนักที่หนักกว่านี้ให้ใช้",
