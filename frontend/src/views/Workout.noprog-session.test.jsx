@@ -13,6 +13,11 @@ import { useUI } from '../store/useUI.js'
 import { editCompletedSession } from '../lib/session-edit.js'
 import { lastEntryFor } from '../lib/history.js'
 import { EXDB } from '../lib/exercises.js'
+import { addDeload } from '../lib/deload-cycle.js'
+import { estimatedRepsForRow } from '../lib/reps-forecast.ts'
+import { strengthTrends } from '../lib/strength-trends.ts'
+import { addExerciseToSession } from '../components/Nfc.jsx'
+import { beginWorkout, finishWorkoutNow } from '../sheets.jsx'
 
 vi.mock('../lib/sound.js', () => ({ prepareAudio: vi.fn(), beep: vi.fn(), chime: vi.fn(), vibrate: vi.fn(), alertBuzz: vi.fn(), unlock: vi.fn() }))
 vi.mock('../lib/api.js', () => ({ api: vi.fn(() => Promise.resolve({})), appBase: () => '/' }))
@@ -194,6 +199,114 @@ describe('don’t count the whole workout for progression', () => {
     const picker = useUI.getState().sheets.at(-1)
     act(() => picker.render(picker.close).props.onPick(EXDB.find(e => e.id === SQUAT), true))
     expect(active().entries.find(e => e.id === SQUAT).noProg).toBeUndefined()
+  })
+})
+
+describe('an accepted deload week', () => {
+  const bench = { id: BENCH, sets: 3, reps: 9, repsMin: 6, weight: 60, prog: 'adp' }
+  const hold = { id: ROW, mode: 'time', sets: 1, sec: 30 }
+  const state = () => useStore.getState().S
+  const reps = () => container.querySelector('input[aria-label="Set 1: Reps"]')
+
+  function start(ex) {
+    vi.setSystemTime(new Date('2026-11-25T12:00:00'))
+    const S = clone(DEF)
+    S.routines = [{ id: 'main', name: 'Main', prog: 'adp', ex }]
+    S.newExDefaults = { reps: 9 }
+    S.favEx = [BENCH]
+    S.lastFrom = 'compatible'
+    S.wc.hideSuggestedReps = true
+    S.workouts = [18, 6].map((r, i) => ({
+      id: `w${i}`, d: i ? '2026-11-18' : '2026-11-11', routineIds: ['main'],
+      entries: [{ id: BENCH, rid: 'main', target: bench, planned: { ...bench, policy: 'adp', first: false }, sets: [{ w: 60, r, done: true }] }],
+    }))
+    addDeload(S, '2026-11-23')
+    mount(S)
+    act(() => beginWorkout(['main'], null))
+  }
+
+  function typeNumber(field, value) {
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, String(value))
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+
+  function addBench() {
+    const add = [...container.querySelectorAll('button')].find(b => b.textContent.trim() === 'Add exercise')
+    act(() => add.click())
+    const picker = renderTopSheet()
+    const row = [...picker.querySelectorAll('.item-open')].find(b => /barbell bench press/i.test(b.textContent))
+    act(() => row.click())
+    const config = renderTopSheet()
+    typeNumber(config.querySelector('input[aria-label="Weight (kg)"]'), 60)
+    typeNumber(config.querySelector('input[aria-label="Reps from"]'), 6)
+    act(() => [...config.querySelectorAll('button')].find(b => b.textContent === 'Add to this workout').click())
+  }
+
+  function logTwoReps() {
+    typeNumber(reps(), 2)
+    act(() => container.querySelector('[role="checkbox"][aria-label="Set 1 done"]').click())
+  }
+
+  it('keeps Workout Add at the deload prescription and saves the actual without progressing from it', () => {
+    start([hold])
+    act(() => container.querySelector('[role="checkbox"][aria-label="Set 1 done"]').click())
+    addBench()
+    const added = () => active().entries[1]
+    expect(added().plan.kind).toBe('deloadweek')
+    expect(added().sets.map(row => [row.w, row.r])).toEqual([[60, 9], [60, 9]])
+    expect(reps().value).toBe('9')
+    expect.soft(estimatedRepsForRow(state(), 1, 0)).toBeNull()
+    logTwoReps()
+    expect.soft(added().sets[1]).toMatchObject({ w: 60, r: 9 })
+    act(() => finishWorkoutNow())
+    const saved = state().workouts.at(-1)
+    expect(saved.excludeFromProgression).toBeUndefined()
+    expect(saved.entries[1].sets[0]).toMatchObject({ w: 60, r: 2, done: true })
+    expect.soft(saved.entries[1].noProg).toBe(true)
+    expect.soft(lastEntryFor(state(), BENCH, 'main').d).toBe('2026-11-18')
+    const trend = strengthTrends(state(), 1, new Date()).flatMap(group => group.rows).find(row => row.id === BENCH)
+    expect.soft(trend.points.map(point => point.d)).toEqual(['2026-11-11', '2026-11-18'])
+
+    vi.setSystemTime(new Date('2026-12-02T12:00:00'))
+    act(() => beginWorkout(['main'], null))
+    addBench()
+    expect.soft(added().sets[0].w).toBe(60)
+    tapHeaderItem()
+    expect(reps().value).toBe('')
+    expect(estimatedRepsForRow(state(), 1, 0)).toBeNull()
+    act(() => markers()[0].querySelector('button').click()) // Undo the ordinary lift's manual exclusion.
+    expect.soft(estimatedRepsForRow(state(), 1, 0)).toBe(14)
+    logTwoReps()
+    expect.soft(added().sets[1]).toMatchObject({ w: 50, r: 6 })
+  })
+
+  it('keeps the NFC-added lift out when counting the whole workout again, but counts the timed hold', () => {
+    start([hold])
+    act(() => { addExerciseToSession(BENCH) })
+    expect(active().entries[1].plan.kind).toBe('deloadweek')
+    expect.soft(active().entries[1].noProg).toBe(true)
+    tapHeaderItem()
+    expect.soft(markers()[0].querySelector('button')).toBeNull()
+    tapHeaderItem()
+    expect(active().entries.map(e => e.noProg)).toEqual([undefined, true])
+  })
+
+  it('excludes a lifting prescription rebuilt from a timed entry in Exercise settings', () => {
+    start([{ ...bench, mode: 'time', sec: 30 }])
+    expect(active().entries[0].noProg).toBeUndefined()
+    act(() => container.querySelector('button[aria-label="More"]').click())
+    const settings = [...unfold(renderTopSheet()).querySelectorAll('.menu-item')].find(item => item.querySelector('.tt')?.textContent === 'Exercise settings')
+    act(() => settings.click())
+    const sheet = renderTopSheet()
+    act(() => [...sheet.querySelectorAll('button')].find(b => b.textContent === 'Reps').click())
+    act(() => [...sheet.querySelectorAll('button')].find(b => b.textContent === 'Done').click())
+    expect(active().entries[0]).toMatchObject({ plan: { kind: 'deloadweek' }, noProg: true })
+    // The session switch still governs future additions, even if every current lift is a deload.
+    tapHeaderItem()
+    tapHeaderItem()
+    expect(active().entries[0].noProg).toBe(true)
   })
 })
 

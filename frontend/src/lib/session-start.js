@@ -131,8 +131,8 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   // default for its optional load.
   const step = modeOf(cfg) === 'reps' ? weightIncrement(cfg, st.unit) : defaultIncrement(cfg.id, st.unit)
   // A deload week of your own (lib/deload-cycle.js), with no programme running: fewer work sets,
-  // the weight and reps where they were, and the session kept out of progression (the caller
-  // reads `deload`). Only a lifting exercise of a routine; a timed hold or cardio trains as usual.
+  // the weight and reps where they were, and the entry kept out of progression. Only a lifting
+  // exercise of a routine; a timed hold or cardio trains as usual.
   const iso = stored?.active?.d || todayISO()
   const cycle = !noProg && !slot && !!routine && modeOf(cfg) === 'reps' && !(Array.isArray(cfg.pyramid) && cfg.pyramid.length)
     && isDeloadDay(stored, iso, !!programmeStatus(stored, iso)?.current)
@@ -216,7 +216,7 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
     && rows.some(s => !isWarmupRow(s) && s.r !== cfg.reps)
   // `planned` is what the routine asked for, kept apart from the target the prescription moved,
   // so the next session can tell an edited plan from a progressed one (nextPrescription).
-  return { target, plan, sets, planned, ...(carried ? { carried: true } : {}), ...(slot?.deload || cycle ? { deload: true } : {}) }
+  return { target, plan, sets, planned, ...(carried ? { carried: true } : {}), ...(slot?.deload || cycle ? { noProg: true } : {}) }
 }
 
 // An exercise with a weight unit of its own (#657, lib/ex-unit.js) is built in that unit: on the
@@ -286,9 +286,8 @@ export function plannedConfigOf(entry) {
  * Whether an entry is rebuilt the way an excluded routine builds its exercises: at the routine's
  * own numbers, with no prescription (buildPlannedEntry's `noProg`).
  *
- * `entry.noProg` comes from two places. A deload or rehab routine freezes it onto every exercise
- * it starts, and those are built without a prescription. An exercise's ⋯ menu sets it by hand for
- * one session, and that only stops the session from counting: its rows stay at the prescription.
+ * An excluded routine builds without a prescription. A deload week keeps its own prescription,
+ * and an exercise kept out by hand from its ⋯ menu keeps today's: the flag only stops it counting.
  * Read as the first kind, a hand-set flag made a rebuild (Progression settings saved, a swap) drop
  * today's 102.5 to the routine's own 60, and its Undo then let those 60 count as progress. So only
  * an entry whose routine is itself kept out is built that way.
@@ -332,9 +331,8 @@ export function buildSessionEntries(st, r, offset = 0, includeId) {
   const noProg = r?.excludeFromProgression === true
   const first = offset === 0 ? (includeId ? r?.ex.findIndex(cfg => includeId(cfg.id)) : 0) : -1
   const entries = (r ? r.ex : []).map((cfg, i) => {
-    const { deload, ...built } = buildPlannedEntry(st, cfg, r, { noProg, first: i === first })
-    // A programme's deload week stays out of progression, as a deload routine does.
-    return { id: cfg.id, sg: cfg.sg, ...built, ...(noProg || deload ? { noProg: true } : {}) }
+    const built = buildPlannedEntry(st, cfg, r, { noProg, first: i === first })
+    return { id: cfg.id, sg: cfg.sg, ...built, ...(noProg ? { noProg: true } : {}) }
   })
   // The rows a coach or planner set for this routine on this day (#972, lib/session-targets.js),
   // in place of the prescription's; the routine and its targets stay what they built.
