@@ -33,7 +33,7 @@ import { sortActions } from './ask-actions.js';
 // implementation on the client to match; there is no default case anywhere.
 export const CHANGE_TYPES = [
   'add-exercise', 'remove-exercise', 'swap-exercise',
-  'sets', 'reps', 'repsMin', 'repsMax', 'target-rir', 'sec', 'cardio',
+  'sets', 'reps', 'repsMin', 'repsMax', 'sec', 'cardio',
   'reorder', 'superset',
   'routine-prog', 'exercise-prog', 'inc',
   'add-routine', 'remove-routine', 'rename-routine',
@@ -144,38 +144,6 @@ function backupsOf(list, selfId, ctx) {
 
 const INVERTED_RANGE = where =>
   `${where} sets a rep ceiling below its own floor — repsMax must be at least repsMin`;
-const RIR_PAIR = where =>
-  `${where} must carry both rirMin and rirMax (0 ≤ rirMin ≤ rirMax ≤ 10), or rirClear: true, without mixing those fields with after`;
-// The same pair on a whole plan, where omission means "keep what was there" rather than "none".
-const PLAN_RIR_PAIR = where =>
-  `${where} must carry both rirMin and rirMax as finite numbers from 0 to 10 with rirMin at most rirMax — or set rirClear: true to remove the target`;
-const PLAN_RIR_REPS = where =>
-  `${where} sets a Target RIR on an exercise that is not done in reps — only reps exercises have one`;
-const PLAN_RIR_OFF = where =>
-  `${where} proposes a Target RIR while the Target RIR setting is off — leave it out`;
-// The optional prescribed effort on a reps exercise (frontend/src/lib/target-rir.ts): a canonical
-// pair, or null when the plan has none. Absent, partial or out-of-bounds fields read as unset.
-const pairOf = e => {
-  const { rirMin, rirMax } = e || {};
-  return isNum(rirMin) && isNum(rirMax) && rirMin >= 0 && rirMax <= 10 && rirMin <= rirMax
-    ? { rirMin, rirMax } : null;
-};
-const targetRirOf = e => (e && (e.mode || 'reps') === 'reps' ? pairOf(e) : null);
-
-// The wire format can be flat for constrained decoders. Stored proposals always use after.
-export function targetRirChangeAfter(c) {
-  const flat = c.rirMin !== undefined || c.rirMax !== undefined || c.rirClear !== undefined;
-  if (flat) {
-    if (c.after !== undefined) return undefined;
-    if (c.rirClear === true) return c.rirMin === undefined && c.rirMax === undefined ? null : undefined;
-    if (c.rirClear !== undefined && c.rirClear !== false) return undefined;
-    return pairOf(c) || undefined;
-  }
-  if (c.after === null) return null;
-  return c.after && typeof c.after === 'object' && !Array.isArray(c.after)
-    ? pairOf(c.after) || undefined : undefined;
-}
-
 
 /* =============================== created plans =============================== */
 
@@ -248,10 +216,6 @@ export function validatePlan(data, ctx = {}) {
     if (!r || typeof r !== 'object') { errors.push(`routines[${ri}] is not an object`); return; }
     if (!isStr(r.name)) errors.push(`routines[${ri}].name is required`);
     if (r.prog != null && !POLICIES.includes(r.prog)) errors.push(`routines[${ri}].prog "${r.prog}" is not one of ${POLICIES.join(', ')}`);
-    // A revision sends the whole plan, so the plan being revised is the only place that knows
-    // whether a target RIR was already there and should survive an unrelated edit.
-    const previousRoutine = (ctx.previous?.routines || [])
-      .find(x => x && x.id === (safeId(r.id) ? clampStr(r.id, 40) : 'r' + ri)) || null;
     const ex = [];
     (Array.isArray(r.ex) ? r.ex : []).slice(0, MAX_EX_PER_ROUTINE).forEach((e, ei) => {
       const where = `routines[${ri}].ex[${ei}]`;
@@ -269,33 +233,6 @@ export function validatePlan(data, ctx = {}) {
       const clean = { id: eid, sets: isInt(e.sets, 1, 10) ? e.sets : 3 };
       const mode = MODES.includes(e.mode) ? e.mode : 'reps';
       const perSide = !!e.side;
-      // A revision is an unaccepted plan. Keep its omitted RIR pair only while Target RIR is on;
-      // with the setting off the revised plan must be importable without adding hidden targets.
-      const previousRir = targetRirOf((previousRoutine?.ex || []).find(x => x && x.id === eid));
-      const hasRir = e.rirMin !== undefined || e.rirMax !== undefined;
-      const nullPair = e.rirMin === null && e.rirMax === null;
-      const clearRir = e.rirClear === true || nullPair;
-      if (e.rirClear !== undefined && typeof e.rirClear !== 'boolean') { errors.push(`${where}.rirClear must be true or false`); return; }
-      if (e.rirClear === true && hasRir) { errors.push(`${where} must set both RIR bounds or use rirClear: true, not both`); return; }
-      let rir = null;
-      if (hasRir && !nullPair) {
-        rir = pairOf(e);
-        if (!rir) { errors.push(PLAN_RIR_PAIR(where)); return; }
-        if (mode !== 'reps' || (e.mode != null && e.mode !== 'reps')) { errors.push(PLAN_RIR_REPS(where)); return; }
-      } else if (clearRir) {
-        if (ctx.targetRir !== true) { errors.push(PLAN_RIR_OFF(where)); return; }
-      } else if (previousRir && ctx.targetRir === true) {
-        if (mode !== 'reps' || (e.mode != null && e.mode !== 'reps')) { errors.push(PLAN_RIR_REPS(where)); return; }
-        rir = previousRir;
-      }
-      if (rir) {
-        const unchanged = previousRir && previousRir.rirMin === rir.rirMin && previousRir.rirMax === rir.rirMax;
-        if (!unchanged && ctx.targetRir !== true) { errors.push(PLAN_RIR_OFF(where)); return; }
-        if (ctx.targetRir === true) {
-          clean.rirMin = rir.rirMin;
-          clean.rirMax = rir.rirMax;
-        }
-      }
       if (mode === 'cardio') {
         // Written out like 'time' below: without it every reader falls back to the catalogue,
         // and a cardio finisher on a non-cardio exercise (kettlebell swings) comes out as reps
@@ -474,7 +411,7 @@ export function validateReview(data, plan, ctx = {}) {
     if (!['add-routine', 'week', 'programme'].includes(c.type)) {
       if (!routine) { errors.push(`${where}.target.routineId "${target.routineId}" is not one of the routines in the plan`); return; }
     }
-    const needsEx = ['remove-exercise', 'swap-exercise', 'sets', 'reps', 'repsMin', 'repsMax', 'target-rir', 'sec', 'cardio', 'exercise-prog', 'inc', 'superset', 'warmup'];
+    const needsEx = ['remove-exercise', 'swap-exercise', 'sets', 'reps', 'repsMin', 'repsMax', 'sec', 'cardio', 'exercise-prog', 'inc', 'superset', 'warmup'];
     let planned = null;
     if (needsEx.includes(c.type)) {
       if (!target.exId) { errors.push(`${where}.target.exId is required for type "${c.type}"`); return; }
@@ -587,21 +524,6 @@ export function validateReview(data, plan, ctx = {}) {
         if (!isInt(c.after, 1, 100)) { errors.push(`${where}.after must be a whole number (1-100)`); return; }
         if (planned?.repsMin != null && c.after < planned.repsMin) { errors.push(INVERTED_RANGE(where)); return; }
         break;
-      case 'target-rir': {
-        // Settings → Target RIR is the user's switch, not a Coach preference. `meta.targetRir`
-        // carries it into the payload, so a plan that hides the feature cannot receive one.
-        if (ctx.targetRir !== true) { errors.push(`${where} proposes a Target RIR while the Target RIR setting is off — leave it out`); return; }
-        if ((planned.mode || 'reps') !== 'reps') { errors.push(`${where} sets a Target RIR on an exercise that is not done in reps — only reps exercises have one`); return; }
-        // A target names one slot; an old plan with the same exercise twice has no honest answer.
-        if ((routine.ex || []).filter(e => e.id === planned.id).length !== 1) {
-          errors.push(`${where}.target.exId "${planned.id}" appears more than once in routine "${routine.name}" (routineId "${routine.id}") — a Target RIR needs one exercise slot, so fix the duplicate first`);
-          return;
-        }
-        const after = targetRirChangeAfter(c);
-        if (after === undefined) { errors.push(RIR_PAIR(where)); return; }
-        out.after = after;
-        break;
-      }
       case 'sec': if (!isInt(c.after, 5, 3600) ) { errors.push(`${where}.after must be seconds (5-3600)`); return; } break;
       case 'cardio': {
         const a = c.after || {};
@@ -786,7 +708,7 @@ export function validateReview(data, plan, ctx = {}) {
   // Everything above validates one change against the ORIGINAL plan. These are the things that
   // are only wrong in company — each one validates alone, and together they are incoherent or
   // destructive. The user approves a screen, not a change, so the screen has to be coherent.
-  const SCALAR = ['sets', 'reps', 'repsMin', 'repsMax', 'target-rir', 'sec', 'inc', 'routine-prog', 'exercise-prog', 'rename-routine', 'week'];
+  const SCALAR = ['sets', 'reps', 'repsMin', 'repsMax', 'sec', 'inc', 'routine-prog', 'exercise-prog', 'rename-routine', 'week'];
   const sameValue = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const byRoutine = new Map();
   const weekdays = new Set();
@@ -806,14 +728,6 @@ export function validateReview(data, plan, ctx = {}) {
   // Checked per change above against the plan as it stands; two changes that each bring the
   // same exercise into one routine pass that alone and duplicate it together.
   const incoming = new Map();
-  // A range is one decision for one existing slot. Two edits or a replacement of
-  // that slot cannot both be approved against the same original pair.
-  for (const ch of kept.filter(c => c.type === 'target-rir')) {
-    if (kept.some(other => other !== ch && ['target-rir', 'remove-exercise', 'swap-exercise'].includes(other.type)
-      && other.target.routineId === ch.target.routineId && other.target.exId === ch.target.exId)) {
-      errors.push(`change "${ch.id}" conflicts with another change to Target RIR or the exercise itself — propose only one target for an existing slot`);
-    }
-  }
   kept.forEach(ch => {
     const rid = ch.target.routineId;
     if (['add-exercise', 'swap-exercise'].includes(ch.type)) {
@@ -912,7 +826,6 @@ function currentOf(type, routine, planned, plan, target) {
     case 'reps': return planned?.reps ?? null;
     case 'repsMin': return planned?.repsMin ?? null;
     case 'repsMax': return planned?.repsMax ?? null;
-    case 'target-rir': return targetRirOf(planned);
     case 'sec': return planned?.sec ?? null;
     case 'inc': return planned?.inc ?? null;
     case 'exercise-prog': return planned?.prog ?? null;

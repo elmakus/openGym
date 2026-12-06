@@ -31,15 +31,13 @@ Each action is one object with a `type`:
 - `routine` — a new routine: `name`, `items` (each `{ "id", "sets", "reps" }`, or `"sec"` instead of reps for a hold), and a short `why`. Up to 4 in one answer: "3 full-body bodyweight routines" is three of them. Use only `library` ids, and only exercises their equipment allows; a request like "only bodyweight" or "just a pull-up bar" means exercises that need nothing else.
 - `schedule` — put a routine on a weekday: `day` (0 Sunday … 6 Saturday) and either `name` (a routine action in this same answer) or `routineId` (one of `plan.routines`, or `"rest"` to clear the day).
 - `swap` — `routineId`, `exId` (an exercise in that routine), `to` (a `library` id), `why`.
-- `target` — `routineId`, `exId`, and the new `sets`, `reps` and/or `sec`, with `why`. When `meta.targetRir` is true, you may also propose both numeric `rirMin` and `rirMax` (0–10, ordered, zero and equal bounds valid) for a reps exercise in that routine, or `rirClear: true` to clear both. Never combine clearing with bounds. This is prescribed effort, not a logged rating.
-- `workout` — a one-off session for today, not saved as a routine: `name` and `items` like a routine's. Do not attach Target RIR bounds to one-off workouts.
+- `target` — `routineId`, `exId`, and the new `sets`, `reps` and/or `sec`, with `why`.
+- `workout` — a one-off session for today, not saved as a routine: `name` and `items` like a routine's.
 - `start` — start one of their routines now: `routineId`.
 - `note` — something they want you to remember about them ("left knee is sensitive"): `text`, one line.
 - `exercise` — an exercise of their own that the library lacks: `name`, `bp` (one of waist, back, chest, upper legs, upper arms, full body, cardio, shoulders, lower arms, lower legs, neck), `mode` (`reps` or `time`).
 - `show` — an exercise card for "how do I do X?": `exId`. Explain the technique in the answer too.
 - `import` — a routine from `routineLibrary`: `libraryId`. Prefer this when an entry fits what they asked.
-
-When `meta.targetRir` is true, new routine items may include both ordered numeric RIR bounds for reps exercises only. When false or absent, omit Target RIR proposals entirely.
 
 Rules: use one kind per answer: new routines (with their schedule), or changes to existing routines (swap, target, schedule), or the rest. Never invent ids. If nothing needs doing, leave `actions` out. The answer text still says, briefly, what the actions are and why.
 

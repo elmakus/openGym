@@ -34,7 +34,7 @@ const PLAN = {
   week: { 1: 'r1', 3: 'r2' }
 };
 const change = over => ({ id: 'c1', type: 'sets', target: { routineId: 'r1', exId: '0001' }, before: 3, after: 4, why: 'stalled twice', ...over });
-const review = changes => validateReview({ coach_contract: 1, summary: 's', changes }, PLAN, { targetRir: true });
+const review = changes => validateReview({ coach_contract: 1, summary: 's', changes }, PLAN);
 
 /* ---------------- created plans ---------------- */
 
@@ -150,14 +150,14 @@ test('triple progression and its set ceiling survive a created plan', () => {
   assert.equal(wild.bundle.routines[0].ex[0].setsMax, undefined);
 });
 
-test('ADP and zero Target RIR bounds survive plan validation', () => {
+test('ADP and its rep range survive plan validation', () => {
   const r = validatePlan({ routines: [{ id: 'r1', name: 'A', prog: 'adp', ex: [
-    { id: '0043', sets: 3, reps: 12, repsMin: 8, prog: 'adp', rirMin: 0, rirMax: 0 },
-  ] }] }, { targetRir: true });
+    { id: '0043', sets: 3, reps: 12, repsMin: 8, prog: 'adp' },
+  ] }] });
   assert.equal(r.ok, true);
   assert.equal(r.bundle.routines[0].prog, 'adp');
   assert.deepEqual(r.bundle.routines[0].ex[0], {
-    id: '0043', sets: 3, mode: 'reps', reps: 12, repsMin: 8, prog: 'adp', rirMin: 0, rirMax: 0,
+    id: '0043', sets: 3, mode: 'reps', reps: 12, repsMin: 8, prog: 'adp',
   });
 });
 
@@ -185,151 +185,6 @@ test('a review cannot prescribe an odd total on a per-side exercise', () => {
   assert.equal(review([change({ type: 'reps', target: tgt, after: 18 })]).ok, true);
   // The rule follows the plan, not the change: the same value on r1's 0001 is fine.
   assert.equal(review([change({ type: 'reps', after: 17 })]).ok, true);
-});
-
-/* ---------------- target RIR ---------------- */
-
-const rirPlan = () => ({
-  routines: [{ id: 'r1', name: 'Full body A', ex: [{ id: '0001', sets: 3, reps: 10, mode: 'reps', rirMin: 1, rirMax: 3 }] }],
-  week: {}
-});
-const rirChange = over => change({ type: 'target-rir', after: { rirMin: 0, rirMax: 2 }, ...over });
-const rirReview = (changes, plan = rirPlan(), ctx = { targetRir: true }) =>
-  validateReview({ coach_contract: 1, summary: 's', changes }, plan, ctx);
-
-test('target RIR accepts both finite bounds, including zero and an equal pair, and clears with null', () => {
-  for (const [rirMin, rirMax] of [[0, 0], [10, 10], [0, 10], [1.5, 3.5]]) {
-    const r = rirReview([rirChange({ after: { rirMin, rirMax } })]);
-    assert.equal(r.ok, true, (r.errors || []).join(' | '));
-    assert.deepEqual(r.proposal.changes[0].after, { rirMin, rirMax });
-  }
-  const cleared = rirReview([rirChange({ after: null })]);
-  assert.equal(cleared.ok, true, (cleared.errors || []).join(' | '));
-  assert.equal(cleared.proposal.changes[0].after, null);
-});
-
-test('target RIR before is the canonical pair on the plan, never the answer, and null when unset', () => {
-  const set = rirReview([rirChange({ before: { junk: 'x'.repeat(1000) } })]);
-  assert.equal(set.ok, true);
-  assert.deepEqual(set.proposal.changes[0].before, { rirMin: 1, rirMax: 3 });
-  const unset = rirPlan();
-  delete unset.routines[0].ex[0].rirMin;
-  delete unset.routines[0].ex[0].rirMax;
-  const missing = rirReview([rirChange({ before: { rirMin: 0, rirMax: 2 } })], unset);
-  assert.equal(missing.ok, true);
-  assert.equal(missing.proposal.changes[0].before, null, 'no target is a value, and it is null');
-  // A plan someone edited into a partial pair is unset, not half a target.
-  const partial = rirPlan();
-  delete partial.routines[0].ex[0].rirMax;
-  assert.equal(rirReview([rirChange()], partial).proposal.changes[0].before, null);
-});
-
-test('target RIR rejects a partial or out-of-range pair', () => {
-  for (const after of [{ rirMin: 0 }, { rirMax: 2 }, {}, { rirMin: 0, rirMax: null }, { rirMin: '0', rirMax: 2 },
-    { rirMin: -1, rirMax: 2 }, { rirMin: 3, rirMax: 2 }, { rirMin: 0, rirMax: 11 },
-    { rirMin: NaN, rirMax: 2 }, { rirMin: 0, rirMax: Infinity }]) {
-    const r = rirReview([rirChange({ after })]);
-    assert.equal(r.ok, false, JSON.stringify(after));
-    assert.ok(r.errors.some(e => e.includes('rirMin') || e.includes('rirMax')), r.errors.join(' | '));
-  }
-  // A missing `after` is not a clear: only an explicit null removes the target.
-  assert.equal(rirReview([rirChange({ after: undefined })]).ok, false);
-});
-
-test('target RIR is refused on a non-reps exercise, when the setting is off, and on a duplicate slot', () => {
-  const timed = { routines: [{ id: 'r1', name: 'A', ex: [{ id: '0007', sets: 3, sec: 45, mode: 'time' }] }], week: {} };
-  const onTimed = rirReview([rirChange({ target: { routineId: 'r1', exId: '0007' } })], timed);
-  assert.equal(onTimed.ok, false);
-  assert.ok(onTimed.errors.some(e => e.includes('not done in reps')));
-  // The switch is the user's, and the payload carries it; an old caller without it is off.
-  assert.equal(rirReview([rirChange()], rirPlan(), { targetRir: false }).ok, false);
-  assert.equal(rirReview([rirChange()], rirPlan(), {}).ok, false);
-  const duplicate = rirPlan();
-  duplicate.routines[0].ex.push({ ...duplicate.routines[0].ex[0], sets: 4 });
-  const dup = rirReview([rirChange()], duplicate);
-  assert.equal(dup.ok, false);
-  assert.ok(dup.errors.some(e => e.includes('appears more than once')));
-});
-
-test('a target RIR that restates the plan is dropped like any other no-op', () => {
-  const r = rirReview([rirChange({ after: { rirMin: 1, rirMax: 3 } })]);
-  assert.equal(r.ok, true);
-  assert.equal(r.nochange, true);
-});
-
-/* A created plan or a whole-plan revision carries the same optional pair on its exercises. */
-const planWithEx = ex => ({ routines: [{ id: 'r1', name: 'A', ex: [{ id: '0001', sets: 3, reps: 8, ...ex }] }] });
-const rirCreate = (ex, ctx = {}) => validatePlan(planWithEx(ex), ctx);
-
-test('a created plan keeps both finite RIR bounds, including zero, fractions and an equal pair', () => {
-  for (const [rirMin, rirMax] of [[0, 0], [10, 10], [0, 10], [1.5, 3.5]]) {
-    const r = rirCreate({ rirMin, rirMax }, { targetRir: true });
-    assert.equal(r.ok, true, (r.errors || []).join(' | '));
-    assert.equal(r.bundle.routines[0].ex[0].rirMin, rirMin);
-    assert.equal(r.bundle.routines[0].ex[0].rirMax, rirMax);
-  }
-});
-
-test('a new target RIR needs the setting, both bounds in range, and a reps exercise', () => {
-  for (const ctx of [{ targetRir: false }, {}]) {
-    const r = rirCreate({ rirMin: 1, rirMax: 3 }, ctx);
-    assert.equal(r.ok, false);
-    assert.ok(r.errors.some(e => e.includes('setting is off')), r.errors.join(' | '));
-  }
-  for (const ex of [{ rirMin: 1 }, { rirMax: 3 }, { rirMin: 1, rirMax: null }, { rirMin: '1', rirMax: 3 },
-    { rirMin: -1, rirMax: 3 }, { rirMin: 3, rirMax: 2 }, { rirMin: 1, rirMax: 11 },
-    { rirMin: NaN, rirMax: 3 }, { rirMin: 1, rirMax: Infinity }]) {
-    assert.equal(rirCreate(ex, { targetRir: true }).ok, false, JSON.stringify(ex));
-  }
-  const timed = rirCreate({ mode: 'time', sec: 45, rirMin: 1, rirMax: 3 }, { targetRir: true });
-  assert.equal(timed.ok, false);
-  assert.ok(timed.errors.some(e => e.includes('not done in reps')), timed.errors.join(' | '));
-  // An explicit clear is a change too: it needs the setting, and cannot carry bounds.
-  assert.equal(rirCreate({ rirClear: true }, { targetRir: false }).ok, false);
-  assert.equal(rirCreate({ rirClear: true, rirMin: 1, rirMax: 3 }, { targetRir: true }).ok, false);
-  assert.equal(rirCreate({ rirClear: 'yes' }, { targetRir: true }).ok, false);
-});
-
-test('a whole-plan revision preserves pending targets when enabled, not when disabled', () => {
-  const previous = rirPlan();
-  const rev = (ex, ctx) => validatePlan(planWithEx(ex), { previous, ...ctx });
-
-  // Both omission and an unchanged repeat are safe for a pending proposal.
-  for (const enabled of [true, false]) {
-    for (const ex of [{ reps: 10 }, { reps: 10, rirMin: 1, rirMax: 3 }]) {
-      const r = rev(ex, { targetRir: enabled });
-      assert.equal(r.ok, true, (r.errors || []).join(' | '));
-      assert.equal(r.bundle.routines[0].ex[0].rirMin, enabled ? 1 : undefined);
-      assert.equal(r.bundle.routines[0].ex[0].rirMax, enabled ? 3 : undefined);
-    }
-  }
-  // A new or changed pair behind the switch is refused rather than silently written.
-  for (const ex of [{ rirMin: 0, rirMax: 2 }]) {
-    const r = rev(ex, { targetRir: false });
-    assert.equal(r.ok, false);
-    assert.ok(r.errors.some(e => e.includes('setting is off')), r.errors.join(' | '));
-  }
-  const noPreviousPair = rirPlan();
-  delete noPreviousPair.routines[0].ex[0].rirMin;
-  delete noPreviousPair.routines[0].ex[0].rirMax;
-  assert.equal(validatePlan(planWithEx({ rirMin: 0, rirMax: 2 }), { previous: noPreviousPair, targetRir: false }).ok, false);
-  // Clearing is an explicit act and needs the setting on; omission preserves while enabled.
-  assert.equal(rev({ rirClear: true }, { targetRir: false }).ok, false);
-  for (const clear of [{ rirClear: true }, { rirMin: null, rirMax: null }]) {
-    const r = rev(clear, { targetRir: true });
-    assert.equal(r.ok, true, (r.errors || []).join(' | '));
-    assert.equal(r.bundle.routines[0].ex[0].rirMin, undefined);
-    assert.equal(r.bundle.routines[0].ex[0].rirMax, undefined);
-  }
-  // A partial pair is not preserved as a target, and a mode change away from reps cannot carry one.
-  const partial = rirPlan();
-  delete partial.routines[0].ex[0].rirMax;
-  const kept = validatePlan(planWithEx({ reps: 10 }), { previous: partial, targetRir: false });
-  assert.equal(kept.ok, true);
-  assert.equal(kept.bundle.routines[0].ex[0].rirMin, undefined);
-  const timed = rev({ mode: 'time', sec: 45 }, { targetRir: true });
-  assert.equal(timed.ok, false);
-  assert.ok(timed.errors.some(e => e.includes('not done in reps')), timed.errors.join(' | '));
 });
 
 /* ---------------- review change-sets ---------------- */
@@ -497,7 +352,6 @@ test('every allowed change type has a validator that accepts a well-formed insta
     reps: change({ type: 'reps', after: 12 }),
     repsMin: change({ type: 'repsMin', after: 8 }),
     repsMax: change({ type: 'repsMax', after: 20 }),
-    'target-rir': change({ type: 'target-rir', after: { rirMin: 0, rirMax: 2 } }),
     sec: change({ type: 'sec', target: { routineId: 'r1', exId: '0007' }, after: 60 }),
     cardio: change({ type: 'cardio', after: { min: 25, speed: 9 } }),
     reorder: change({ type: 'reorder', target: { routineId: 'r1' }, after: ['0007', '0001'] }),
@@ -969,33 +823,4 @@ test('a plan note is held to a cue or two', () => {
   const r = validatePlan({ routines: [{ name: 'A', ex: [{ id: '0001', sets: 3, reps: 10, note: 'Keep it slow. '.repeat(60) }] }] });
   assert.equal(r.ok, true);
   assert.ok(r.bundle.routines[0].ex[0].note.length <= 301);
-});
-
-test('a Target RIR change cannot share a review with another target or replacement of that slot', () => {
-  const first = rirChange({ id: 'a' });
-  for (const other of [rirChange({ id: 'b', after: { rirMin: 2, rirMax: 4 } }),
-    change({ id: 'b', type: 'remove-exercise' }),
-    change({ id: 'b', type: 'swap-exercise', after: { id: '0009' } })]) {
-    const r = rirReview([first, other]);
-    assert.equal(r.ok, false);
-    assert.ok(r.errors.some(e => e.includes('conflicts with another change')), JSON.stringify(r.errors));
-  }
-});
-
-test('an explicit distance or unrecognized exercise mode cannot receive a Target RIR', () => {
-  for (const mode of ['distance', 'unknown']) {
-    assert.equal(rirCreate({ mode, rirMin: 0, rirMax: 2 }, { targetRir: true }).ok, false);
-  }
-});
-
-test('flat target RIR changes normalize to the same stored pair or explicit clear', () => {
-  const set = rirReview([rirChange({ after: undefined, rirMin: 0, rirMax: 2 })]);
-  assert.deepEqual(set.proposal.changes[0].after, { rirMin: 0, rirMax: 2 });
-  const clear = rirReview([rirChange({ after: undefined, rirClear: true })]);
-  assert.equal(clear.proposal.changes[0].after, null);
-  for (const fields of [
-    { rirMin: 0 }, { rirMin: 3, rirMax: 2 }, { rirClear: true, rirMin: 0 },
-    { rirClear: false }, { rirMin: 0, rirMax: 2, after: null },
-    { rirClear: true, after: { rirMin: 0, rirMax: 2 } }
-  ]) assert.equal(rirReview([rirChange({ after: undefined, ...fields })]).ok, false);
 });

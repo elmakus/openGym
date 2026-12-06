@@ -42,34 +42,3 @@ test('buildPrompt picks the task by kind and refine, and only adds the repair bl
   assert.ok(repaired.includes('- first\n- second'));
   assert.ok(!repaired.includes('{{PREVIOUS}}') && !repaired.includes('{{ERRORS}}'));
 });
-
-test('the review rules offer target RIR only behind the user’s switch and describe its pair', () => {
-  const rules = PROMPTS.review;
-  assert.match(rules, /\| `target-rir` \| `routineId`, `exId` \|/);
-  assert.match(rules, /both 0–10, `rirMin` ≤ `rirMax`/);
-  assert.match(rules, /or `rirClear: true` to clear both/);
-  assert.match(rules, /Omit `after`/);
-  assert.match(rules, /when `meta\.targetRir` is true/);
-  assert.match(rules, /When `meta\.targetRir` is false, leave this change type out entirely/);
-});
-
-// Read the editable sources: the generated prompts.js is refreshed once by the lead, so this
-// test can verify the words without sending a stale generated copy into a provider.
-test('the plan rules describe optional target RIR, omission and explicit clear', () => {
-  const source = name => fs.readFileSync(path.join(dir, name), 'utf8');
-  const create = source('create.md');
-  assert.match(create, /`rirMin` \/ `rirMax`/);
-  assert.match(create, /only when `meta\.targetRir` is true/);
-  assert.match(create, /never on a timed or cardio exercise/);
-  const refine = source('refine.md');
-  assert.match(refine, /When `meta\.targetRir` is true, keep an existing target RIR pair.*omitting both bounds preserves it/);
-  assert.match(refine, /When `meta\.targetRir` is false, omit all target RIR fields in the revised pending plan/);
-  assert.match(refine, /`rirClear: true`/);
-  assert.match(refine, /with both bounds omitted to remove it/);
-  assert.match(refine, /Existing saved routines are not changed/);
-  const ask = source('ask.md');
-  assert.match(ask, /prescribed effort, not a logged rating/);
-  for (const kind of ['adapt', 'debrief']) {
-    assert.doesNotMatch(buildPrompt(kind, { coach_contract: 1 }, null), /rirMin|rirMax|rirClear|target-rir|meta\.targetRir/);
-  }
-});

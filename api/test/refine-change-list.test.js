@@ -48,7 +48,7 @@ const previous = {
   ],
   customEx: []
 };
-const payloadFor = (equipment, prev = previous) => build(S(equipment), { handle: 'h'.repeat(16), kind: 'create', refine: 'I do not own a leverage machine, replace the dip', previous: prev });
+const payloadFor = equipment => build(S(equipment), { handle: 'h'.repeat(16), kind: 'create', refine: 'I do not own a leverage machine, replace the dip', previous });
 
 function stub(answers) {
   const calls = [];
@@ -102,6 +102,7 @@ test('#471: a change list that cannot be placed exactly asks for the whole plan 
 test('#471: only exercise-level changes are placed; anything wider is left to the repair round', () => {
   assert.equal(isChangeList(ISSUE), true);
   assert.equal(isChangeList({ routines: [{}], changes: [{}] }), false);
+  assert.equal(changesOntoPlan(previous, ISSUE).routines[0].ex[1].id, '0194');
   const week = { ...ISSUE, changes: [{ id: 'c1', type: 'week', target: { weekday: 2 }, after: 'r1', why: 'x' }] };
   assert.equal(changesOntoPlan(previous, week), null);
   const badSets = { ...ISSUE, changes: [{ id: 'c1', type: 'sets', target: { routineId: 'r1', exId: '0025' }, after: '5 sets', why: 'x' }] };
@@ -112,80 +113,15 @@ test('#471: only exercise-level changes are placed; anything wider is left to th
   assert.equal(previous.routines[0].ex[0].sets, 4);
 });
 
-test('a refine change list places target RIR pairs and explicit clears, refusing junk', () => {
-  const withRir = structuredClone(previous);
-  withRir.routines[0].ex[0].rirMin = 1;
-  withRir.routines[0].ex[0].rirMax = 3;
-  const change = after => ({ coach_contract: 1, summary: 's', changes: [
-    { id: 'c1', type: 'target-rir', target: { routineId: 'r1', exId: '0025' }, after, why: 'x' }
-  ] });
-  const set = changesOntoPlan(withRir, change({ rirMin: 0, rirMax: 2 }));
-  assert.equal(set.routines[0].ex[0].rirMin, 0);
-  assert.equal(set.routines[0].ex[0].rirMax, 2);
-  const flat = change(undefined);
-  Object.assign(flat.changes[0], { rirMin: 0, rirMax: 2 });
-  assert.deepEqual(changesOntoPlan(withRir, flat), set);
-  const flatClear = change(undefined);
-  flatClear.changes[0].rirClear = true;
-  const cleared = changesOntoPlan(withRir, change(null));
-  assert.deepEqual(changesOntoPlan(withRir, flatClear), cleared);
-  assert.equal(cleared.routines[0].ex[0].rirMin, undefined);
-  assert.equal(cleared.routines[0].ex[0].rirMax, undefined);
-  assert.equal(cleared.routines[0].ex[0].rirClear, true, 'the clear survives to validatePlan');
-  for (const after of [undefined, {}, { rirMin: 0 }, { rirMin: 3, rirMax: 2 }, { rirMin: -1, rirMax: 2 }, { rirMin: 0, rirMax: 11 }]) {
-    assert.equal(changesOntoPlan(withRir, change(after)), null, JSON.stringify(after));
-  }
-  // The plan being revised keeps its pair; the converted copy is the one that changes.
-  assert.equal(withRir.routines[0].ex[0].rirMin, 1);
-  assert.equal(withRir.routines[0].ex[0].rirMax, 3);
-});
-
-test('a whole-plan refine keeps a pending target when enabled and omits it when disabled', async () => {
-  const withRir = structuredClone(previous);
-  withRir.routines[0].ex[0].rirMin = 0;
-  withRir.routines[0].ex[0].rirMax = 2;
-  const routines = structuredClone(withRir.routines);
-  delete routines[0].ex[0].rirMin;
-  delete routines[0].ex[0].rirMax;
+test('a whole-plan refine updates the set count without a repair round', async () => {
+  const routines = structuredClone(previous.routines);
   routines[0].ex[0].sets = 5;
-  const answer = { coach_contract: 1, name: 'Upper / lower', summary: 'More sets.', week: { 1: 'r1', 4: 'r2' }, routines };
-  for (const enabled of [true, false]) {
-    const s = stub([JSON.stringify(answer)]);
-    const payload = payloadFor(['cable', 'barbell'], withRir);
-    payload.meta.targetRir = enabled;
-    const r = await runPipeline({ adapter: s.adapter, cfg: {}, kind: 'create', payload });
-    assert.equal(r.ok, true, (r.errors || []).join(' | '));
-    assert.equal(s.calls.length, 1, 'an unchanged pair is not a repair round');
-    assert.equal(r.result.bundle.routines[0].ex[0].sets, 5);
-    assert.equal(r.result.bundle.routines[0].ex[0].rirMin, enabled ? 0 : undefined);
-    assert.equal(r.result.bundle.routines[0].ex[0].rirMax, enabled ? 2 : undefined);
-  }
-});
-
-test('a whole-plan refine refuses a new target RIR behind the setting, and lets an enabled clear remove one', async () => {
-  const withRir = structuredClone(previous);
-  withRir.routines[0].ex[0].rirMin = 0;
-  withRir.routines[0].ex[0].rirMax = 2;
-  const routines = structuredClone(withRir.routines);
-  routines[0].ex[0].rirMin = 1;
-  routines[0].ex[0].rirMax = 3;
-  const changed = JSON.stringify({ coach_contract: 1, name: 'Upper / lower', summary: 's', week: { 1: 'r1', 4: 'r2' }, routines });
-  const off = stub([changed, changed]);
-  const refused = await runPipeline({ adapter: off.adapter, cfg: {}, kind: 'create', payload: payloadFor(['cable', 'barbell'], withRir) });
-  assert.equal(refused.ok, false);
-  assert.ok(refused.errors.some(e => e.includes('setting is off')), refused.errors.join(' | '));
-
-  const clear = JSON.stringify({ coach_contract: 1, summary: 's', changes: [
-    { id: 'c1', type: 'target-rir', target: { routineId: 'r1', exId: '0025' }, after: null, why: 'they asked for no target' }
-  ] });
-  const on = stub([clear]);
-  const payload = payloadFor(['cable', 'barbell'], withRir);
-  payload.meta = { ...payload.meta, targetRir: true };
-  const cleared = await runPipeline({ adapter: on.adapter, cfg: {}, kind: 'create', payload });
-  assert.equal(cleared.ok, true, (cleared.errors || []).join(' | '));
-  assert.equal(on.calls.length, 1);
-  assert.equal(cleared.result.bundle.routines[0].ex[0].rirMin, undefined);
-  assert.equal(cleared.result.bundle.routines[0].ex[0].rirMax, undefined);
+  const answer = { coach_contract: 1, name: 'Upper / lower', summary: 'More sets.', week: previous.week, routines };
+  const s = stub([JSON.stringify(answer)]);
+  const r = await runPipeline({ adapter: s.adapter, cfg: {}, kind: 'create', payload: payloadFor(['cable', 'barbell']) });
+  assert.equal(r.ok, true, (r.errors || []).join(' | '));
+  assert.equal(s.calls.length, 1);
+  assert.equal(r.result.bundle.routines[0].ex[0].sets, 5);
 });
 
 test('#471: the refine rules carry the plan format and say a change list is not an answer', () => {
@@ -194,17 +130,4 @@ test('#471: the refine rules carry the plan format and say a change list is not 
   assert.match(system, /"opengym_plan": 1/);
   assert.match(system, /Never answer with a list of `changes`/);
   assert.match(system, /`plan` is what they train today/);
-});
-
-test('refine does not transfer an old exercise target to its replacement or accept contradictory targets', () => {
-  const withRir = structuredClone(previous);
-  Object.assign(withRir.routines[0].ex[1], { rirMin: 1, rirMax: 3 });
-  const replaced = changesOntoPlan(withRir, ISSUE).routines[0].ex[1];
-  assert.equal(replaced.id, '0194');
-  assert.equal(replaced.rirMin, undefined);
-  assert.equal(replaced.rirMax, undefined);
-  const first = { type: 'target-rir', target: { routineId: 'r1', exId: '0591' }, after: { rirMin: 0, rirMax: 2 } };
-  for (const second of [{ ...first, after: null }, ISSUE.changes[0]]) {
-    assert.equal(changesOntoPlan(withRir, { changes: [first, second] }), null);
-  }
 });

@@ -56,19 +56,3 @@ test('#313: repeating the duplicate in the repair round still fails as unusable,
   assert.equal(r.errorClass, 'unusable');
   assert.equal(s.calls.length, 2);
 });
-
-test('a target RIR proposal needs the payload switch, and the validator reads it from meta', async () => {
-  const answer = JSON.stringify({
-    coach_contract: 1, summary: 's',
-    changes: [{ id: 'c1', type: 'target-rir', target: { routineId: 'push', exId: '0001' }, after: { rirMin: 0, rirMax: 2 }, why: 'top sets sit at RIR 0' }]
-  });
-  const on = stub([answer]);
-  const accepted = await runPipeline({ adapter: on.adapter, cfg: {}, kind: 'review', payload: { ...payload, meta: { targetRir: true } } });
-  assert.equal(accepted.ok, true, (accepted.errors || []).join(' | '));
-  assert.deepEqual(accepted.result.changes[0].after, { rirMin: 0, rirMax: 2 });
-  const off = stub([answer, answer]);
-  const refused = await runPipeline({ adapter: off.adapter, cfg: {}, kind: 'review', payload: { ...payload, meta: { targetRir: false } } });
-  assert.equal(refused.ok, false);
-  assert.equal(refused.errorClass, 'unusable');
-  assert.ok(refused.errors.some(e => e.includes('setting is off')), refused.errors.join(' | '));
-});

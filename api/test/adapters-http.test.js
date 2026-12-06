@@ -114,13 +114,13 @@ test('Gemini: a schema it cannot express (review\'s union types) is not sent at 
   assert.equal(gen.responseMimeType, 'application/json');
 });
 
-test('Gemini ASK validates a Target RIR action with structured decoding', async () => {
+test('Gemini ASK validates a rep target with structured decoding', async () => {
   const { runPipeline } = await import('../coach/core/pipeline.js');
   const text = JSON.stringify({ coach_contract: 1, answer: 'Set the target.', actions: [
-    { type: 'target', routineId: 'r1', exId: '0043', rirMin: 0, rirMax: 2, why: 'Requested.' }
+    { type: 'target', routineId: 'r1', exId: '0043', reps: 10, why: 'Requested.' }
   ] });
   const f = fakeFetch([ok({ candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }] })]);
-  const payload = { coach_contract: 1, meta: { targetRir: true }, library: [], plan: {
+  const payload = { coach_contract: 1, library: [], plan: {
     routines: [{ id: 'r1', name: 'A', ex: [{ id: '0043', sets: 3, reps: 8, mode: 'reps' }] }], week: {}
   } };
   const result = await runPipeline({ adapter: gemini, cfg: {}, kind: 'ask', payload,
@@ -130,7 +130,7 @@ test('Gemini ASK validates a Target RIR action with structured decoding', async 
   const gen = f.calls[0].body.generationConfig;
   assert.equal(gen.responseMimeType, 'application/json');
   assert.equal(gen.responseSchema?.properties.actions.items.properties.type.type, 'string');
-  assert.deepEqual(result.result.changes[0].after, { rirMin: 0, rirMax: 2 });
+  assert.equal(result.result.changes[0].after, 10);
 });
 
 test('OpenAI: the schema goes out exactly as schemas.js states it — the Gemini copy is Gemini\'s only', async () => {

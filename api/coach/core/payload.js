@@ -221,13 +221,7 @@ export function stallCount(sessions) {
 }
 
 /* ---------- plan cleaning (mirrors plan-share.js cleanEx) ---------- */
-function prescribedRir(e, mode) {
-  const { rirMin, rirMax } = e;
-  return mode === 'reps' && Number.isFinite(rirMin) && Number.isFinite(rirMax) &&
-    rirMin >= 0 && rirMax <= 10 && rirMin <= rirMax ? { rirMin, rirMax } : {};
-}
-
-function cleanEx(e, custom, includeTargetRir) {
+function cleanEx(e, custom) {
   const catalogue = exOf(e.id, custom);
   const o = { id: ident(e.id), name: nameOf(e.id, custom), sets: num(e.sets) };
   const mode = modeOf(e, catalogue);
@@ -239,7 +233,6 @@ function cleanEx(e, custom, includeTargetRir) {
   else { put('reps', e.reps); if (e.weight) put('weight', e.weight); }
   if (policy(e.prog)) o.prog = e.prog;
   if (e.inc > 0) put('inc', e.inc);
-  if (includeTargetRir) Object.assign(o, prescribedRir(e, mode));
   put('repsMin', e.repsMin);
   // repsMax is the ceiling that turns "+1 rep forever" into "add a set and start over"; without
   // it the Coach cannot see, or propose, how a bodyweight exercise is meant to progress.
@@ -352,7 +345,6 @@ export function canonicalPlan(S) {
           speed: mode === 'cardio' ? (e.speed || 0) : 0,
           weight: mode === 'cardio' ? 0 : (e.weight || 0),
           prog: e.prog || '', inc: e.inc || 0, repsMin: e.repsMin || 0, repsMax: e.repsMax || 0,
-          ...prescribedRir(e, mode),
           // Resolved rather than copied: the fingerprint has to change when a plan starts
           // disagreeing with the catalogue, and `bodyweight: undefined` and an exercise the
           // dataset already calls bodyweight are the same plan and must hash the same.
@@ -369,7 +361,7 @@ export function canonicalPlan(S) {
 }
 
 // `now` dates a running programme's week (the job's clock, so a payload is the same whenever it is built).
-export function cleanPlan(S, now, includeTargetRir = true) {
+export function cleanPlan(S, now) {
   // Names are typed by the person, so they are cut like the profile's text. The icon is held to
   // what the validator lets a plan carry (an icon key or a legacy emoji, core/glyphs.js): it is
   // the client's state, and free text in it would ride into every prompt.
@@ -378,7 +370,7 @@ export function cleanPlan(S, now, includeTargetRir = true) {
     id: ident(r.id), name: r.name == null ? r.name : text(String(r.name), NAME_MAX),
     emoji: r.emoji == null ? r.emoji : glyphStr(String(r.emoji)),
     ...(policy(r.prog) ? { prog: r.prog } : {}),
-    ex: list(r.ex).filter(e => e && typeof e === 'object').map(e => cleanEx(e, custom, includeTargetRir))
+    ex: list(r.ex).filter(e => e && typeof e === 'object').map(e => cleanEx(e, custom))
   }));
   // A weekday holds routine ids, so each entry is bounded like one.
   const week = {};
@@ -650,7 +642,6 @@ export function build(S, opts = {}) {
   const custom = customOf(S);
   // The one clock the payload reads, so a test can pin it.
   const now = Number.isFinite(opts.now) ? opts.now : Date.now();
-  const planTask = ['review', 'create', 'ask'].includes(opts.kind);
   const p = {
     coach_contract: CONTRACT,
     task: TASKS.includes(opts.kind) ? opts.kind : 'create',
@@ -664,14 +655,12 @@ export function build(S, opts = {}) {
       effortScale: effortOf(S),
       // Settings → Workout → Automatic warm-ups, what a slot without a choice of its own follows.
       warmups: S.warmupAuto === 'compounds' || S.warmupAuto === 'all' ? S.warmupAuto : 'off',
-      // Settings → Target RIR. The plan-changing tasks may only propose one when the user has it on.
-      ...(planTask ? { targetRir: S.targetRirEnabled === true } : {}),
       today: iso(new Date(now)),
       // The provider can search the web for this answer (a chat question with research on).
       ...(opts.web === true && opts.kind === 'ask' ? { web: true } : {})
     },
     coachProfile: profile && typeof profile === 'object' ? cleanProfile(profile) : null,
-    plan: cleanPlan(S, now, planTask)
+    plan: cleanPlan(S, now)
   };
   // The newer picture (core/context.js): weekly sets and recovery per muscle, the active gym's
   // loading, this month's challenges. Each only when there is something in it; a debrief reads
@@ -718,7 +707,7 @@ export function build(S, opts = {}) {
   const declined = (coach.log || []).filter(e => e && e.kind !== 'adapt')
     // `why` was the Coach's own sentence, but it comes back from the synced state, which the
     // client writes; it is cut at the length the intake allows a note.
-    .flatMap(e => (e.decisions || []).filter(d => d.status === 'rejected' && (planTask || d.type !== 'target-rir')).map(d => ({ type: word(d.type, PROFILE_WORD_MAX), why: text(d.why, PROFILE_TEXT_MAX.notes) })))
+    .flatMap(e => (e.decisions || []).filter(d => d.status === 'rejected').map(d => ({ type: word(d.type, PROFILE_WORD_MAX), why: text(d.why, PROFILE_TEXT_MAX.notes) })))
     .slice(-15);
   if (declined.length) p.previouslyDeclined = declined;
 
