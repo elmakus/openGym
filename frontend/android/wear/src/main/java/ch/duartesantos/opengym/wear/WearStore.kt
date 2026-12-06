@@ -37,12 +37,8 @@ data class CountIn(val from: Long, val session: ReadySession? = null, val bw: Do
 
 /** A done set open on the set page to be fixed: its numbers, the side, and what was logged. */
 data class Fix(val ref: SetRef, val side: String?, val w: Double, val r: Double, val sec: Double,
-               val from: SetFix.Numbers, val effort: Double? = null,
-               /** The lifter moved this logged load to zero, or typed it: the correction carries the proof. */
-               val zeroEntered: Boolean = false) {
-    val changed get() = zeroEntered || w != (from.w ?: 0.0) || r != (from.r ?: 0.0) || sec != (from.sec ?: 0.0) || effort != null
-    fun withWeight(v: Double, explicit: Boolean = false): Fix =
-        copy(w = v, zeroEntered = weightZeroEntered(w, v, explicit, zeroEntered))
+               val from: SetFix.Numbers, val effort: Double? = null) {
+    val changed get() = w != (from.w ?: 0.0) || r != (from.r ?: 0.0) || sec != (from.sec ?: 0.0) || effort != null
 }
 
 /** The session screen's pages, side by side like Apple Workout: Overview ← Set → Metrics → Media. */
@@ -299,12 +295,7 @@ object WearStore {
         if (holdFor?.openIn(after) == false) { stopHold(); stopHoldCount(); autoHoldIfDue() }
         reportRoutines()
         // A set being fixed that is no longer done (unticked on the phone): nothing left to fix.
-        // A unit change makes its numbers stale: load them again rather than call them the new unit.
-        fix.value?.let { f ->
-            val was = before.workout?.let { w -> w.entries.getOrNull(f.ref.entry)?.weightUnit(w.unit) }
-            val now = after.workout?.let { w -> w.entries.getOrNull(f.ref.entry)?.weightUnit(w.unit) }
-            if (was != now) loadFix(f.ref, f.side) else if (fixRow(f.ref) == null) closeFix()
-        }
+        fix.value?.let { f -> if (fixRow(f.ref) == null) closeFix() }
         ticks.lastOrNull()?.let { followPhoneTick(it) }
         if (after.workout != null && after.workout != before.workout) noteActivity()
         loadTargets()
@@ -372,20 +363,12 @@ object WearStore {
         val si = setIndex()
         val row = si?.let { e.sets[it] } ?: e.sets.lastOrNull() ?: return
         val side = row.sideUp
-        // The unit is part of the key: a snapshot that changes it starts these numbers again, never relabels them.
-        val unit = s.workout?.let { e.weightUnit(it.unit) }
-        val key = Drafts.key(s.workout?.id, e.id, entryIndex, si, side, row.sid, unit)
-        val stableKey = row.sid?.takeIf { it.isNotEmpty() }?.let { "${s.workout?.id}#$it#$side#$unit" }
-        val hidden = row.hidesReps(side)
+        val key = Drafts.key(s.workout?.id, e.id, entryIndex, si, side)
         val one = side?.let { row.sides?.get(it) }
         // The same set keeps what the crown made of it; a plan changed on the phone under numbers
         // nobody touched here comes through (Drafts.next).
-        draft.value = Drafts.next(draft.value, key, one?.w ?: row.w ?: 0.0,
-            if (hidden && side != null) one?.r ?: 0.0 else one?.r ?: row.r ?: 0.0,
-            row.sec?.takeIf { it > 0 } ?: 30.0, force, blankR = hidden, stableKey = stableKey)
+        draft.value = Drafts.next(draft.value, key, one?.w ?: row.w ?: 0.0, one?.r ?: row.r ?: 0.0, row.sec?.takeIf { it > 0 } ?: 30.0, force)
     }
-
-    fun revealReps(): Double = Drafts.reveal(draft.value, _state.value.workout, entryIndex, setIndex())
 
     fun setDraft(d: Draft) { ackRestOver(); draft.value = d }
 
@@ -456,7 +439,7 @@ object WearStore {
         val kind = _state.value.settings.effort
         val rated = if (kind != null && f.effort != null) EffortRating(kind, f.effort) else null
         val (next, event) = SetFix.correct(_state.value, f.ref.entry, f.ref.set, f.side, SetFix.Numbers(f.w, f.r, f.sec), rated,
-            now().toDouble(), UUID.randomUUID().toString(), clockOff(), zeroEntered = f.zeroEntered)
+            now().toDouble(), UUID.randomUUID().toString(), clockOff())
         event ?: return
         PhoneLink.send(app, event)
         commit(next)
@@ -515,8 +498,8 @@ object WearStore {
         if (e.isTimed) {
             tsec = heldFor ?: d.sec
             if ((e.sets[si].w ?: 0.0) > 0) tw = heldW ?: d.w        // a weighted hold keeps its weight
-        } else if (!e.isCardio) { tw = d.w; tr = d.r.takeUnless { d.blankR } }
-        val (s1, event0) = SessionCore.tick(s0, ei, si, side, tw, tr, tsec, at.toDouble(), UUID.randomUUID().toString(), hrOf(from), zeroEntered = d.zeroEntered)
+        } else if (!e.isCardio) { tw = d.w; tr = d.r }
+        val (s1, event0) = SessionCore.tick(s0, ei, si, side, tw, tr, tsec, at.toDouble(), UUID.randomUUID().toString(), hrOf(from))
         event0 ?: return
         val (nextEi, rest) = SessionCore.next(s1, ei, si)
         // The rest this tick starts here, if any: its end goes with the tick (restEnd, 0 for none), so

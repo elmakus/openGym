@@ -126,7 +126,7 @@ Page(
     state: {
       screen: 'start',
       focus: 'r',        // the tile the crown turns: 'w' or 'r' (or 's' for a hold)
-      draft: null,       // { ei, si, side, w, r, sec, unit }
+      draft: null,       // { ei, si, side, w, r, sec }
       rest: null,        // { endsAt, total, ei, si }
       hold: null,        // { startedAt }
       summary: null,
@@ -192,19 +192,9 @@ Page(
           return this.go('rest')
         }
         const d = this.state.draft
-        const [ei, si] = this.current()
-        const row = si == null ? null : s.workout.entries[ei]?.sets[si]
-        const side = row && S.sideUp(row)
-        const src = side ? row.sides[side] : row
-        const hidden = S.hidesReps(src)
-        // A phone-side rep edit or preference change can update the set without advancing it.
-        if (d?.blankR || d?.repsEdited || hidden) {
-          if (!d || !row || d.ei !== ei || d.si !== si || d.side !== side || d.sid !== row.sid ||
-            (!d.repsEdited && (d.blankR || hidden) && (d.blankR !== hidden || d.r !== (hidden ? (src.r ?? 0) : src.r ?? row.r ?? 0)))) this.go('set')
-        } else {
-          const shown = d && s.workout.entries[d.ei] && s.workout.entries[d.ei].sets[d.si]
-          if (!shown || shown.done) this.go('set')
-        }
+        const row = d && s.workout.entries[d.ei] && s.workout.entries[d.ei].sets[d.si]
+        // The set on screen was ticked on the phone: on to the next.
+        if (!row || row.done) this.go('set')
       }
     },
 
@@ -391,21 +381,15 @@ Page(
       const e = w.entries[ei]
       const row = e.sets[si]
       const side = S.sideUp(row)
-      const src = side && row.sides ? row.sides[side] : row
-      const blankR = S.hidesReps(src)
-      const r = blankR ? (src.r ?? 0) : src.r ?? row.r ?? 0
       const d0 = this.state.draft
-      if (blankR && d0 && !d0.sid && d0.wid === w.id && d0.ei === ei && d0.si === si && d0.side === side) d0.sid = row.sid
-      const sameHiddenSet = d0 && (blankR || d0.blankR || d0.repsEdited) && row.sid && d0.wid === w.id && d0.sid === row.sid && d0.side === side
-      if (sameHiddenSet) { d0.ei = ei; d0.si = si }
-      if (!d0 || d0.ei !== ei || d0.si !== si || d0.side !== side || ((blankR || d0.blankR || d0.repsEdited) && (d0.wid !== w.id || d0.sid !== row.sid)) || d0.unit !== S.weightUnit(e, w.unit)) {
-        this.state.draft = { wid: w.id, ei, si, side, sid: row.sid, w: src.w ?? row.w ?? 0, r, blankR, sec: row.sec || 0, unit: S.weightUnit(e, w.unit) }
+      if (!d0 || d0.ei !== ei || d0.si !== si || d0.side !== side) {
+        const src = side && row.sides ? row.sides[side] : row
+        this.state.draft = { ei, si, side, w: src.w != null ? src.w : row.w || 0, r: src.r != null ? src.r : row.r || 0, sec: row.sec || 0 }
         this.state.focus = S.isTimed(e) ? 's' : 'r'
         this.hrSamples = []
-      } else if (blankR && d0.repsTouched) { d0.repsEdited = true; d0.blankR = false }
-      else if (!d0.repsEdited && (d0.blankR || blankR)) { d0.r = r; d0.blankR = blankR }
+      }
       const d = this.state.draft
-      const unit = d.unit || S.weightUnit(e, w.unit)
+      const unit = S.weightUnit(e, w.unit)
       const work = e.sets.filter(x => !x.warmup)
       const wi = work.indexOf(row)
 
@@ -424,12 +408,9 @@ Page(
 
       const turn = steps => {
         const dd = this.state.draft
-        if (this.state.focus === 'w') {
-          const next = S.stepWeight(dd.w, S.stepOf(e, w.unit), steps)
-          if (next !== dd.w) dd.zeroEntered = next === 0
-          dd.w = next
-        } else if (this.state.focus === 's') dd.sec = Math.max(0, Math.min(3600, (dd.sec || 0) + steps * 5))
-        else { if (dd.blankR) dd.r = S.revealReps(this.store.state.workout, dd); else dd.r = S.stepReps(dd.r, steps); dd.repsEdited = dd.blankR || dd.repsEdited; dd.repsTouched = true; dd.blankR = false }
+        if (this.state.focus === 'w') dd.w = S.stepWeight(dd.w, S.stepOf(e, w.unit), steps)
+        else if (this.state.focus === 's') dd.sec = Math.max(0, Math.min(3600, (dd.sec || 0) + steps * 5))
+        else dd.r = S.stepReps(dd.r, steps)
         this.refreshTiles()
         buzz(VIBRATOR_SCENE_SHORT_STRONG)
       }
@@ -468,7 +449,7 @@ Page(
       const d = this.state.draft
       if (!d || !this.tiles) return
       for (const [key, w] of Object.entries(this.tiles)) {
-        const v = key === 'w' ? fmt(d.w) : key === 's' ? clock(d.sec) : d.blankR ? '' : fmt(d.r)
+        const v = key === 'w' ? fmt(d.w) : key === 's' ? clock(d.sec) : fmt(d.r)
         try {
           w.value.setProperty(prop.TEXT, v)
           w.ring.setProperty(prop.MORE, { color: this.state.focus === key ? C.lime : C.tile })
@@ -485,9 +466,8 @@ Page(
       const timed = S.isTimed(e)
       const [next, ev] = S.tick(s, {
         ei: d.ei, si: d.si, side: d.side,
-        w: timed ? null : d.w, r: timed || d.blankR ? null : d.r, sec: timed ? (secOverride != null ? secOverride : d.sec) : null,
+        w: timed ? null : d.w, r: timed ? null : d.r, sec: timed ? (secOverride != null ? secOverride : d.sec) : null,
         at: now, id: S.makeId('ev', now), hr: S.hrOf(this.hrSamples),
-        zeroEntered: !timed && d.zeroEntered === true && d.w === 0, unit: d.unit,
       })
       if (!ev) return
       buzz(VIBRATOR_SCENE_SHORT_STRONG)
@@ -639,3 +619,4 @@ Page(
     },
   }),
 )
+

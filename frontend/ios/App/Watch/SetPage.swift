@@ -44,15 +44,9 @@ struct SetPanel: View {
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .animation(Motion.fade(reduceMotion, dimmed), value: ref)
             .onAppear { pickCrown(entry) }
-            .onChange(of: ref) { _ in keypad = nil; pickCrown(entry) }
-            .onChange(of: entry.weightUnit(w.unit)) { _ in keypad = nil }
+            .onChange(of: ref) { _ in pickCrown(entry) }
             .fullScreenCover(item: $keypad) { field in
-                KeypadView(field: field, unit: entry.weightUnit(w.unit),
-                           start: field == .reps && store.viewing == nil && store.repsBlank ? 0 : value(field)) { number in
-                    guard store.shownRef == ref, let latest = store.workout,
-                          store.shownEntry?.weightUnit(latest.unit) == entry.weightUnit(w.unit) else { return }
-                    set(field, number, explicit: true)
-                }
+                KeypadView(field: field, unit: entry.weightUnit(w.unit), start: value(field)) { set(field, $0) }
             }
             .confirmationDialog(Text("Skip this set?"), isPresented: $confirmSkip) {
                 Button("Skip set") { store.skipSet() }
@@ -254,21 +248,18 @@ struct SetPanel: View {
     }
 
     @ViewBuilder private func box(_ field: NumberField, value: Double, unit: String?, label: Text, tint: Color, plus: Bool = false) -> some View {
-        let spoken = field == .reps && store.viewing == nil && store.repsBlank ? "" : formatNumber(value)
-        let shown = (plus && value > 0 ? "+" : "") + spoken
         // The tapped box takes the Crown one grid step per detent (Coaich G18). The raw Crown binding raced on
         // the wrist (owner 2026-11-09, again after #916); the system wheel drew a second square (owner, same day).
         if selected == field && !dimmed {
             CrownBox(field: field, choices: CrownWheel.choices(step: step(field), range: range(field), current: value),
-                     value: value, shown: shown, unit: unit, label: label, tint: tint, focus: $focus,
-                     reveal: { field == .reps && store.viewing == nil && store.repsBlank ? store.revealRepsSeed() : nil },
+                     value: value, unit: unit, label: label, tint: tint, plus: plus, focus: $focus,
                      apply: { set(field, $0) }, tap: { keypad = field })
-                .modifier(BoxAccessibility(field: field, value: spoken, unit: unit, label: label, step: step(field),
+                .modifier(BoxAccessibility(field: field, value: value, unit: unit, label: label, step: step(field),
                                            nudge: nudge, edit: { keypad = field }))
         } else {
-            NumberBox(value: shown, unit: unit, label: label, tint: tint, selected: false)
+            NumberBox(value: (plus && value > 0 ? "+" : "") + formatNumber(value), unit: unit, label: label, tint: tint, selected: false)
                 .onTapGesture { selected = field; focus = field }
-                .modifier(BoxAccessibility(field: field, value: spoken, unit: unit, label: label, step: step(field),
+                .modifier(BoxAccessibility(field: field, value: value, unit: unit, label: label, step: step(field),
                                            nudge: nudge, edit: { keypad = field }))
         }
     }
@@ -318,20 +309,20 @@ struct SetPanel: View {
         }
     }
 
-    private func set(_ field: NumberField, _ v: Double, explicit: Bool = false) {
+    private func set(_ field: NumberField, _ v: Double) {
         let fixing = store.viewing != nil
         let r = range(field)
         let clean = min(r.upperBound, max(r.lowerBound, field == .weight ? v : v.rounded()))
         switch field {
-        case .weight: if fixing { store.editFixWeight(clean, explicit: explicit) } else { store.editWeight(clean, explicit: explicit) }
-        case .reps: if fixing { store.fixR = clean } else { store.editReps(clean) }
+        case .weight: if fixing { store.fixW = clean } else { store.weight = clean }
+        case .reps: if fixing { store.fixR = clean } else { store.reps = clean }
         case .seconds: if fixing { store.fixSec = clean } else { store.seconds = clean }
         }
     }
 
     private func nudge(_ field: NumberField, by d: Double) {
         let s = step(field)
-        set(field, field == .reps && store.viewing == nil && store.repsBlank ? store.revealRepsSeed() : ((value(field) + d) / s).rounded() * s)
+        set(field, ((value(field) + d) / s).rounded() * s)
         WKInterfaceDevice.current().play(.click)
     }
 
@@ -422,7 +413,7 @@ struct NumberBox: View {
 /// What VoiceOver gets on a number box, wheel or not: its name and value, up and down a step, Edit for the keypad.
 private struct BoxAccessibility: ViewModifier {
     let field: NumberField
-    let value: String
+    let value: Double
     let unit: String?
     let label: Text
     let step: Double
@@ -433,7 +424,7 @@ private struct BoxAccessibility: ViewModifier {
         content
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
-            .accessibilityValue(Text(verbatim: unit.map { "\(value) \($0)" } ?? value))
+            .accessibilityValue(Text(verbatim: unit.map { "\(formatNumber(value)) \($0)" } ?? formatNumber(value)))
             .accessibilityHint(Text("Turn the Digital Crown to change it."))
             .accessibilityAdjustableAction { d in
                 switch d {
@@ -453,18 +444,17 @@ struct CrownBox: View {
     let field: NumberField
     let choices: [Double]
     let value: Double
-    let shown: String
     let unit: String?
     let label: Text
     let tint: Color
+    let plus: Bool
     var focus: FocusState<NumberField?>.Binding
-    var reveal: () -> Double? = { nil }
     let apply: (Double) -> Void
     let tap: () -> Void
     @State private var index = 0
 
     var body: some View {
-        NumberBox(value: shown, unit: unit, label: label, tint: tint, selected: true)
+        NumberBox(value: (plus && value > 0 ? "+" : "") + formatNumber(value), unit: unit, label: label, tint: tint, selected: true)
             .focusable()
             .focusEffectDisabled()
             .focused(focus, equals: field)
@@ -472,13 +462,7 @@ struct CrownBox: View {
                                   sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
             .onTapGesture(perform: tap) // a second tap: the keypad, as before
             .onAppear { index = choices.firstIndex(of: value) ?? 0; focus.wrappedValue = field }
-            .onChange(of: index) { i in
-                guard choices.indices.contains(i), choices[i] != value else { return }
-                if let reveal = reveal() {
-                    apply(reveal)
-                    index = choices.firstIndex(of: reveal) ?? 0
-                } else { apply(choices[i]) }
-            }
+            .onChange(of: index) { i in if choices.indices.contains(i), choices[i] != value { apply(choices[i]) } }
             .onChange(of: value) { v in if let i = choices.firstIndex(of: v), i != index { index = i } } // the keypad typed over it
     }
 }

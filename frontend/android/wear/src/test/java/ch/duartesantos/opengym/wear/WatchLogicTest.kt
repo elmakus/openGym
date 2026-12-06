@@ -114,8 +114,8 @@ class WatchLogicTest {
         assertEquals("later than the set's own tick, also with a clock behind", 5001.0, num(ev, "at")!!, 0.0)
         assertNull("the phone keeps the set's heart rate", ev["hr"])
         assertNull(ev["sec"])
-        // the keys a setDone has, its shown unit included
-        val known = setOf("id", "type", "wid", "exId", "entryIdx", "setIdx", "at", "w", "unit", "r", "sec", "side", "hr", "rpe", "rir")
+        // only the keys a setDone already has: the phone needs nothing new for a fix
+        val known = setOf("id", "type", "wid", "exId", "entryIdx", "setIdx", "at", "w", "r", "sec", "side", "hr", "rpe", "rir")
         assertTrue(known.containsAll(ev.keys))
         assertEquals(62.5, s.workout!!.entries[0].sets[0].w!!, 0.0)
         assertTrue(s.workout!!.entries[0].sets[0].done)

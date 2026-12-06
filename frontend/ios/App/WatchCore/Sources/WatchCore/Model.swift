@@ -52,10 +52,6 @@ struct ReadySession: Codable, Equatable {
     var muscleNames: [String: String]? = nil
     /// The phone's folder for it (Plan, lib/routine-folders.js); none from an older phone or for a routine in no folder.
     var folder: String? = nil
-    /// The phone's Target RIR mode when it built this ready session (lib/watch-sync.js
-    /// `adpTargetRirEnabled`): false is a captured simplified mode, absent is no evidence. Copied
-    /// unchanged into the start event, so the phone freezes the mode the wrist started with.
-    var adpTargetRirEnabled: Bool? = nil
 }
 
 struct ActiveWorkout: Codable, Equatable {
@@ -124,8 +120,6 @@ struct Entry: Codable, Equatable {
     var unit: String?
     /// What it trains, with the phone's weights (1 for a main muscle, less for a helper). Older phones never send it.
     var muscles: [String: Double]? = nil
-    /// An ADP entry (lead's `adp: true`): only its open row/side may carry a verified displayed zero.
-    var adp: Bool? = nil
 
     var isTimed: Bool { mode == "time" }
     var isCardio: Bool { mode == "cardio" }
@@ -151,10 +145,6 @@ struct SideRow: Codable, Equatable {
     var w: Double?
     var r: Double?
     var done: Bool
-    var hideR: Bool? = nil
-    /// This limb's displayed zero is the phone's verified ADP recommendation (lead's `zeroIntent`).
-    var zeroIntent: Bool? = nil
-    var forecastR: Int? = nil
 }
 
 struct Sides: Codable, Equatable {
@@ -182,25 +172,6 @@ struct SetRow: Codable, Equatable {
     /// The set's id in the running workout (protocol 2, #1162): events name the set by it, so a set
     /// added or taken out elsewhere never moves a tick onto another set's place.
     var sid: String? = nil
-    var hideR: Bool? = nil
-    /// This open row's displayed zero is the phone's verified ADP recommendation (lead's `zeroIntent`).
-    var zeroIntent: Bool? = nil
-    var forecastR: Int? = nil
-
-    func hidesReps(_ side: String?) -> Bool {
-        if let side = side, let one = sides?[side] { return !one.done && one.hideR == true }
-        return !done && hideR == true
-    }
-
-    // Only an identified hidden row's matching current load can supply a seed.
-    func revealReps(_ side: String?, weight: Double, fallback: Double) -> Double {
-        guard sid != nil, hidesReps(side) else { return fallback }
-        let one = side.flatMap { sides?[$0] }
-        let load = one == nil ? w : one?.w
-        let estimate = one == nil ? forecastR : one?.forecastR
-        guard load == weight, let estimate = estimate, estimate > 0 else { return fallback }
-        return Double(estimate)
-    }
 
     /// The side up next on a per-side set ("L", then "R"), or nil.
     var sideUp: String? {

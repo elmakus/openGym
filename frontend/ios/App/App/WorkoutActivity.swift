@@ -44,36 +44,9 @@ struct WorkoutActivityAttributes: ActivityAttributes {
 
     /// One set as the activity shows it, with the rest that follows it.
     struct SetInfo: Codable, Hashable {
-        /// ADP's logging-time facts (lib/live-activity.js adpLiveSnapshot): the stored numbers the
-        /// card showed, the explicit zero a hand entered, the profile unit they were captured in,
-        /// whether Effort was on then, and each per-side limb when both are factual.
-        struct AdpSide: Codable, Hashable {
-            var w: Double?
-            var r: Double?
-            var z: Bool?
-            var f: String? = nil
-            var v: Double? = nil
-            var d: Bool? = nil
-        }
-        struct Adp: Codable, Hashable {
-            var w: Double?
-            var r: Double?
-            var z: Bool?
-            var f: String? = nil
-            var v: Double? = nil
-            var u: String?
-            var e: Bool?
-            var side: String?
-            var L: AdpSide?
-            var R: AdpSide?
-        }
         var exId: String
         var entryIdx: Int
         var setIdx: Int
-        /// The running workout's stable row id (#1162), so a late tap finds this set wherever it moved.
-        var sid: String?
-        var adp: Adp?
-        var adpRev: String? = nil
         var exName: String
         var setLine: String
         var target: String
@@ -96,45 +69,15 @@ struct WorkoutActivityAttributes: ActivityAttributes {
         var sh: String?
         var b: [String]?
         var fr: Bool?
-        var blankR: [String]?
-        var adjustSide: String?
 
         var unitKey: Int { unit ?? entryIdx }
     }
 
     /// A list − and + walk along: the values (stored), as shown, and where the set is.
     struct Adjust: Codable, Hashable {
-        var f: String? = nil
         var v: [Double]
         var t: [String]
         var i: Int
-        var step: Double?
-        var locale: String?
-        var sides: String?
-        var forecast: Forecast?
-
-        struct Forecast: Codable, Hashable {
-            var r: Int
-            var w: Double
-            var unit: String
-        }
-
-        // As in the Home Screen logger: one absolute rep value, even while the page sleeps.
-        mutating func stepReps(_ dir: Int) -> Double? {
-            guard let step = step, step > 0, v.indices.contains(i) else { return nil }
-            let seed = t[i].isEmpty ? forecast.flatMap { $0.r > 0 ? Double($0.r) : nil } : nil
-            let value = seed ?? max(0, v[i] + (t[i].isEmpty ? 0 : dir > 0 ? step : -step))
-            forecast = nil
-            guard value.isFinite else { return nil }
-            let format = NumberFormatter()
-            format.locale = Locale(identifier: locale ?? "en")
-            format.numberStyle = .decimal
-            format.maximumFractionDigits = 0
-            v = [value]
-            t = [format.string(from: NSNumber(value: value)) ?? String(format: "%.0f", value)]
-            i = 0
-            return value
-        }
     }
 
     /// LIVE_VERSION 4: the few choices from Settings > Workout > Live widget (lib/live-glance.js).
@@ -478,23 +421,18 @@ struct DoneSetIntent: LiveActivityIntent {
     @Parameter(title: "Exercise") var exId: String
     @Parameter(title: "Entry") var entryIdx: Int
     @Parameter(title: "Set") var setIdx: Int
-    /// The row the button was drawn for (#1162); nil on a button from before it.
-    @Parameter(title: "Row") var sid: String?
-    @Parameter(title: "Revision") var adpRev: String?
 
     init() {}
 
-    init(wid: String, exId: String, entryIdx: Int, setIdx: Int, sid: String?, adpRev: String? = nil) {
+    init(wid: String, exId: String, entryIdx: Int, setIdx: Int) {
         self.wid = wid
         self.exId = exId
         self.entryIdx = entryIdx
         self.setIdx = setIdx
-        self.sid = sid
-        self.adpRev = adpRev
     }
 
     func perform() async throws -> some IntentResult {
-        await LiveActivityTick.tick(wid: wid, exId: exId, entryIdx: entryIdx, setIdx: setIdx, sid: sid, adpRev: adpRev)
+        await LiveActivityTick.tick(wid: wid, exId: exId, entryIdx: entryIdx, setIdx: setIdx)
         return .result()
     }
 }
@@ -507,18 +445,16 @@ struct NextExerciseIntent: LiveActivityIntent {
 
     @Parameter(title: "Workout") var wid: String
     @Parameter(title: "Entry") var entryIdx: Int
-    @Parameter(title: "Row") var sid: String?
 
     init() {}
 
-    init(wid: String, entryIdx: Int, sid: String?) {
+    init(wid: String, entryIdx: Int) {
         self.wid = wid
         self.entryIdx = entryIdx
-        self.sid = sid
     }
 
     func perform() async throws -> some IntentResult {
-        await LiveActivityTick.nextExercise(wid: wid, entryIdx: entryIdx, sid: sid)
+        await LiveActivityTick.nextExercise(wid: wid, entryIdx: entryIdx)
         return .result()
     }
 }
@@ -574,23 +510,19 @@ struct AdjustSetIntent: LiveActivityIntent {
     @Parameter(title: "Set") var setIdx: Int
     @Parameter(title: "Field") var field: String
     @Parameter(title: "Step") var dir: Int
-    @Parameter(title: "Row") var sid: String?
-    @Parameter(title: "Revision") var adpRev: String?
 
     init() {}
 
-    init(wid: String, entryIdx: Int, setIdx: Int, field: String, dir: Int, sid: String?, adpRev: String? = nil) {
+    init(wid: String, entryIdx: Int, setIdx: Int, field: String, dir: Int) {
         self.wid = wid
         self.entryIdx = entryIdx
         self.setIdx = setIdx
         self.field = field
         self.dir = dir
-        self.sid = sid
-        self.adpRev = adpRev
     }
 
     func perform() async throws -> some IntentResult {
-        await LiveActivityTick.adjust(wid: wid, entryIdx: entryIdx, setIdx: setIdx, field: field, dir: dir, sid: sid, adpRev: adpRev)
+        await LiveActivityTick.adjust(wid: wid, entryIdx: entryIdx, setIdx: setIdx, field: field, dir: dir)
         return .result()
     }
 }
@@ -624,21 +556,19 @@ struct LiveQueueIntent: LiveActivityIntent {
     @Parameter(title: "Exercise") var exId: String
     @Parameter(title: "Entry") var entryIdx: Int
     @Parameter(title: "Set") var setIdx: Int
-    @Parameter(title: "Row") var sid: String?
 
     init() {}
 
-    init(wid: String, kind: String, exId: String, entryIdx: Int, setIdx: Int, sid: String?) {
+    init(wid: String, kind: String, exId: String, entryIdx: Int, setIdx: Int) {
         self.wid = wid
         self.kind = kind
         self.exId = exId
         self.entryIdx = entryIdx
         self.setIdx = setIdx
-        self.sid = sid
     }
 
     func perform() async throws -> some IntentResult {
-        await LiveActivityTick.queueOnly(wid: wid, kind: kind, exId: exId, entryIdx: entryIdx, setIdx: setIdx, sid: sid)
+        await LiveActivityTick.queueOnly(wid: wid, kind: kind, exId: exId, entryIdx: entryIdx, setIdx: setIdx)
         return .result()
     }
 }
@@ -646,18 +576,6 @@ struct LiveQueueIntent: LiveActivityIntent {
 @available(iOS 17.0, *)
 enum LiveActivityTick {
     static let restRequestId = "opengym.rest"   // RestAlertPlugin.requestId: the page's own replaces it
-
-    /// Whether a button drawn for this position still means the set shown. Its stable row id wins
-    /// when the button had one, so a replaced ADP row at the same position is not mistaken for the
-    /// old one and the same row is still found where it moved; a legacy button without an id keeps
-    /// the position check.
-    private static func sameSet(_ cur: WorkoutActivityAttributes.SetInfo, exId: String? = nil, entryIdx: Int, setIdx: Int? = nil, sid: String?) -> Bool {
-        if let sid = sid, !sid.isEmpty { return cur.sid == sid }
-        guard cur.entryIdx == entryIdx else { return false }
-        if let exId = exId, cur.exId != exId { return false }
-        if let setIdx = setIdx, cur.setIdx != setIdx { return false }
-        return true
-    }
 
     /// A tap for the page to apply, except on Settings' "Try it" preview (attributes `pv`): its
     /// buttons move the preview along right here and never reach the history.
@@ -668,29 +586,17 @@ enum LiveActivityTick {
 
     /// `queue` false: the set was logged on the Home Screen widget, which queued it for the page
     /// itself (WidgetLogger); the activity only moves on with it.
-    static func tick(wid: String, exId: String, entryIdx: Int, setIdx: Int, sid: String? = nil, adpRev: String? = nil, now: Date = Date(), queue: Bool = true) async {
+    static func tick(wid: String, exId: String, entryIdx: Int, setIdx: Int, now: Date = Date(), queue: Bool = true) async {
         let tap = LiveTap(queue ? "log" : "widgetLog")
         defer { tap.end() }
         guard let activity = Activity<WorkoutActivityAttributes>.activities.first(where: { $0.attributes.wid == wid }) else { tap.missing(); return }
         let state = activity.content.state
-        // A button from a state already moved on (two quick taps), or for a row replaced at the same
-        // position: that set is gone or ticked already.
-        guard let cur = state.cur, sameSet(cur, exId: exId, entryIdx: entryIdx, setIdx: setIdx, sid: sid) else { return }
-        guard !queue || cur.adpRev == adpRev else { return }
-        if queue {
-            var ev: [String: Any] = [
-                "id": UUID().uuidString, "type": "setDone", "wid": wid, "exId": cur.exId,
-                "entryIdx": cur.entryIdx, "setIdx": cur.setIdx, "at": (now.timeIntervalSince1970 * 1000).rounded(),
-            ]
-            if let sid = cur.sid, !sid.isEmpty { ev["sid"] = sid }
-            if let blankR = cur.blankR { ev["blankR"] = blankR }
-            if let adp = cur.adp {
-                if let data = try? JSONEncoder().encode(adp),
-                   let object = try? JSONSerialization.jsonObject(with: data) { ev["adp"] = object }
-                if let e = adp.e { ev["effort"] = e }
-            }
-            enqueue(activity, ev)
-        }
+        // A button from a state already moved on (two quick taps): that set is ticked already.
+        guard let cur = state.cur, cur.exId == exId, cur.entryIdx == entryIdx, cur.setIdx == setIdx else { return }
+        if queue { enqueue(activity, [
+            "id": UUID().uuidString, "type": "setDone", "wid": wid, "exId": exId,
+            "entryIdx": entryIdx, "setIdx": setIdx, "at": (now.timeIntervalSince1970 * 1000).rounded(),
+        ]) }
         var next = state
         next.cur = state.ahead.first
         next.ahead = Array(state.ahead.dropFirst())
@@ -726,16 +632,15 @@ enum LiveActivityTick {
     }
 
     /// Next exercise: the activity moves to the next exercise's first open set, nothing is ticked.
-    static func nextExercise(wid: String, entryIdx: Int, sid: String? = nil, now: Date = Date()) async {
+    static func nextExercise(wid: String, entryIdx: Int, now: Date = Date()) async {
         let tap = LiveTap("next")
         defer { tap.end() }
         guard let activity = Activity<WorkoutActivityAttributes>.activities.first(where: { $0.attributes.wid == wid }) else { tap.missing(); return }
         let state = activity.content.state
-        // A button from a state already moved on (two quick taps), or from the row ADP replaced
-        // here: the first one went.
-        guard let cur = state.cur, sameSet(cur, entryIdx: entryIdx, sid: sid), let target = state.nextUnitStart else { return }
+        // A button from a state already moved on (two quick taps): the first one went.
+        guard let cur = state.cur, cur.entryIdx == entryIdx, let target = state.nextUnitStart else { return }
         enqueue(activity, [
-            "id": UUID().uuidString, "type": "next", "wid": wid, "fromEntryIdx": cur.entryIdx,
+            "id": UUID().uuidString, "type": "next", "wid": wid, "fromEntryIdx": entryIdx,
             "at": (now.timeIntervalSince1970 * 1000).rounded(),
         ])
         var next = state
@@ -815,77 +720,37 @@ enum LiveActivityTick {
     }
 
     /// − or + on the set shown: the activity shows the new value at once, the page gets it queued.
-    static func adjust(wid: String, entryIdx: Int, setIdx: Int, field: String, dir: Int, sid: String? = nil, adpRev: String? = nil, now: Date = Date()) async {
+    static func adjust(wid: String, entryIdx: Int, setIdx: Int, field: String, dir: Int, now: Date = Date()) async {
         let tap = LiveTap("adjust")
         defer { tap.end() }
         guard let activity = Activity<WorkoutActivityAttributes>.activities.first(where: { $0.attributes.wid == wid }) else { tap.missing(); return }
         let state = activity.content.state
-        // A button from a state already moved on (Log set tapped in between), or from a replaced
-        // row at the same position: nothing to change.
-        guard var cur = state.cur, sameSet(cur, entryIdx: entryIdx, setIdx: setIdx, sid: sid),
-              cur.adpRev == adpRev, var list = cur.adj?[field], !list.v.isEmpty, list.v.count == list.t.count else { return }
+        // A button from a state already moved on (Log set tapped in between): nothing to change.
+        guard var cur = state.cur, cur.entryIdx == entryIdx, cur.setIdx == setIdx,
+              var list = cur.adj?[field], !list.v.isEmpty, list.v.count == list.t.count else { return }
         let n = list.v.count
         let at = min(max(0, list.i), n - 1)
-        let rSides = field == "r" ? list.sides : nil
-        let reveal = field == "r" && (list.step ?? 0) > 0 && list.t[at].isEmpty
-        if cur.sid == nil { list.forecast = nil }
-        let forecast = reveal ? list.forecast.flatMap { $0.r > 0 ? $0 : nil } : nil
         let j: Int
-        let value: Double
-        if field == "r", let stepped = list.stepReps(dir) {
-            j = list.i
-            value = stepped
+        if field == "e" {
+            j = (at + (dir > 0 ? 1 : n - 1)) % n
         } else {
-            if field == "e" {
-                j = (at + (dir > 0 ? 1 : n - 1)) % n
-            } else {
-                let to = at + (dir > 0 ? 1 : -1)
-                j = to == -1 && field == "r" && list.t[0].isEmpty ? 0 : to
-                guard j >= 0, j < n else { return }
-            }
-            value = list.v[j]
+            j = at + (dir > 0 ? 1 : -1)
+            guard j >= 0, j < n else { return }
         }
+        let value = list.v[j]
         guard value.isFinite else { return }
-        var ev: [String: Any] = [
+        enqueue(activity, [
             "id": UUID().uuidString, "type": "adjust", "wid": wid, "exId": cur.exId,
-            "entryIdx": cur.entryIdx, "setIdx": cur.setIdx, "field": field, "value": value,
+            "entryIdx": entryIdx, "setIdx": setIdx, "field": field, "value": value,
             "at": (now.timeIntervalSince1970 * 1000).rounded(),
-        ]
-        if let sid = cur.sid, !sid.isEmpty { ev["sid"] = sid }
-        if let side = cur.adjustSide { ev["adjustSide"] = side }
-        if let sides = rSides { ev["rSides"] = sides }
-        if reveal, let blankR = cur.blankR { ev["revealR"] = blankR }
-        if let forecast = forecast { ev["forecast"] = ["r": forecast.r, "w": forecast.w, "unit": forecast.unit] as [String: Any] }
-        if var adp = cur.adp {
-            if let u = adp.u { ev["unit"] = u }
-            if let side = adp.side { ev["side"] = side }
-            if field == "w", value == 0, j != at { ev["zeroEntered"] = true }
-            if field == "e", let f = list.f { ev["scale"] = f }
-            if let side = adp.side, side == "L" || side == "R" {
-                var limb = (side == "L" ? adp.L : adp.R) ?? WorkoutActivityAttributes.SetInfo.AdpSide(w: nil, r: nil, z: nil)
-                if field == "w" { limb.w = value; limb.z = value == 0 ? true : nil }
-                else if field == "r" { limb.r = value }
-                else if field == "e", let f = list.f { limb.f = f; limb.v = value }
-                if side == "L" { adp.L = limb } else { adp.R = limb }
-            } else if field == "w" { adp.w = value; adp.z = value == 0 ? true : nil }
-            else if field == "r" { adp.r = value }
-            else if field == "e", let f = list.f { adp.f = f; adp.v = value }
-            cur.adp = adp
-        }
-        enqueue(activity, ev)
+        ])
         list.i = j
-        if field == "r" && list.t[0].isEmpty { list.t[0] = "0" }
         var adj = cur.adj ?? [:]
         adj[field] = list
-        if field == "w" { adj["r"]?.forecast = nil }
         cur.adj = adj
         var tv = cur.tv ?? [:]
         tv[tileKey(field)] = list.t[j]
         cur.tv = tv
-        if field == "r" {
-            let key = cur.adjustSide ?? "set"
-            cur.blankR?.removeAll { rSides?.contains($0) ?? ($0 == key) }
-        }
         var next = state
         next.cur = cur
         tap.willUpdate()
@@ -946,27 +811,19 @@ enum LiveActivityTick {
     }
 
     /// A tap the page does all of: queued, and Pause shows as paused right away.
-    static func queueOnly(wid: String, kind: String, exId: String, entryIdx: Int, setIdx: Int, sid: String? = nil, now: Date = Date()) async {
+    static func queueOnly(wid: String, kind: String, exId: String, entryIdx: Int, setIdx: Int, now: Date = Date()) async {
         guard ["prev", "warm", "addSet", "pause"].contains(kind) else { return }
         // One of the four fixed words above, so it can name the tap in the log.
         let tap = LiveTap(kind)
         defer { tap.end() }
         guard let activity = Activity<WorkoutActivityAttributes>.activities.first(where: { $0.attributes.wid == wid }) else { tap.missing(); return }
         let state = activity.content.state
-        // Pause belongs to the session; the other three were drawn on the set shown.
-        if kind != "pause", let sid = sid, !sid.isEmpty {
-            guard let cur = state.cur, cur.sid == sid else { return }
-        }
         let id = UUID().uuidString
         var ev: [String: Any] = ["id": id, "type": kind, "wid": wid, "at": (now.timeIntervalSince1970 * 1000).rounded()]
-        let matched = sid != nil && state.cur?.sid == sid ? state.cur : nil
         switch kind {
-        case "prev": ev["fromEntryIdx"] = matched?.entryIdx ?? entryIdx
-        case "warm":
-            ev["exId"] = matched?.exId ?? exId; ev["entryIdx"] = matched?.entryIdx ?? entryIdx; ev["setIdx"] = matched?.setIdx ?? setIdx
-            if let row = matched?.sid { ev["sid"] = row }
-            else if let cur = state.cur, cur.entryIdx == entryIdx, cur.setIdx == setIdx, let row = cur.sid { ev["sid"] = row }
-        case "addSet": ev["exId"] = matched?.exId ?? exId; ev["entryIdx"] = matched?.entryIdx ?? entryIdx
+        case "prev": ev["fromEntryIdx"] = entryIdx
+        case "warm": ev["exId"] = exId; ev["entryIdx"] = entryIdx; ev["setIdx"] = setIdx
+        case "addSet": ev["exId"] = exId; ev["entryIdx"] = entryIdx
         default: ev["on"] = !(state.paused ?? false)
         }
         enqueue(activity, ev)
@@ -1031,12 +888,10 @@ enum LiveActivityTick {
  * The Home Screen widget's set buttons while a workout runs (lib/widget-logger.js): the snapshot
  * carries the next sets, each with what − and + walk through (weights already on the exercise's
  * step or the bells you own, reps with their step, seconds), so nothing here knows about plates or
- * units. The widget's own copy, { base, pos, wi, r, sec, ze }, lives in the App Group: `base` names
- * the snapshot it was made from (a new one starts over), `pos` the set shown, the rest the numbers
- * changed on it (`ze`: the weight was stepped to 0). Log set queues
- * { id, type: "setDone", wid, exId, entryIdx, setIdx, sid, unit, w, r, sec, at, rir?,
- * rpe? } for the page (WidgetBridgePlugin drain/ack), with `zeroEntered` only for a weight it
- * stepped to 0, and moves on. Android does the same in WidgetLogger.java.
+ * units. The widget's own copy, { base, pos, wi, r, sec }, lives in the App Group: `base` names the
+ * snapshot it was made from (a new one starts over), `pos` the set shown, the rest the numbers
+ * changed on it. Log set queues { id, type: "setDone", wid, exId, entryIdx, setIdx, w, r, sec, at }
+ * for the page (WidgetBridgePlugin drain/ack) and moves on. Android does the same in WidgetLogger.java.
  */
 enum WidgetLogger {
     static let stateKey = "widgetLoggerState"
@@ -1056,12 +911,10 @@ enum WidgetLogger {
 
     /// What the widget shows for the set now.
     struct Shown: Hashable {
-        var identity: String?
         var name = ""
         var line = ""
         var weight: String?
         var reps: Int?
-        var repsBlank = false
         var seconds: Int?
         var wLabel = ""
         var rLabel = ""
@@ -1084,26 +937,12 @@ enum WidgetLogger {
     private static func sets(_ lg: [String: Any]) -> [[String: Any]] { (lg["sets"] as? [[String: Any]]) ?? [] }
 
     private static func base(_ lg: [String: Any]) -> String {
-        let first = sets(lg).first
-        return "\((lg["wid"] as? String) ?? "")|\((first?["k"] as? String) ?? "")|\((first?["sid"] as? String) ?? "")|\((lg["unit"] as? String) ?? "")|\((first?["mode"] as? String) ?? "")|\(((first?["bw"] as? Bool) == true) ? "1" : "0")|\((lg["revision"] as? String) ?? "")"
+        "\((lg["wid"] as? String) ?? "")|\((sets(lg).first?["k"] as? String) ?? "")"
     }
 
     static func state(for lg: [String: Any], stored: [String: Any]?) -> [String: Any] {
         let b = base(lg)
-        if var st = stored, (st["base"] as? String) == b {
-            // A phone edit can change which sides the rep draft belongs to, without changing the set.
-            let set = current(lg, st)
-            let rowSid = set?["sid"] as? String
-            if let key = st["rDraftKey"] as? String {
-                if key != repDraftKey(set, st) || (rowSid != nil && st["rDraftSid"] != nil && rowSid != st["rDraftSid"] as? String) {
-                    st.removeValue(forKey: "r")
-                    st.removeValue(forKey: "rRevealed")
-                    st.removeValue(forKey: "rDraftKey")
-                    st.removeValue(forKey: "rDraftSid")
-                } else if let rowSid = rowSid { st["rDraftSid"] = rowSid }
-            }
-            return st
-        }
+        if let st = stored, (st["base"] as? String) == b { return st }
         return ["base": b, "pos": 0]
     }
 
@@ -1115,29 +954,6 @@ enum WidgetLogger {
         return pos >= 0 && pos < all.count ? all[pos] : nil
     }
 
-    private static func repSides(_ set: [String: Any]?, _ st: [String: Any]) -> String? {
-        guard let r = set?["r"] as? [String: Any] else { return nil }
-        if let sides = r["sides"] as? String, !sides.isEmpty { return sides }
-        // Keep a single-side draft scoped to that side if hiding is switched off before Log.
-        let prefix = "\((set?["k"] as? String) ?? ""):"
-        let key = st["rDraftKey"] as? String
-        return key == prefix + "L" ? "L" : key == prefix + "R" ? "R" : nil
-    }
-
-    private static func repDraftKey(_ set: [String: Any]?, _ st: [String: Any]) -> String? {
-        guard let r = set?["r"] as? [String: Any] else { return nil }
-        let ordinary = r["forecastR"] != nil || (st["rDraftKey"] as? String)?.hasSuffix(":set") == true
-        guard let sides = repSides(set, st) ?? (int(r["step"]) == 2 ? "LR" : ordinary ? "set" : nil) else { return nil }
-        return "\((set?["k"] as? String) ?? ""):\(sides)"
-    }
-
-    // The same snapshot base and position that the rendered button was drawn for.
-    // Local +/- edits do not change either; Log set advances the position.
-    private static func actionIdentity(_ lg: [String: Any], _ st: [String: Any]) -> String? {
-        guard lg["revision"] is String, current(lg, st) != nil, let base = st["base"] as? String else { return nil }
-        return base + "|" + String(int(st["pos"]) ?? 0)
-    }
-
     static func weightIndex(_ set: [String: Any], _ st: [String: Any]) -> Int? {
         guard let w = set["w"] as? [String: Any], let v = w["v"] as? [Any], !v.isEmpty else { return nil }
         let i = int(st["wi"]) ?? int(w["i"]) ?? 0
@@ -1146,12 +962,7 @@ enum WidgetLogger {
 
     static func reps(_ set: [String: Any], _ st: [String: Any]) -> Int? {
         guard let r = set["r"] as? [String: Any] else { return nil }
-        if repsBlank(set, st) { return 0 }
-        return max(0, int(st["r"]) ?? int(r["open"]) ?? int(r["v"]) ?? 0)
-    }
-
-    static func repsBlank(_ set: [String: Any], _ st: [String: Any]) -> Bool {
-        st["r"] == nil && st["rRevealed"] as? Bool != true && (set["blankR"] as? [String])?.isEmpty == false
+        return max(0, int(st["r"]) ?? int(r["v"]) ?? 0)
     }
 
     static func seconds(_ set: [String: Any], _ st: [String: Any]) -> Int? {
@@ -1178,64 +989,36 @@ enum WidgetLogger {
             out.allDoneText = ((lg["more"] as? Bool) == true ? labels["openApp"] : labels["allDone"]) as? String ?? ""
             return out
         }
-        out.identity = actionIdentity(lg, st)
         out.name = (set["name"] as? String) ?? ""
         out.line = (set["line"] as? String) ?? ""
         // The lines picked for the widget in the app's live widget builder (lib/widget-logger.js info).
         if let info = set["info"] as? String, !info.isEmpty { out.line = out.line.isEmpty ? info : out.line + " · " + info }
         if let i = weightIndex(set, st), let t = (set["w"] as? [String: Any])?["t"] as? [String], i < t.count { out.weight = t[i] }
         out.reps = reps(set, st)
-        out.repsBlank = repsBlank(set, st)
         out.seconds = seconds(set, st)
         out.wLabel = (set["wLabel"] as? String) ?? ""
         out.rLabel = (set["rLabel"] as? String) ?? ""
-        if let sides = repSides(set, st), sides.count == 1, (set["r"] as? [String: Any])?["sides"] == nil { out.rLabel += " · " + sides }
         out.secLabel = (set["secLabel"] as? String) ?? ""
         return out
     }
 
     /// One button ("w-", "w+", "r-", "r+", "s-", "s+", "log"). Returns the queued event for Log set.
     @discardableResult
-    static func press(_ op: String, identity: String?, now: Date = Date()) -> [String: Any]? {
+    static func press(_ op: String, now: Date = Date()) -> [String: Any]? {
         lock.lock(); defer { lock.unlock() }
         guard let lg = logger() else { return nil }
         var st = state(for: lg, stored: storedState())
         guard let set = current(lg, st) else { return nil }
-        guard identity == actionIdentity(lg, st) else { return nil }
         var event: [String: Any]?
         switch op {
         case "w-", "w+":
             if let i = weightIndex(set, st), let v = (set["w"] as? [String: Any])?["v"] as? [Any] {
-                let j = max(0, min(v.count - 1, i + (op == "w+" ? 1 : -1)))
-                st["wi"] = j
-                // The ladder's own 0 is a default; only a step that lands on 0 proves it.
-                if j != i {
-                    if let n = v[j] as? NSNumber, n.doubleValue == 0 { st["ze"] = true }
-                    else { st.removeValue(forKey: "ze") }
-                }
+                st["wi"] = max(0, min(v.count - 1, i + (op == "w+" ? 1 : -1)))
             }
         case "r-", "r+":
             if let r = reps(set, st) {
-                let spec = set["r"] as? [String: Any]
-                let step = max(1, repSides(set, st)?.count ?? int(spec?["step"]) ?? 1)
-                let blank = repsBlank(set, st)
-                if blank, let forecast = int(spec?["forecastR"]), forecast > 0,
-                   let sid = set["sid"] as? String, !sid.isEmpty,
-                   let i = weightIndex(set, st), i == int((set["w"] as? [String: Any])?["i"]) {
-                    st["r"] = forecast
-                    st.removeValue(forKey: "rRevealed")
-                } else if blank {
-                    // Revealing a prescription is not a numeric edit: keep the phone's current counts.
-                    st["rRevealed"] = true
-                    if repSides(set, st)?.count == 1 { st["r"] = max(0, int(spec?["open"]) ?? int(spec?["v"]) ?? 0) }
-                } else {
-                    st["r"] = max(0, r + (op == "r+" ? step : -step))
-                    st.removeValue(forKey: "rRevealed")
-                }
-                if let key = repDraftKey(set, st) {
-                    st["rDraftKey"] = key
-                    if let sid = set["sid"] as? String { st["rDraftSid"] = sid }
-                }
+                let step = max(1, int((set["r"] as? [String: Any])?["step"]) ?? 1)
+                st["r"] = max(0, r + (op == "r+" ? step : -step))
             }
         case "s-", "s+":
             if let s = seconds(set, st) {
@@ -1248,25 +1031,8 @@ enum WidgetLogger {
                 "exId": (set["exId"] as? String) ?? "", "entryIdx": int(set["entryIdx"]) ?? 0, "setIdx": int(set["setIdx"]) ?? 0,
                 "at": (now.timeIntervalSince1970 * 1000).rounded(),
             ]
-            // The row's own id and the unit its numbers are stored in: a late tick
-            // still means the row it named, in the unit it showed.
-            let sides = repSides(set, st)
-            if let sid = (set["sid"] as? String) ?? (sides != nil ? st["rDraftSid"] as? String : nil), !sid.isEmpty { ev["sid"] = sid }
-            let unit = (set["unit"] as? String) ?? (lg["unit"] as? String) ?? ""
-            if !unit.isEmpty { ev["unit"] = unit }
-            if let rir = set["rir"] as? NSNumber { ev["rir"] = rir }
-            if let rpe = set["rpe"] as? NSNumber { ev["rpe"] = rpe }
-            if let effort = set["effort"] as? Bool { ev["effort"] = effort }
-            if (sides == nil || st["wi"] != nil), let i = weightIndex(set, st),
-               let v = (set["w"] as? [String: Any])?["v"] as? [NSNumber], i < v.count {
-                ev["w"] = v[i]
-                if v[i].doubleValue == 0, ((st["ze"] as? Bool) == true || (set["zeroIntent"] as? Bool) == true) { ev["zeroEntered"] = true }
-            }
-            if let r = reps(set, st) {
-                if let sides = sides { ev["rSides"] = sides }
-                if st["rRevealed"] as? Bool != true && (sides == nil || st["r"] != nil) { ev["r"] = r }
-                if repsBlank(set, st) { ev["blankR"] = set["blankR"] }
-            }
+            if let i = weightIndex(set, st), let v = (set["w"] as? [String: Any])?["v"] as? [NSNumber], i < v.count { ev["w"] = v[i] }
+            if let r = reps(set, st) { ev["r"] = r }
             if let s = seconds(set, st) { ev["sec"] = s }
             var list = events()
             list.append(ev)
@@ -1275,11 +1041,7 @@ enum WidgetLogger {
             st["pos"] = (int(st["pos"]) ?? 0) + 1
             st.removeValue(forKey: "wi")
             st.removeValue(forKey: "r")
-            st.removeValue(forKey: "rRevealed")
-            st.removeValue(forKey: "rDraftKey")
-            st.removeValue(forKey: "rDraftSid")
             st.removeValue(forKey: "sec")
-            st.removeValue(forKey: "ze")
             event = ev
         default:
             break
@@ -1311,13 +1073,12 @@ struct WidgetStepIntent: AppIntent {
     static let isDiscoverable = false
 
     @Parameter(title: "Button") var op: String
-    @Parameter(title: "Row") var identity: String?
 
     init() {}
-    init(op: String, identity: String?) { self.op = op; self.identity = identity }
+    init(op: String) { self.op = op }
 
     func perform() async throws -> some IntentResult {
-        WidgetLogger.press(op, identity: identity)
+        WidgetLogger.press(op)
         // Only the widgets that can show the set, not the streak circle as well.
         WidgetLogger.reloadWidgets()
         return .result()
@@ -1333,15 +1094,13 @@ struct WidgetStepIntent: AppIntent {
 struct WidgetLogSetIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Log set"
     static let isDiscoverable = false
-    @Parameter(title: "Row") var identity: String?
 
     init() {}
-    init(identity: String?) { self.identity = identity }
 
     func perform() async throws -> some IntentResult {
-        if let ev = WidgetLogger.press("log", identity: identity) {
+        if let ev = WidgetLogger.press("log") {
             if let wid = ev["wid"] as? String, let exId = ev["exId"] as? String, let e = ev["entryIdx"] as? Int, let s = ev["setIdx"] as? Int {
-                await LiveActivityTick.tick(wid: wid, exId: exId, entryIdx: e, setIdx: s, sid: ev["sid"] as? String, queue: false)
+                await LiveActivityTick.tick(wid: wid, exId: exId, entryIdx: e, setIdx: s, queue: false)
             }
             NotificationCenter.default.post(name: WidgetLogger.didChange, object: nil)
         }

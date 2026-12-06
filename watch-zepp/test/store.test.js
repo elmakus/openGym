@@ -50,14 +50,3 @@ test('an unpaired watch, and a phone out of reach, keep the outbox', async () =>
   assert.equal(await syncOnce(store, async () => ({ error: 'offline' })), 'away')
   assert.equal(store.outbox.length, 1)
 })
-
-test('a start keeps its ADP mode in the persisted outbox', () => {
-  const storage = mem()
-  const store = createStore(storage)
-  const s0 = C.applySnapshot(store.state, C.parseSnapshot({ ready: { today: { routineIds: ['r'], name: 'Legs', entries: [{ id: 'sq', name: 'Squat', sets: [{ w: 100, r: 5, done: false }] }], adpTargetRirEnabled: false } } }))
-  const [next, ev] = C.start(s0, s0.ready.today, { wid: 'watch-1', at: 10, id: 'st' })
-  store.commit(next, ev)
-  assert.equal(createStore(storage).outbox[0].adpTargetRirEnabled, false)
-  createStore(storage).settle(['other'])
-  assert.equal(createStore(storage).outbox[0].adpTargetRirEnabled, false)
-})
