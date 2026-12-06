@@ -123,20 +123,14 @@ describe('get_routine', () => {
     })
   })
 
-  test('returns both bounds of a reps range', () => {
+  test('returns the rep range from an older routine without prescribing effort', () => {
     const cfg = S.routines[0].ex[0]
-    Object.assign(cfg, { mode: 'reps', reps: 8, repsMin: 8, repsMax: 12 })
+    Object.assign(cfg, { mode: 'reps', reps: 8, repsMin: 8, repsMax: 12, rirMin: 0, rirMax: 0 })
 
     const r = call('get_routine', { routine_id: S.routines[0].id })
     expect(r.exercises[0]).toMatchObject({ reps: 8, reps_min: 8, reps_max: 12 })
-  })
-
-  test('reports only valid prescribed RIR pairs, including zero', () => {
-    Object.assign(S.routines[0].ex[0], { mode: 'reps', rirMin: 0, rirMax: 0 })
-    const r = call('get_routine', { routine_id: S.routines[0].id })
-    expect(r.exercises[0]).toMatchObject({ rir_min: 0, rir_max: 0 })
-    delete S.routines[0].ex[0].rirMax
-    expect(JSON.parse(JSON.stringify(call('get_routine', { routine_id: S.routines[0].id }))).exercises[0]).not.toHaveProperty('rir_min')
+    expect(r.exercises[0]).not.toHaveProperty('rir_min')
+    expect(r.exercises[0]).not.toHaveProperty('rir_max')
   })
 
   test('summarises a double-progression range as the range, not as its top', () => {
@@ -599,17 +593,23 @@ describe('get_workout', () => {
     expect(w.entries[3].sets[0].label).toBe('20 min @ 8 km/h')   // cardio
   })
 
-  test('a set taken to failure says so, in its label and as a flag', () => {
+  test('an older workout shows the failure flag and only the effort logged on each set', () => {
     S.workouts = [{
       id: 'synth-f', d: '2026-07-25', start: 0, end: 1800000, routineId: 'x', name: 'Synth',
       bw: 78, vol: 0, prs: [],
-      entries: [{ id: 'squat', target: { mode: 'reps' }, sets: [{ w: 60, r: 5, done: true }, { w: 60, r: 9, done: true, failure: true }] }]
+      entries: [{ id: 'squat', target: { mode: 'reps', rirMin: 0, rirMax: 2 }, sets: [
+        { w: 60, r: 5, done: true }, { w: 60, r: 9, done: true, failure: true },
+        { w: 60, r: 8, done: true, rir: 0 }, { w: 60, r: 6, done: true, rpe: 9 }
+      ] }]
     }]
-    const [plain, failed] = call('get_workout', { date: '2026-07-25' }).entries[0].sets
+    const [plain, failed, zero, rated] = call('get_workout', { date: '2026-07-25' }).entries[0].sets
     expect(plain.label).toBe('60×5')
     expect('failure' in plain).toBe(false)
     expect(failed.label).toBe('60×9 F')
     expect(failed.failure).toBe(true)
+    expect(zero.label).toBe('60×8 (RIR 0)')
+    expect(zero).not.toHaveProperty('failure')
+    expect(rated.label).toBe('60×6 (RPE 9)')
   })
 
   test('infers cardio mode from the exercise id when the target has no mode key', () => {

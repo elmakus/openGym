@@ -4,7 +4,6 @@
 import { z } from 'zod'
 import { getState, getUser } from './state.js'
 import { setNoteOf } from '../../frontend/src/lib/set-notes.js'
-import { targetRirOf } from '../../frontend/src/lib/target-rir.ts'
 import { setTagCell } from '../../frontend/src/lib/set-tags.js'
 import { speedUnitOf } from '../../frontend/src/lib/speed.js'
 import {
@@ -174,7 +173,6 @@ export const getRoutine = {
       exercises: (r.ex || []).map((cfg, i) => {
         const ex = exerciseOf(cfg.id, S)
         const mode = modeOf(cfg)
-        const goal = mode === 'reps' ? targetRirOf(cfg) : null
         return {
           position: i + 1,
           id: cfg.id,
@@ -185,8 +183,6 @@ export const getRoutine = {
           reps: mode === 'reps' ? (cfg.reps || 0) : undefined,
           reps_min: mode === 'reps' && cfg.repsMin != null ? cfg.repsMin : undefined,
           reps_max: mode === 'reps' && cfg.repsMax != null ? cfg.repsMax : undefined,
-          rir_min: goal?.rirMin,
-          rir_max: goal?.rirMax,
           // Pyramid sets: one rep target per set, in order; 'max' is as many reps as possible.
           pyramid: mode === 'reps' && Array.isArray(cfg.pyramid) && cfg.pyramid.length ? cfg.pyramid : undefined,
           // Each pyramid set's own rest in seconds, 0 meaning the exercise's rest.

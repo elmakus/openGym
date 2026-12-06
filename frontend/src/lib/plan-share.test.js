@@ -113,35 +113,28 @@ describe('what survives a shared plan', () => {
     expect(target.routines[0].excludeFromProgression).toBe(true)
   })
 
-  const importState = () => ({ unit: 'kg', targetRirEnabled: true, routines: [], customEx: [], week: {}, workouts: [], exWeights: {}, dayPlan: {} })
+  const importState = () => ({ unit: 'kg', routines: [], customEx: [], week: {}, workouts: [], exWeights: {}, dayPlan: {} })
   const startImported = data => {
     const s = importState()
     mergePlan(s, parsePlan(data))
     return buildSessionEntries(s, s.routines[0])[0]
   }
 
-  it('T45: round-trips ADP policies and Target RIR bounds including zero', () => {
+  it('shares the rep range and policy overrides from an older ADP routine', () => {
     const source = { unit: 'kg', week: {}, customEx: [], routines: [{ id: 'r', name: 'ADP', prog: 'adp', ex: [
       { id: '0025', sets: 3, reps: 12, repsMin: 8, weight: 50, prog: 'adp', rirMin: 0, rirMax: 0 },
       { id: '0043', sets: 3, reps: 10, repsMin: 6, weight: 60 },
       { id: '0007', sets: 3, reps: 10, weight: 40, prog: 'linear' },
     ] }] }
-    const bundle = parsePlan(JSON.stringify(buildPlanBundle(source, 'ADP')))
-    expect(bundle.routines[0].prog).toBe('adp')
-    expect(bundle.routines[0].ex[0]).toMatchObject({ prog: 'adp', rirMin: 0, rirMax: 0 })
-    expect(bundle.routines[0].ex[1]).not.toHaveProperty('rirMin')
-    expect(bundle.routines[0].ex[2]).not.toHaveProperty('rirMin')
-
+    const bundle = buildPlanBundle(source, 'ADP')
+    expect(bundle.routines[0].ex[0]).toEqual({ id: '0025', sets: 3, reps: 12, repsMin: 8, weight: 50, prog: 'adp' })
     const s = importState()
-    mergePlan(s, bundle)
-    expect(s.routines[0]).toMatchObject({ prog: 'adp' })
-    expect(s.routines[0].ex[0]).toMatchObject({ prog: 'adp', repsMin: 8, reps: 12, rirMin: 0, rirMax: 0 })
-    expect(s.routines[0].ex[1]).not.toHaveProperty('rirMin')
-    const [zero, inherited, linear] = buildSessionEntries(s, s.routines[0])
-    expect(zero.planned).toMatchObject({ policy: 'adp', adpGoal: { rirMin: 0, rirMax: 0 } })
-    expect(inherited.planned).toMatchObject({ policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 } })
+    mergePlan(s, parsePlan(JSON.stringify(bundle)))
+    expect(s.routines[0].prog).toBe('adp')
+    const [slot, inherited, linear] = buildSessionEntries(s, s.routines[0])
+    expect(slot.planned).toMatchObject({ policy: 'adp', repsMin: 8, reps: 12 })
+    expect(inherited.planned).toMatchObject({ policy: 'adp', repsMin: 6, reps: 10 })
     expect(linear.planned.policy).toBe('linear')
-    expect(linear.planned).not.toHaveProperty('adpGoal')
   })
 
   it('still carries existing slot and routine policies through parse, merge and start', () => {
@@ -474,18 +467,18 @@ describe('distance work in a shared plan (night QA 146)', () => {
   })
 })
 
-it('validates Target RIR using the incoming custom exercise before registration', () => {
+it('imports the cardio and rep slots of an older custom exercise together', () => {
   const data = { opengym_plan: 1, customEx: [{ id: 'new-cardio', n: 'Custom run', bp: 'cardio' }], routines: [{ id: 'r', ex: [
-    { id: 'new-cardio', sets: 1, rirMin: 0, rirMax: 2 },
+    { id: 'new-cardio', sets: 1, min: 15, rirMin: 0, rirMax: 2 },
     { id: 'new-cardio', mode: 'reps', sets: 3, reps: 10, rirMin: 0, rirMax: 2 },
   ] }] }
-  const [cardio, reps] = parsePlan(data).routines[0].ex
-  expect(cardio).not.toHaveProperty('rirMin')
-  expect(cardio).not.toHaveProperty('rirMax')
-  expect(reps).toMatchObject({ rirMin: 0, rirMax: 2, mode: 'reps' })
+  const s = { routines: [], customEx: [], week: {} }
+  mergePlan(s, parsePlan(data))
+  const id = s.customEx[0].id
+  expect(s.routines[0].ex).toMatchObject([{ id, sets: 1, min: 15 }, { id, mode: 'reps', sets: 3, reps: 10 }])
 })
 
-it('round-trips a catalogue cardio exercise explicitly prescribed as reps without Target RIR', () => {
+it('round-trips a catalogue cardio exercise explicitly prescribed as reps', () => {
   const bike = EXDB.find(e => e.bp === 'cardio')
   expect(roundTrip({ id: bike.id, mode: 'reps', prog: 'linear' })).toMatchObject({ id: bike.id, mode: 'reps', reps: 5, prog: 'linear' })
 })

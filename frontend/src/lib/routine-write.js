@@ -17,7 +17,6 @@ import { fromSpeed, speedUnitOf } from './speed.js'
 import { clampIncline, inclineFits } from './incline.js'
 import { POLICIES_FOR, policyFor, profileRule } from './progression.js'
 import { normalizeRepRange } from './rep-range.js'
-import { targetRirOf } from './target-rir.ts'
 import { bandsOf, usesBands, MAX_SET_BANDS } from './bands.js'
 
 const LB_TO_KG = 0.45359237
@@ -88,16 +87,6 @@ function slotOf(S, ex, base, unit, speedUnit, at, problems, routine = null) {
   if (sec != null) slot.sec = Math.round(sec)
   // The slot's own rule (#1258), what get_routine reads back as policy_override.
   const mode = modeOf(slot)
-  if (ex?.rir_min !== undefined || ex?.rir_max !== undefined) {
-    const goal = targetRirOf({ rirMin: ex.rir_min, rirMax: ex.rir_max })
-    if (ex.rir_min === null && ex.rir_max === null) {
-      delete slot.rirMin
-      delete slot.rirMax
-    } else if (mode !== 'reps' || !goal) {
-      problems.push({ field: at, problem: 'give both rir_min and rir_max, 0 to 10 in order, for a rep exercise; both null clears them' })
-    } else Object.assign(slot, goal)
-  }
-  if (mode !== 'reps') { delete slot.rirMin; delete slot.rirMax }
   if (ex?.policy != null) {
     const allowed = POLICIES_FOR[mode] || ['off']
     if (ex.policy === 'default') delete slot.prog
@@ -302,17 +291,7 @@ export function updateRoutine(S, routineId, patch) {
   const days = patch?.weekdays == null ? { days: null } : weekdaysOf(patch.weekdays)
   if (days.problem) problems.push({ field: 'weekdays', problem: days.problem })
   if (problems.length) return { problems }
-  if (next.ex !== old.ex) {
-    next.ex = next.ex.map(s => ({ ...s }))
-    cleanupSg(next.ex)
-    // Legacy PUT can refill a missing target, even from a different duplicate after a reorder.
-    const sameOrder = next.ex.every((s, i) => s.id === oldEx[i]?.id)
-    const targets = oldEx.filter(s => s?.rirMin !== undefined || s?.rirMax !== undefined)
-    for (const [i, slot] of next.ex.entries()) {
-      if (slot.rirMin !== undefined || slot.rirMax !== undefined) delete slot.rirClear
-      else if (sameOrder ? targets.includes(oldEx[i]) : targets.some(s => s.id === slot.id)) slot.rirClear = true
-    }
-  }
+  if (next.ex !== old.ex) { next.ex = next.ex.map(s => ({ ...s })); cleanupSg(next.ex) }
   const routines = [...S.routines]
   routines[i] = next
   S.routines = routines

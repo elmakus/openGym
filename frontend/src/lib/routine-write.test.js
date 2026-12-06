@@ -140,19 +140,19 @@ describe('rep range and progression rule (#1258)', () => {
     expect(r.routine.ex[1].repsMin).toBeUndefined()
     expect(r.routine.ex[2].prog).toBe('time')
   })
-  test('ADP is a native rep-range rule and keeps both zero Target RIR bounds', () => {
+  test('creates and edits ADP rep ranges using the routine or slot rule', () => {
     const S = base()
     const r = createRoutine(S, { name: 'ADP', policy: 'adp', exercises: [
       { exercise: 'squat', reps: 12, reps_min: 8, rir_min: 0, rir_max: 0 },
     ] }, { id: 'n3' })
     expect(r.problems).toBeUndefined()
     expect(r.routine).toMatchObject({ prog: 'adp' })
-    expect(r.routine.ex[0]).toMatchObject({ reps: 12, repsMin: 8, rirMin: 0, rirMax: 0 })
+    expect(r.routine.ex[0]).toEqual({ id: '0043', mode: 'reps', sets: 3, reps: 12, repsMin: 8, weight: 0 })
     const u = updateRoutine(S, 'r1', { exercises: [
-      { exercise: '0025', reps: 10, reps_min: 6, policy: 'adp', rir_min: 0, rir_max: 2 },
+      { exercise: '0025', reps: 10, reps_min: 6, policy: 'adp' },
     ] })
     expect(u.problems).toBeUndefined()
-    expect(u.routine.ex[0]).toMatchObject({ prog: 'adp', reps: 10, repsMin: 6, rirMin: 0, rirMax: 2 })
+    expect(u.routine.ex[0]).toMatchObject({ prog: 'adp', reps: 10, repsMin: 6 })
   })
   test('a range needs a rule that climbs one, and has to sit below reps', () => {
     const S = base()
@@ -261,74 +261,25 @@ describe('bands on a slot (#1371)', () => {
   })
 })
 
-describe('prescribed RIR through routine writes', () => {
-  test('an unstamped save reopens with only the requested occurrence cleared', () => {
-    const stored = base()
-    const [first, second] = stored.routines[0].ex
-    Object.assign(first, { rirMin: 0, rirMax: 0 })
-    const cleared = { ...second }
-    Object.assign(second, { rirMin: 0, rirMax: 2 })
-    stored.routines.push({ id: 'other', ex: [structuredClone(second)] })
-    const scopes = { plans: 'apply' }
-    const next = structuredClone(scopedState(stored, scopes))
-    const edit = updateRoutine(next, 'r1', { exercises: [
-      { exercise: '0025' }, { exercise: '0025', rir_min: null, rir_max: null },
-    ] })
-    expect(edit.problems).toBeUndefined()
-    const put = mergeScoped(stored, JSON.parse(JSON.stringify(next)), scopes)
-    const reopened = JSON.parse(JSON.stringify(stampPut(stored, put.next, { overRead: true })))
-    expect(reopened.routines[0].ex).toEqual([first, cleared])
-    expect(reopened.routines[1]).toEqual(stored.routines[1])
-  })
-  test('a stale clear respects the stored exercise list winner', () => {
-    const read = base()
-    read.routines[0]._f = { ex: 20 }
-    Object.assign(read.routines[0].ex[0], { rirMin: 0, rirMax: 2 })
-    const stored = structuredClone(read)
-    stored.routines[0]._f.ex = 21
-    Object.assign(stored.routines[0].ex[0], { reps: 8, rirMax: 4 })
-    updateRoutine(read, 'r1', { exercises: [
-      { exercise: '0025', rir_min: null, rir_max: null }, { exercise: '0025' },
-    ] })
-    expect(stampPut(stored, read, { overRead: true }).routines[0].ex).toEqual(stored.routines[0].ex)
-  })
-  test('clearing a moved duplicate does not copy its target onto the other occurrence', () => {
-    const stored = base()
-    const [first, second] = stored.routines[0].ex
-    const squat = { id: '0043', mode: 'reps', sets: 2, reps: 8 }
-    stored.routines[0].ex.splice(1, 0, squat)
-    const cleared = { ...second }
-    Object.assign(second, { rirMin: 1, rirMax: 2 })
-    const next = structuredClone(stored)
-    updateRoutine(next, 'r1', { exercises: [
-      { exercise: squat.id }, { exercise: first.id }, { exercise: second.id, rir_min: null, rir_max: null },
-    ] })
-    expect(stampPut(stored, next, { overRead: true }).routines[0].ex).toEqual([squat, first, cleared])
-  })
-  test('sets, preserves and clears independent slot targets, including zero', () => {
-    const S = base()
-    const r = updateRoutine(S, 'r1', { exercises: [{ exercise: '0025', rir_min: 0, rir_max: 0 }, { exercise: '0025', rir_min: 1.5, rir_max: 3 }] })
-    expect(r.problems).toBeUndefined()
-    expect(r.routine.ex[0]).toMatchObject({ rirMin: 0, rirMax: 0 })
-    expect(r.routine.ex[1]).toMatchObject({ rirMin: 1.5, rirMax: 3 })
-    const next = updateRoutine(S, 'r1', { exercises: [{ exercise: '0025', sets: 5 }, { exercise: '0025', rir_min: null, rir_max: null }] })
-    expect(next.routine.ex[0]).toMatchObject({ rirMin: 0, rirMax: 0 })
-    expect(next.routine.ex[1]).not.toHaveProperty('rirMin')
-    expect(next.routine.ex[1]).not.toHaveProperty('rirMax')
-  })
-  test.each([{ rir_min: 0 }, { rir_min: null, rir_max: 2 }, { rir_min: 3, rir_max: 2 }, { rir_min: -1, rir_max: 2 }, { rir_min: 0, rir_max: 11 }, { rir_min: '0', rir_max: 2 }, { rir_min: NaN, rir_max: 2 }, { rir_min: 0, rir_max: Infinity }])('rejects an invalid pair without any write: %j', goal => {
-    const S = base(), before = JSON.stringify(S)
-    const r = updateRoutine(S, 'r1', { exercises: [{ exercise: '0025', ...goal }] })
-    expect(r.problems).toBeTruthy()
-    expect(r.problems.some(p => p.problem.includes('rir_min and rir_max') && !p.field.endsWith('.rir_min'))).toBe(true)
-    expect(JSON.stringify(S)).toBe(before)
-  })
-  test('rejects target RIR for timed holds and removes it on a mode change', () => {
-    expect(createRoutine(base(), { name: 'Hold', exercises: [{ exercise: 'plank', seconds: 30, rir_min: 0, rir_max: 2 }] }).problems).toBeTruthy()
-    const S = base()
-    Object.assign(S.routines[0].ex[0], { rirMin: 0, rirMax: 2 })
-    const r = updateRoutine(S, 'r1', { exercises: [{ exercise: '0025', seconds: 30 }] })
-    expect(r.problems).toBeUndefined()
-    expect(r.routine.ex[0]).not.toHaveProperty('rirMin')
-  })
+test('a scoped reorder of an older plan keeps duplicate slots and logged effort distinct', () => {
+  const stored = base()
+  const [first, second] = stored.routines[0].ex
+  const squat = { id: '0043', mode: 'reps', sets: 2, reps: 8 }
+  stored.routines[0].ex.unshift(squat)
+  Object.assign(second, { rirMin: 0, rirMax: 2 })
+  stored.routines.push({ id: 'other', ex: [structuredClone(second)] })
+  stored.workouts = [{ id: 'w1', entries: [{ id: '0025', sets: [
+    { w: 60, r: 12, done: true }, { w: 60, r: 10, done: true, rpe: 9 }, { w: 60, r: 8, done: true, rir: 0, failure: true },
+  ] }] }]
+  const scopes = { plans: 'apply' }
+  const next = structuredClone(scopedState(stored, scopes))
+  const edit = updateRoutine(next, 'r1', { exercises: [
+    { exercise: first.id }, { exercise: second.id, reps: 15, rir_min: null, rir_max: null }, { exercise: squat.id },
+  ] })
+  expect(edit.problems).toBeUndefined()
+  const put = mergeScoped(stored, next, scopes)
+  const reopened = JSON.parse(JSON.stringify(stampPut(stored, put.next, { overRead: true })))
+  expect(reopened.routines[0].ex).toEqual([first, { ...second, reps: 15 }, squat])
+  expect(reopened.routines[1]).toEqual(stored.routines[1])
+  expect(reopened.workouts).toEqual(stored.workouts)
 })
