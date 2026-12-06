@@ -423,7 +423,7 @@ module Actions {
         if (n == null) {
             return;
         }
-        Link.send(Core.fix(s, pos, l[1], l[2], n[0], n[1], n[2], [kind, v]));
+        Link.send(Core.fix(s, pos, l[1], l[2], n[0], null, n[2], [kind, v]));
         G.rated = v;
         Rest.buzz([[40, 60]]);
         G.changed();

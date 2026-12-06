@@ -224,6 +224,29 @@ module Core {
     function pendingBlank(e, t) {
         return isTrue(pAt(t, 4)) && (e == null || (!isTimed(e) && !isCardio(e))) && !pendingCorrection(e, t);
     }
+    //! A correction without captured reps still shows the previously logged count through a stale
+    //! snapshot. Read that exact row/side; putting it in the pending tuple would resend it as an entry.
+    (:fixui)
+    function pendingReps(s, k, t, side) {
+        if (t[1] != null || !isTrue(pAt(t, 7)) || t[3] != null) { return t[1]; }
+        var es = entries(s);
+        for (var pos = 0; pos < es.size(); pos += 1) {
+            var e = dictOf(es[pos]);
+            if (e == null || isTimed(e) || isCardio(e)) { continue; }
+            var sets = arrOf(e["sets"]);
+            for (var si = 0; si < sets.size(); si += 1) {
+                var row = dictOf(sets[si]);
+                if (row == null || !k.equals(pkey(e, pos, si, side))) { continue; }
+                var one = repRow(row, side);
+                if (side != null && one == row) { return null; }
+                return isTrue(one["done"]) ? one["r"] : null;
+            }
+        }
+        return null;
+    }
+    (:nofixui)
+    function pendingReps(s, k, t, side) { return t[1]; }
+
     //! Display a pending weight in the incoming snapshot's unit without changing its queued value.
     function pendingWeight(t, unit) {
         var w = pAt(t, 0);
@@ -536,7 +559,8 @@ module Core {
             for (var si = 0; si < sets.size(); si += 1) {
                 var row = dictOf(sets[si]);
                 if (row == null) { continue; }
-                var k = pend(p, e, ei, si, null);
+                var k = pkey(e, ei, si, null);
+                var priorKey = pend(p, k, e, ei, si, null);
                 var t = p[k];
                 if (t != null) {
                     seen[k] = true;
@@ -548,7 +572,8 @@ module Core {
                     } else {
                         row["done"] = true;
                         if (t[0] != null) { row["w"] = pendingWeight(t, shown); }
-                        if (t[1] != null) { row["r"] = t[1]; }
+                        var r = pendingReps(s, priorKey, t, null);
+                        if (r != null) { row["r"] = r; }
                         if (t[3] != null) { row["sec"] = t[3]; }
                         row["at"] = t[2];
                     }
@@ -557,7 +582,8 @@ module Core {
                 }
                 var sides = ["L", "R"];
                 for (var j = 0; j < 2; j += 1) {
-                    var ks = pend(p, e, ei, si, sides[j]);
+                    var ks = pkey(e, ei, si, sides[j]);
+                    var priorSideKey = pend(p, ks, e, ei, si, sides[j]);
                     var ts = p[ks];
                     if (ts == null) { continue; }
                     seen[ks] = true;
@@ -567,7 +593,7 @@ module Core {
                     if (!held && one != null && isTrue(one["done"]) && (rowAt2 == null || rowAt2 >= ts[2])) {
                         p.remove(ks);
                     } else if (sd != null) {
-                        markSide(row, sides[j], pendingWeight(ts, shown), ts[1], ts[2]);
+                        markSide(row, sides[j], pendingWeight(ts, shown), pendingReps(s, priorSideKey, ts, sides[j]), ts[2]);
                     } else {
                         p.remove(ks);
                     }
@@ -714,15 +740,14 @@ module Core {
         return out;
     }
 
-    //! The pending tick's key for a set, a tick kept by its place moved to the set's id when the
-    //! phone has given it one since.
-    function pend(p, e, pos, si, side) {
-        var k = pkey(e, pos, si, side);
+    //! Move a pending tick to the set's first SID. Its previous key still names the row on screen.
+    function pend(p, k, e, pos, si, side) {
         if (p[k] == null) {
             var kp = placeKey(e, pos, si, side);
             if (!kp.equals(k) && p[kp] != null) {
                 p[k] = p[kp];
                 p.remove(kp);
+                return kp;
             }
         }
         return k;
@@ -948,8 +973,8 @@ module Core {
         return tickAt(s, pos, si, side, w, r, sec, hr, [nowMs(), null, true]);
     }
 
-    //! tick at a given time, with an effort or none: when = [at, [kind, value] or null], the kind
-    //! "rir" or "rpe" (older watches allow 9 arguments at most).
+    //! when = [at, effort, zeroEntered?, blankR?]; effort is ["rir" or "rpe", value] or null.
+    //! A fix can carry the pending tick's blank (older watches allow 9 arguments at most).
     function tickAt(s, pos, si, side, w, r, sec, hr, when) {
         var at = when[0];
         var eff = when[1];
@@ -966,7 +991,8 @@ module Core {
         var unit = unitOf(s, e);
         if (!same(unit, "kg") && !same(unit, "lb")) { unit = null; }
         var oneSide = (side != null && (row["sides"] instanceof Lang.Dictionary)) ? side : null;
-        var blank = r == null && !isTimed(e) && !isCardio(e) && hidesReps(repRow(row, oneSide));
+        var blank = when.size() > 3 ? when[3]
+            : r == null && !isTimed(e) && !isCardio(e) && hidesReps(repRow(row, oneSide));
         if (blank) { r = 0.0; }
         var pk = pkey(e, pos, si, oneSide);
         // A load carried from an older unitless tick keeps its number, but a change of reps must not
@@ -1055,18 +1081,24 @@ module Core {
         // later than the set's own time (the phone's clock) on the phone's clock
         var o = off(s);
         if (rowAt != null && rowAt + o + 1 > at) { at = rowAt + o + 1; }
+        var k = pkey(e, pos, si, oneSide);
+        var had = s["p"][k];
+        var blank = r == null && pendingBlank(e, had);
         if (isTimed(e)) {
             r = null;
             if (was[0] == null || was[0] <= 0) { w = null; }
         } else {
             sec = null;
+            if (r == null) {
+                // Only the phone knows if a confirmed zero was blank or a confirmed ADP count was inferred.
+                r = pAt(had, 1);
+                if (had == null && !isTrue(e["adp"]) && was[1] != 0.0) { r = was[1]; }
+            }
         }
-        var k = pkey(e, pos, si, oneSide);
-        var had = s["p"][k];
         // a tick the phone has not confirmed yet stays one set; a fix of a confirmed set is none
         var newTick = had != null && !pendingCorrection(e, had);
         var proved = zeroEntered || (isTrue(pAt(had, 5)) && isNum(pAt(had, 0)) && pAt(had, 0) == 0.0);
-        var ev = tickAt(s, pos, si, oneSide, w, r, sec, null, [at, eff, proved]);
+        var ev = tickAt(s, pos, si, oneSide, w, r, sec, null, [at, eff, proved, blank]);
         if (!newTick) {
             var pending = s["p"][k];
             while (pending.size() < 8) { pending.add(null); }

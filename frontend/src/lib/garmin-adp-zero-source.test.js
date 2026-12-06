@@ -40,9 +40,8 @@ describe('the Garmin watch sends zeroEntered only with actual zero evidence', ()
 
   it('tracks a changed draft step, resets it on a new row, side or unit, and clears it on a positive weight', () => {
     expect(views).toMatch(/var zeroEntered = false;/)
-    // Only the exact stable row/side can keep reps across units; the load and its proof start over.
-    expect(views).toMatch(/var sameRow = k\.equals\(key\);\s*if \(sameRow && Core\.same\(unit, shown\)\) \{/)
-    expect(views).toMatch(/\} else \{\s*if \(!sameRow \|\| !k\.equals\(stableKey\) \|\| Core\.isTimed\(e\)\) \{ repsEdited = false; \}\s*key = k;\s*stableKey = null;\s*w = ww;\s*weightEdited = false;\s*zeroEntered = false;\s*unit = shown;/)
+    expect(views).toMatch(/if \(k\.equals\(key\) && Core\.same\(unit, shown\)\) \{/)
+    expect(views).toMatch(/\} else \{\s*repsEdited = false;\s*key = k;\s*stableKey = null;\s*w = ww;\s*weightEdited = false;\s*zeroEntered = false;\s*unit = shown;/)
     expect(views).toMatch(/if \(!repsEdited\) \{\s*r = hideReps && rr == null \? 0\.0 : rr;\s*blankR = hideReps;/)
     // only a real change of the weight can set the proof; a clamped no-op keeps what it had
     expect(views).toMatch(/var next = Core\.stepWeight\(w, Core\.stepOf\(G\.state, e\), steps\);\s*if \(next != w\) \{\s*zeroEntered = w != null && w > 0 && next != null && next == 0\.0;\s*weightEdited = zeroEntered \|\| next > 0;\s*\}\s*w = next;/)
@@ -126,12 +125,23 @@ it('reads released Personal22 blank and upstream correction pending tuples apart
   const k = 'e0:0017#0'
   // Personal22: blank at [4], r=0. It is still a new tick, not a correction.
   watch.s.p[k] = [60, 0, 999, null, true]
+  expect(watch.fix(0, 0, 65, 0, { repsEdited: false })).toMatchObject({ w: 65, r: 0, blankR: true, unit: 'kg' })
   expect(watch.fix(0, 0, 60, 8)).not.toHaveProperty('blankR')
   expect(watch.s.p[k][7]).toBeUndefined()
   // upstream: correction at [4] with its reps. The appended [7] keeps it out of the count.
   watch.s.p[k] = [70, 6, 999, null, true]
   expect(watch.fix(0, 0, 70, 7)).not.toHaveProperty('blankR')
   expect(watch.s.p[k][7]).toBe(true)
+})
+
+it('keeps the shown zero when the phone first gives a corrected row its SID', () => {
+  const watch = new GarminWatch({ radio: { transmit () {} }, now: () => 1000 })
+  const snapshot = row => ({ active: { id: 'w', unit: 'kg', entries: [{ id: 'lift', sets: [row] }] } })
+  watch.applySnapshot(snapshot({ w: 60, r: 0, done: true, at: 900 }))
+  expect(watch.fix(0, 0, 65, 0, { repsEdited: false })).not.toHaveProperty('r')
+  watch.applySnapshot(snapshot({ sid: 'row', w: 60, r: 8, hideR: true }))
+  expect(watch.entryAt(0).sets[0]).toMatchObject({ sid: 'row', w: 65, r: 0, done: true })
+  expect(watch.fix(0, 0, 67.5, 0, { repsEdited: false })).not.toHaveProperty('r')
 })
 
 it('reads released Personal22 and upstream packed outboxes at their old places, then the appended fields', () => {

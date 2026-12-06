@@ -9,7 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Workout, { _resetHintQuiet } from './Workout.jsx'
 import { DEF, useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
-import { applyEvents, bindWatchAppActions, ensureWatchSet, _resetWatchSync } from '../lib/watch-sync.js'
+import { ackedIds, applyEvents, bindWatchAppActions, buildSnapshot, ensureWatchSet, _resetWatchSync } from '../lib/watch-sync.js'
+import { garminSnapshot } from '../lib/garmin-snapshot.js'
+import { GarminWatch, unpack } from '../../garmin/test/watch-model.mjs'
 import { applyLiveEvents, liveActionEvent } from '../lib/live-activity.js'
 import { applyWidgetEvents } from '../lib/widget-logger.js'
 import { buildWidgetSnapshot } from '../lib/widgets.js'
@@ -177,6 +179,8 @@ describe('hidden reps in the mounted workout', () => {
     s.wc.hideSuggestedReps = true
     if (adp) s.active.entries[0].planned = { policy: 'adp', reps: 10, repsMin: 6 }
   }))
+  const snapshotTo = watch => watch.onPhone(garminSnapshot({ ...buildSnapshot(state()), acked: ackedIds() }))
+  const deliver = packed => act(() => applyEvents([unpack(packed)], useStore.getState))
 
   it.each([
     ['phone', false], ['live card', false],
@@ -242,6 +246,79 @@ describe('hidden reps in the mounted workout', () => {
     expect(reps().value).toBe(surface === 'phone' ? '14' : '8')
     toggle(); toggle()
     expect(reps().value).toBe(surface === 'phone' ? '14' : '8')
+  })
+
+  it.each([
+    ['blank before ACK', null, 'pending', false, ''],
+    ['blank after ACK', null, 'acked', false, ''],
+    ['correction before the blank tick', null, 'reversed', false, ''],
+    ['zero entered over a blank', null, 'pending', true, '0'],
+    ['logged zero before ACK', 0, 'reversed', false, '0'],
+    ['logged zero after ACK', 0, 'acked', false, '0'],
+    ['logged reps before ACK', 7, 'reversed', false, '7'],
+    ['logged reps after ACK', 7, 'acked', false, '7'],
+  ])('keeps the reps draft on Undo after a Garmin Previous set correction: %s', (_, logged, order, repsEdited, draft) => {
+    configure(true)
+    const watch = new GarminWatch({ radio: { transmit() {} } })
+    const beforeDone = garminSnapshot(buildSnapshot(state()))
+    snapshotTo(watch)
+    const shown = watch.entryAt(0).sets[0]
+    expect(shown).toMatchObject({ sid: expect.any(String), hideR: true })
+    const tick = watch.tickNext({ r: logged, hr: [120, 130] })
+    expect(tick).toMatchObject({ sid: shown.sid, unit: 'kg', w: 60, r: logged ?? 0 })
+    const original = watch.s.ob[0]
+    if (order !== 'reversed') deliver(original)
+    if (order === 'acked') snapshotTo(watch)
+    watch.fix(0, 0, 65, watch.entryAt(0).sets[0].r, { repsEdited })
+    if (order === 'acked') {
+      watch.onPhone(beforeDone)
+      expect(watch.entryAt(0).sets[0]).toMatchObject({ sid: shown.sid, done: true, w: 65, r: logged ?? 0 })
+    }
+    deliver(watch.s.ob.at(-1))
+    if (order === 'reversed') deliver(original)
+    expect(row()).toMatchObject({ sid: shown.sid, w: 65, r: logged ?? 0, done: true, hr: { avg: 120, max: 130 } })
+    if (logged != null) expect(row().adpUnverified).not.toBe(true)
+    snapshotTo(watch)
+    toggle()
+    expect(reps().value).toBe(draft)
+    expect(row()).toMatchObject({ w: 65, r: draft === '' ? 8 : Number(draft), done: false })
+    snapshotTo(watch)
+    expect(watch.entryAt(0).sets[0].hideR === true).toBe(draft === '')
+    expect(watch.setIndex(0)).toBe(0)
+  })
+
+  it.each([[null, ''], [7, '7']])('rates a non-ADP noProg set on Garmin without changing its confirmed reps: %s', (logged, draft) => {
+    configure(false)
+    act(() => useStore.getState().update(s => {
+      s.active.entries[0].noProg = true
+      ensureSetIds(s.active)
+    }))
+    const watch = new GarminWatch({ radio: { transmit() {} } })
+    snapshotTo(watch)
+    expect(watch.entryAt(0).sets[0].hideR).toBe(true)
+    watch.tickNext({ r: logged, hr: [120, 130] })
+    deliver(watch.s.ob[0])
+    snapshotTo(watch)
+    const rate = watch.fix(0, 0, 60, watch.entryAt(0).sets[0].r, { eff: ['rir', 0] })
+    if (logged != null) expect(rate.r).toBe(logged)
+    deliver(watch.s.ob[0])
+    expect(row()).toMatchObject({ w: 60, r: logged ?? 0, done: true, rir: 0, hr: { avg: 120, max: 130 } })
+    toggle()
+    expect(reps().value).toBe(draft)
+  })
+
+  it('does not verify an inherited ADP rep count with a Garmin load-only correction', () => {
+    configure(true)
+    act(() => useStore.getState().update(s => { s.wc.hideSuggestedReps = false }))
+    const watch = new GarminWatch({ radio: { transmit() {} } })
+    snapshotTo(watch)
+    watch.tick(0, 0, 60, null)
+    deliver(watch.s.ob[0])
+    expect(row()).toMatchObject({ done: true, r: 8, adpUnverified: true })
+    snapshotTo(watch)
+    watch.fix(0, 0, 65, watch.entryAt(0).sets[0].r, { repsEdited: false })
+    deliver(watch.s.ob[0])
+    expect(row()).toMatchObject({ w: 65, r: 8, done: true, adpUnverified: true })
   })
 
   it('undoes a blank watch completion on a new active row', () => {

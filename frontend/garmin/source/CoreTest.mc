@@ -78,10 +78,6 @@ module CoreTest {
             row["r"] = 8;
             Ed.cur();
             Test.assertEqual(Ed.r, 11.0);
-            row["w"] = 99;
-            G.state["w"]["unit"] = "lb";
-            Ed.cur();
-            Test.assert(Core.same(Ed.unit, "lb") && Ed.w == 99 && Ed.r == 11 && !Ed.blankR);
             row["sid"] = "replacement";
             Ed.cur();
             Test.assertEqual(Ed.r, 8.0);
@@ -90,7 +86,7 @@ module CoreTest {
     }
 
     (:test)
-    function aHiddenDraftBelongsToItsSideAcrossUnits(logger as Test.Logger) as Boolean {
+    function aHiddenDraftBelongsToItsSide(logger as Test.Logger) as Boolean {
         var keep = G.state;
         try {
             var row = editorRow();
@@ -98,13 +94,11 @@ module CoreTest {
             row["sides"] = { "L" => left, "R" => { "w" => 0, "r" => 6, "hideR" => true } };
             Test.assert(Core.same(Ed.cur()[4], "L") && Ed.blankR && Ed.w == 2.5);
             left["w"] = 5;
-            G.state["w"]["unit"] = "lb";
             Ed.cur();
             Test.assert(Ed.blankR && Ed.w == 5);
             Ed.adjust(-1); // first tap reveals the left forecast, in either direction
             Test.assert(!Ed.blankR && Ed.r == 11);
             left["forecastR"] = 15; left["r"] = 9; left["w"] = 2.5;
-            G.state["w"]["unit"] = "kg";
             Ed.cur();
             Test.assert(!Ed.blankR && Ed.r == 11 && Ed.w == 2.5);
             Ed.toggle(); Ed.adjust(-1);
@@ -225,7 +219,7 @@ module CoreTest {
 
     //! A tick held back by the full outbox (Core.full) keeps its unit for Core.refill; an old
     //! pending tick has no unit and gets none invented.
-    (:test)
+    (:test, :small)
     function pendingRefillKeepsTheLoggedUnit(logger as Test.Logger) as Boolean {
         var s = Core.emptyState();
         Core.applySnapshot(s, coreSnap());
@@ -470,6 +464,61 @@ module CoreTest {
         return true;
     }
 
+    (:test, :fixui)
+    function aCorrectionKeepsTheBlankOnItsOwnSide(logger as Test.Logger) as Boolean {
+        var keep = G.state;
+        var fix = G.fix;
+        var busy = Link.busy;
+        var overlay = Nav.overlay;
+        try {
+            var row = editorRow();
+            var s = G.state;
+            s["set"]["restHaptics"] = false;
+            Link.busy = true; Nav.overlay = true;
+            row["sides"] = { "L" => { "r" => 8, "hideR" => true }, "R" => { "r" => 8, "hideR" => true } };
+            Core.tick(s, 0, 1, "L", 60.0, null, null, null);
+            Core.tick(s, 0, 1, "R", 60.0, 0.0, null, null);
+            G.fix = ["0025", 1, "L"];
+            Ed.toggle(); Ed.adjust(2); Ed.save();
+            var left = Core.unpack(s["ob"][0]);
+            Test.assert(Core.same(left["sid"], "s01") && Core.same(left["side"], "L"));
+            Test.assert(left["w"] == 65.0 && left["r"] == 0.0 && Core.isTrue(left["blankR"]));
+            Test.assert(Core.pendingBlank(Core.entryAt(s, 0), s["p"]["s:s01#L"]));
+            G.fix = ["0025", 1, "R"];
+            Ed.save();
+            var right = Core.unpack(s["ob"][1]);
+            Test.assert(right["w"] == 60.0 && right["r"] == 0.0 && !right.hasKey("blankR"));
+            G.fix = ["0025", 1, "L"];
+            Ed.adjust(-1); Ed.save(); // explicitly re-enter the displayed zero
+            var entered = Core.unpack(s["ob"][2]);
+            Test.assert(entered["r"] == 0.0 && !entered.hasKey("blankR"));
+        } finally { Link.busy = busy; Nav.overlay = overlay; G.fix = fix; Ed.key = null; G.state = keep; }
+        return true;
+    }
+
+    (:test, :fixui)
+    function aLoadOnlyFixShowsTheConfirmedLimbsThroughAStaleSnapshot(logger as Test.Logger) as Boolean {
+        var s = Core.emptyState();
+        Core.applySnapshot(s, coreSnap2(null, null));
+        Core.entryAt(s, 0)["adp"] = true;
+        var row = coreRow(s, 0, 1);
+        row["done"] = true;
+        row["sides"] = { "L" => { "w" => 60, "r" => 0, "done" => true }, "R" => { "w" => 60, "r" => 7, "done" => true } };
+        Test.assert(!Core.fix(s, 0, 1, "L", 65.0, null, null, null).hasKey("r"));
+        Test.assert(!Core.fix(s, 0, 1, "R", 62.5, null, null, null).hasKey("r"));
+        var stale = coreSnap2(null, null);
+        var entry = stale["active"]["entries"][0];
+        entry["adp"] = true;
+        entry["sets"] = [entry["sets"][1], entry["sets"][0]];
+        entry["sets"][0]["sides"] = { "L" => { "w" => 60, "r" => 8 }, "R" => { "w" => 60, "r" => 8 } };
+        Core.applySnapshot(s, stale);
+        var sides = coreRow(s, 0, 0)["sides"];
+        Test.assert(sides["L"]["w"] == 65.0 && sides["L"]["r"] == 0);
+        Test.assert(sides["R"]["w"] == 62.5 && sides["R"]["r"] == 7);
+        Test.assert(!Core.fix(s, 0, 0, "L", 67.5, null, null, null).hasKey("r"));
+        return true;
+    }
+
     (:test)
     function forecastRevealAtMatchingLoad(logger as Test.Logger) as Boolean {
         var s = Core.emptyState();
@@ -686,9 +735,10 @@ module CoreTest {
         Core.applySnapshot(s, coreSnap());
         Core.tick(s, 0, 1, null, 62.5, 7.0, null, [120, 130]);
         var n = Core.logged(s, 0, 1, null);
-        var ev = Core.fix(s, 0, 1, null, n[0], n[1], n[2], ["rir", 2]);
+        var ev = Core.fix(s, 0, 1, null, n[0], null, n[2], ["rir", 2]);
         Test.assertEqual(ev["rir"], 2);
         Test.assertEqual(ev["w"], 62.5);
+        Test.assertEqual(ev["r"], 7.0);
         Test.assert(!ev.hasKey("hr"));
         Test.assert(!ev.hasKey("rpe"));
         // the tick the phone has not confirmed yet is still one set, not two and not none

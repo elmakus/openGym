@@ -70,7 +70,12 @@ const placeKey = (e, pos, si) => 'e' + toI(e.i, pos) + ':' + strOf(e.id) + '#' +
 const pkey = (e, pos, si) => { const sid = dictOf(arrOf(e.sets)[si])?.sid; return typeof sid === 'string' ? 's:' + sid : placeKey(e, pos, si) }
 // Core.pendingCorrection: released Personal22's blank at 4 vs upstream's correction there.
 const pAt = (t, i) => (t != null && t.length > i ? t[i] : null)
-const pendingCorrection = t => isTrue(pAt(t, 7)) || (isTrue(pAt(t, 4)) && isNum(pAt(t, 1)) && pAt(t, 1) !== 0)
+const pendingCorrection = (t, timed) => {
+  if (isTrue(pAt(t, 7))) return true
+  if (!isTrue(pAt(t, 4))) return false
+  const r = pAt(t, 1)
+  return timed || (isNum(r) && r !== 0)
+}
 const onKey = (e, pos) => '@' + toI(e.i, pos) + ':' + strOf(e.id)
 const posIn = (es, id) => { const k = es.findIndex(e => dictOf(e) && same(e.id, id)); return k < 0 ? null : k }
 
@@ -295,6 +300,17 @@ export class GarminWatch {
     return out
   }
 
+  /** Core.pendingReps: the display can keep the prior row's reps without claiming an edit. */
+  pendingReps (k, t) {
+    if (t[1] != null || !isTrue(pAt(t, 7)) || t[3] != null) return t[1]
+    for (const [pos, e] of this.entries().entries()) {
+      if (e?.mode === 'time' || e?.mode === 'cardio') continue
+      const row = arrOf(e?.sets).find((set, si) => dictOf(set) && pkey(e, pos, si) === k)
+      if (row) return isTrue(row.done) ? row.r : null
+    }
+    return null
+  }
+
   applySnapshot (snap) {
     const s = this.s
     this.rx = false
@@ -347,7 +363,8 @@ export class GarminWatch {
         if (!dictOf(row)) return
         const k = pkey(e, ei, si)
         const kp = placeKey(e, ei, si)
-        if (p[k] == null && kp !== k && p[kp] != null) { p[k] = p[kp]; delete p[kp] }
+        const movedFromPlace = p[k] == null && kp !== k && p[kp] != null
+        if (movedFromPlace) { p[k] = p[kp]; delete p[kp] }
         const t = p[k]
         if (t) {
           seen.add(k)
@@ -360,7 +377,8 @@ export class GarminWatch {
               const shown = e.unit || nx.unit
               row.w = t[6] === 'kg' && shown === 'lb' ? t[0] / 0.45359237 : t[6] === 'lb' && shown === 'kg' ? t[0] * 0.45359237 : t[0]
             }
-            if (t[1] != null) row.r = t[1]
+            const r = this.pendingReps(movedFromPlace ? kp : k, t)
+            if (r != null) row.r = r
             if (t[3] != null) row.sec = t[3]
             row.at = t[2]
           }
@@ -429,14 +447,14 @@ export class GarminWatch {
 
   /** Core.tickAt + Actions.tick: the set done here, its event stored and sent. */
   /** `rest`: the rest it starts in seconds (Actions.tick, Core.tickRest), 0 for none; null for a fix (no restEnd). */
-  tick (pos, si, w, r, { hr = null, at = this.nowMs(), eff = null, rest = null, sec = null, zero = false, unit = null } = {}) {
+  tick (pos, si, w, r, { hr = null, at = this.nowMs(), eff = null, rest = null, sec = null, zero = false, unit = null, blankR = false } = {}) {
     const s = this.s
     const wk = dictOf(s.w)
     const e = this.entryAt(pos)
     if (!wk || !e) return null
     const row = dictOf(arrOf(e.sets)[si])
     if (!row) return null
-    const blank = r == null && !row.done && row.hideR === true
+    const blank = blankR || (r == null && e.mode !== 'time' && e.mode !== 'cardio' && !isTrue(row.done) && isTrue(row.hideR))
     if (blank) r = 0
     const o = this.off()
     const pat = at - o
@@ -532,29 +550,39 @@ export class GarminWatch {
     return ms <= 0 ? 0 : Math.ceil(ms / 1000)
   }
 
-  /** The next set to do, ticked with the numbers the phone planned (what START on the set page does). */
+  /** START on the next set: untouched hidden reps are blank, not the phone's hint. */
   tickNext (over = {}) {
     for (let pos = 0; pos < this.entries().length; pos++) {
       const si = this.setIndex(pos)
       if (si == null) continue
       const row = this.entryAt(pos).sets[si]
-      return this.tick(pos, si, over.w ?? row.w ?? null, over.r ?? row.r ?? null, over)
+      const r = over.r ?? (isTrue(row.hideR) ? null : row.r ?? null)
+      return this.tick(pos, si, over.w ?? row.w ?? null, r, over)
     }
     return null
   }
 
-  /** Core.fix: a done set with new numbers, a moment later than its own tick, without hr. */
-  fix (pos, si, w, r, { zero = false } = {}) {
-    const row = this.entryAt(pos)?.sets?.[si]
-    if (!row || !isTrue(row.done)) return null
+  /** Previous set: `r` is the editor value; a load-only save and an effort leave reps untouched. */
+  fix (pos, si, w, r, { zero = false, repsEdited = true, eff = null } = {}) {
+    const e = this.entryAt(pos)
+    const row = e?.sets?.[si]
+    if (!row || !isTrue(row.done) || e.mode === 'cardio') return null
     let at = this.nowMs()
     const o = this.off()
     if (isNum(row.at) && row.at + o + 1 > at) at = row.at + o + 1
-    const k = pkey(this.entryAt(pos), pos, si)
+    const k = pkey(e, pos, si)
     const had = this.s.p[k]
-    const newTick = had != null && !pendingCorrection(had)
-    const unit = this.unitOf(this.entryAt(pos))
-    const ev = this.tick(pos, si, w, r, { at, unit, zero: zero || (had?.[5] === true && had[0] === 0) })
+    const timed = e.mode === 'time'
+    const sec = timed ? (eff == null ? r : row.sec) : null
+    if (timed || !repsEdited || eff != null) r = null
+    const newTick = had != null && !pendingCorrection(had, timed)
+    const blankR = newTick && !timed && r == null && isTrue(pAt(had, 4))
+    if (!timed && r == null) {
+      r = pAt(had, 1)
+      if (had == null && !isTrue(e.adp) && isNum(row.r) && row.r !== 0) r = row.r
+    }
+    if (timed && !(row.w > 0)) w = null
+    const ev = this.tick(pos, si, w, r, { at, sec, eff, blankR, zero: zero || (had?.[5] === true && had[0] === 0) })
     if (ev && !newTick) {
       const pending = this.s.p[k]
       while (pending.length < 8) pending.push(null)

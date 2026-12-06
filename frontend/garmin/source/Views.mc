@@ -100,15 +100,13 @@ module Ed {
     //! Follow the phone's hints until that field is edited on this set.
     function load(k, e, ww, rr, hideReps) {
         var shown = Core.unitOf(G.state, e);
-        var sameRow = k.equals(key);
-        if (sameRow && Core.same(unit, shown)) {
+        if (k.equals(key) && Core.same(unit, shown)) {
             if (G.fix != null || Core.isTimed(e)) { return; }
             var adp = Core.isTrue(e["adp"]);
             if (adp && !weightEdited) { w = ww; }
             if (!adp && !hideReps && !blankR) { return; }
         } else {
-            // A unit change discards the load edit, but reps still belong to this exact SID and side.
-            if (!sameRow || !k.equals(stableKey) || Core.isTimed(e)) { repsEdited = false; }
+            repsEdited = false;
             key = k;
             stableKey = null;
             w = ww;
@@ -186,7 +184,8 @@ module Ed {
     function save() {
         var c = cur();
         if (c != null && c[5]) {
-            Actions.saveFix(hasWeight(c[2]) || Core.isTimed(c[2]) ? w : null, r, zeroEntered);
+            var timed = Core.isTimed(c[2]);
+            Actions.saveFix(hasWeight(c[2]) || timed ? w : null, repsEdited || timed ? r : null, zeroEntered);
         }
     }
 
