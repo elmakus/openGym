@@ -59,7 +59,7 @@ export interface Entry {
   sets: SetRow[]
   /** What the session prescribed; older workouts have none. */
   target?: RoutineSlot
-  planned?: { policy?: string; first?: boolean; [key: string]: unknown }
+  planned?: { policy?: string; [key: string]: unknown }
   muscleSnapshot?: Record<string, unknown>
   note?: string
   [key: string]: unknown
@@ -112,9 +112,6 @@ export interface RoutineSlot {
 export interface Routine {
   id: string
   name: string
-  /** Last edit, and last edit of individual fields when known (sync-merge.js). */
-  _ts?: Millis
-  _f?: Record<string, Millis>
   emoji?: string | null
   ex: RoutineSlot[]
   /** Plan's folder for it (a block, a goal, or Archive). */
