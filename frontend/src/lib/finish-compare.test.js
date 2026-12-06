@@ -28,26 +28,26 @@ describe('last time and next time on the finish summary (#324)', () => {
   })
   it('predicts the next combined workout using the whole-session planned position', () => {
     const a = { id: 'A', ex: [{ id: '0031', sets: 1, reps: 10, weight: 20 }] }
-    const b = { id: 'B', ex: [{ id: '0025', sets: 3, reps: 12, repsMin: 8, weight: 45, prog: 'double' }] }
+    const b = { id: 'B', ex: [{ id: '0025', sets: 3, reps: 12, repsMin: 8, weight: 45, prog: 'adp' }] }
     const S = { unit: 'kg', routines: [a, b], workouts: [], exWeights: {}, lastFrom: 'compatible', startFrom: 'plan' }
     const entries = buildCombinedEntries(S, ['A', 'B']).entries.map(e => ({
-      ...e, sets: e.sets.map(s => ({ ...s, done: true, r: 8 }))
+      ...e, sets: e.sets.map(s => ({ ...s, done: true, r: 12 }))
     }))
     const now = buildCompletedWorkout({ id: 'w1', d: '2026-10-03', start: 1, routineIds: ['A', 'B'], entries }, { end: 2 })
     S.workouts.push(now)
     expect(now.entries[1].planned.first).toBe(false)
     const next = buildCombinedEntries(S, ['A', 'B']).entries[1]
-    expect(next.target.reps).toBe(9)
+    expect(next.target).toMatchObject({ weight: 47.5, reps: 12 })
     expect(finishCompare(S, now).find(r => r.id === '0025').next).toMatchObject({ w: next.target.weight, r: next.target.reps })
   })
   it.each([8, 6])('predicts the later bench slot when the first (%i reps) was skipped in a combined workout', firstReps => {
-    const bench = { id: '0025', mode: 'reps', sets: 1, reps: 8, weight: 50, inc: 2.5, prog: 'linear' }
+    const bench = { id: '0025', mode: 'reps', sets: 1, reps: 8, weight: 50, inc: 2.5, prog: 'adp' }
     const a = { id: 'A', ex: [{ ...bench, reps: firstReps }, bench] }
     const c = { id: 'C', ex: [{ id: '0031', mode: 'reps', sets: 1, reps: 8, weight: 20, prog: 'off' }] }
     const S = { unit: 'kg', routines: [a, c], workouts: [], exWeights: {}, lastFrom: 'compatible' }
     const finish = (d, slot, weight) => {
       const { entries, routineIds } = buildCombinedEntries(S, ['A', 'C'])
-      Object.assign(entries[slot].sets[0], set(weight, 8))
+      Object.assign(entries[slot].sets[0], set(weight, entries[slot].planned.reps))
       const start = Date.parse(d + 'T12:00:00Z')
       const w = buildCompletedWorkout({ id: d, d, start, routineIds, entries }, { end: start + 60000 })
       S.workouts.push(w)
@@ -58,16 +58,16 @@ describe('last time and next time on the finish summary (#324)', () => {
     expect(now.entries).toMatchObject([{ id: bench.id, rid: 'A', planned: { first: false } }])
     expect(buildCombinedEntries(S, now.routineIds).entries.map(e => e.sets[0].w)).toEqual([82.5, 52.5, 20])
     expect(finishCompare(S, now)).toEqual([{
-      id: bench.id, today: [{ w: 50, r: 8 }], last: [{ w: 80, r: 8 }], trend: -1,
+      id: bench.id, today: [{ w: 50, r: 8 }], last: [{ w: 80, r: firstReps }], trend: -1,
       next: { w: 52.5, r: 8, sets: 1, kind: 'up' },
     }])
   })
   it('predicts the current routine order without rewriting the saved position', () => {
-    const cfg = { id: '0025', sets: 1, reps: 5, weight: 45, prog: 'linear' }
+    const cfg = { id: '0025', sets: 1, reps: 5, weight: 45, prog: 'adp' }
     const a = { id: 'A', ex: [{ id: '0031', sets: 1, reps: 10, weight: 20 }, cfg] }
     const S = { unit: 'kg', routines: [a], workouts: [], exWeights: {}, lastFrom: 'compatible' }
     const save = (id, first, weight) => ({ id, d: '2026-10-0' + (id === 'old' ? '1' : '3'), routineIds: ['A'], entries: [{
-      id: cfg.id, rid: 'A', target: { ...cfg, weight }, planned: { sets: 1, reps: 5, weight: 45, first, policy: 'linear' }, sets: [set(weight, 5)]
+      id: cfg.id, rid: 'A', target: { ...cfg, weight }, planned: { sets: 1, reps: 5, weight: 45, first, policy: 'adp' }, sets: [set(weight, 5)]
     }] })
     const now = save('now', false, 72.5)
     S.workouts = [save('old', true, 90), now]
@@ -80,10 +80,10 @@ describe('last time and next time on the finish summary (#324)', () => {
 
   it('does not invent a compatible position for a legacy combined workout', () => {
     const a = { id: 'A', ex: [{ id: '0031', sets: 1, reps: 5, weight: 60, prog: 'linear' }] }
-    const b = { id: 'B', ex: [{ id: '0025', sets: 1, reps: 5, weight: 45, prog: 'linear' }] }
+    const b = { id: 'B', ex: [{ id: '0025', sets: 1, reps: 5, weight: 45, prog: 'adp' }] }
     const old = { id: 'old', d: '2026-10-01', start: 1, entries: [{
       id: '0025', rid: 'B', target: { ...b.ex[0], weight: 100 },
-      planned: { sets: 1, reps: 5, policy: 'linear', first: true }, sets: [set(100, 5)]
+      planned: { sets: 1, reps: 5, weight: 45, policy: 'adp', first: true }, sets: [set(100, 5)]
     }] }
     const now = { id: 'now', d: '2026-10-03', start: 2, entries: [
       { id: '0031', rid: 'A', target: a.ex[0], sets: [set(60, 5)] },
@@ -104,10 +104,11 @@ describe('last time and next time on the finish summary (#324)', () => {
     expect(row.next).toBeNull()
   })
   it.each([
-    { leftReps: 10, rightWeight: 25, opening: [20, 27.5], hint: null },
+    { leftReps: 10, rightWeight: 25, planWeight: 0, opening: [0, 0], hint: null },
+    { leftReps: 10, rightWeight: 25, opening: [20, 20], hint: { w: 20, r: 24, sets: 2, kind: 'down' } },
     { leftReps: 12, rightWeight: 20, opening: [22.5, 22.5], hint: { w: 22.5, r: 24, sets: 2, kind: 'up' } },
-  ])('only gives a scalar ADP hint for a shared load (L 20 × $leftReps, R $rightWeight × 12)', ({ leftReps, rightWeight, opening, hint }) => {
-    const cfg = { id: '0007', mode: 'reps', sets: 2, reps: 24, repsMin: 16, weight: 20, inc: 2.5, prog: 'adp', side: true }
+  ])('shows the known next load or leaves it for manual entry ($opening)', ({ leftReps, rightWeight, planWeight = 20, opening, hint }) => {
+    const cfg = { id: '0007', mode: 'reps', sets: 2, reps: 24, repsMin: 16, weight: planWeight, inc: 2.5, prog: 'adp', side: true }
     const S = { unit: 'kg', routines: [{ id: 'side', ex: [cfg] }], workouts: [], exWeights: {}, lastFrom: 'routine' }
     const { entries, routineIds } = buildCombinedEntries(S, ['side'])
     entries[0].sets[0] = syncSideAggregate({ ...entries[0].sets[0], sides: {

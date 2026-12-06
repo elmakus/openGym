@@ -100,17 +100,9 @@ async function undoAnchor() {
   })
 }
 
-const scopedEntry = scope => {
-  const out = entry([anchor(), { w: 50, r: 12, done: false }])
-  out.planned.adpScope = scope
-  return out
-}
-
-// A finished exposure under one Last time means, so the opener visibly depends on the
-// exposure's recorded scope: 12 reps at the top of 8-12 earns one step only when it matches.
-function completedPrior(scope) {
+function completedPrior() {
   const routine = { id: 'r', ex: [{ ...ADP, id: '0025' }] }
-  const st = { unit: 'kg', lastFrom: scope, workouts: [], routines: [routine] }
+  const st = { unit: 'kg', workouts: [], routines: [routine] }
   const built = buildSessionEntries(st, routine)[0]
   built.sets = [{ w: 50, r: 12, done: true, rir: 2, at: 1 }]
   return buildCompletedWorkout({ id: 'prior', d: '2026-12-02', start: 1000, routineIds: ['r'], entries: [built] }, { end: 2000 })
@@ -120,14 +112,6 @@ function finishActive() {
   const S = clone(useStore.getState().S)
   S.active.entries.forEach(e => e.sets.forEach(x => { x.done = true }))
   return buildCompletedWorkout({ ...S.active, id: 'finished', d: '2026-12-03', routineIds: ['r'] }, { end: Date.now() })
-}
-
-function nextState(finished, scope) {
-  const S = clone(useStore.getState().S)
-  S.lastFrom = scope
-  S.workouts = [completedPrior(scope), finished]
-  S.routines = [{ id: 'r', name: 'R', ex: [{ ...ADP, id: '0025' }] }]
-  return S
 }
 
 describe('a settings save with live ADP', () => {
@@ -227,34 +211,27 @@ describe('a settings save with live ADP', () => {
     expect(rows()[2]).not.toHaveProperty('adpWeight')
   })
 
-  it.each([['routine', 'compatible'], ['compatible', 'routine']])(
-    'keeps a %s exposure built and stamped under its recorded scope when Last time means becomes %s',
-    async (openedScope, selectedScope) => {
-      await mount(null, scopedEntry(openedScope), { workouts: [completedPrior(openedScope)] })
-      useStore.getState().update(s => { s.lastFrom = selectedScope })
+  it('uses the current history selector to rebuild a legacy active slot', async () => {
+    const prior = completedPrior()
+    prior.entries[0].planned.first = false
+    const opened = entry([anchor(), { w: 50, r: 12, done: false }])
+    opened.planned.adpScope = 'routine'
+    await mount(null, opened, { lastFrom: 'compatible', workouts: [prior] })
+    const saved = await save({ ...ADP, sets: 4 })
+    expect(saved.plan).toMatchObject({ policy: 'adp', kind: 'first', weight: 50 })
+    expect(saved.sets.slice(1).map(r => r.w)).toEqual([55, 55, 55])
+  })
 
-      const saved = await save({ ...ADP, sets: 4 })
-      expect(saved.planned.adpScope).toBe(openedScope)
-      expect(saved.plan).toMatchObject({ policy: 'adp', kind: 'up', weight: 52.5 })
-      expect(saved.sets.slice(1).map(r => r.w)).toEqual([55, 55, 55])
-
-      const st = nextState(finishActive(), openedScope)
-      const next = buildSessionEntries(st, st.routines[0])[0]
-      expect(next.planned.adpScope).toBe(openedScope)
-      expect(next.plan).toMatchObject({ policy: 'adp', kind: 'up', weight: 55 })
-    }
-  )
-
-  it('keeps inherited routine scope through a set-count edit', async () => {
+  it('continues inherited ADP through a set-count edit, anchor undo and finish', async () => {
     const { prog, ...slot } = ADP
     const routine = { id: 'r', prog, ex: [{ ...slot, id: '0025' }] }
-    const st = { unit: 'kg', lastFrom: 'routine', routines: [routine], workouts: [completedPrior('routine')] }
+    const st = { unit: 'kg', lastFrom: 'routine', routines: [routine], workouts: [completedPrior()] }
     const [opened] = buildCombinedEntries(st, ['r']).entries
     expect(opened.sets[0].w).toBe(52.5)
     await mount(null, opened, st)
     await act(async () => { useStore.getState().update(s => { s.lastFrom = 'any' }) })
     const saved = await save({ ...opened.target, sets: 4 })
-    expect([saved.planned.adpScope, saved.sets.map(r => r.w)]).toEqual(['routine', [52.5, 52.5, 52.5, 52.5]])
+    expect(saved.sets.map(r => r.w)).toEqual([52.5, 52.5, 52.5, 52.5])
 
     await act(async () => { useStore.getState().update(s => { Object.assign(s.active.entries[0].sets[0], { done: true, r: 14, rir: 2 }) }) })
     expect(rows()[1].w).toBe(57.5)
@@ -262,22 +239,7 @@ describe('a settings save with live ADP', () => {
     expect(rows()[1].w).toBe(52.5)
 
     const next = buildSessionEntries({ ...st, lastFrom: 'any', workouts: [...st.workouts, finishActive()] }, routine)[0]
-    expect(next.planned.adpScope).toBe('any')
-    expect(next.plan).toMatchObject({ kind: 'first', weight: 52.5 })
-  })
-
-  it('keeps the legacy no-recorded-scope rebuild on the current selector and continues', async () => {
-    const legacy = entry([anchor(), { w: 50, r: 12, done: false }])
-    delete legacy.planned.adpScope
-    await mount(null, legacy, { workouts: [completedPrior('routine')] })
-    useStore.getState().update(s => { s.lastFrom = 'compatible' })
-
-    const saved = await save({ ...ADP, sets: 4 })
-    expect(saved.planned.adpScope).toBe('compatible')
-
-    const st = nextState(finishActive(), 'compatible')
-    const next = buildSessionEntries(st, st.routines[0])[0]
-    expect(next.plan).toMatchObject({ policy: 'adp', kind: 'up', weight: 55 })
+    expect(next.plan).toMatchObject({ policy: 'adp', kind: 'up', weight: 57.5 })
   })
 
   it('keeps each manual limb field while its partner follows the new plan', async () => {

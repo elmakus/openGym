@@ -189,7 +189,7 @@ describe('ADP body-load native integration', () => {
   })
 })
 
-describe('ADP body-load boundaries and independent limbs', () => {
+describe('ADP body-load boundaries', () => {
   it('does not advance a supported exercise through an explicit unsupported plan', () => {
     const partial = EXDB.find(e => e.eq === 'weighted' && /push.up/i.test(e.n)).id
     expect(nextAdpPrescription(history(entry(partial, [row(5, 14)]), 80), config(partial), null)).toBeNull()
@@ -210,7 +210,8 @@ describe('ADP body-load boundaries and independent limbs', () => {
   it('requires evidence on each zero limb, not the aggregate', () => {
     const c = config(weighted, { side: true, reps: 24, repsMin: 16, weight: 5 })
     const pair = (L, R, done = true) => ({ w: Math.max(L.w,R.w), r: L.r + R.r, sides: { L,R }, done })
-    const e = entry(weighted, [pair(row(0, 12), row(5, 10)), pair(open(5), open(5), false)], c)
+    const e = entry(weighted, [pair(row(0, 12), row(0, 12, { adpZero: true })), pair(open(5), open(5), false)], c)
+    e.sets[0].adpZero = true
     apply(active(e, 80))
     expect(e.sets[0].adpAnchor).not.toBe(true)
     expect(e.sets[1].sides.L.w).toBe(5)
@@ -218,8 +219,8 @@ describe('ADP body-load boundaries and independent limbs', () => {
     apply(active(e, 80))
     expect(e.sets[0].adpAnchor).toBe(true)
     expect(e.sets[1].sides.L.w).toBe(0)
-    expect(e.sets[1].sides.R.w).toBe(5)
-    expect(next(e, 80, c)).toMatchObject({ sides: { L: { weight: 2.5 }, R: { weight: 5 } } })
+    expect(e.sets[1].sides.R.w).toBe(0)
+    expect(next(e, 80, c)).toMatchObject({ weight: 2.5 })
   })
 
   it('does not borrow an inverse-assistance raise across a change to ordinary load', () => {
@@ -302,11 +303,11 @@ describe('intended zero is not a completed fact until the row is logged', () => 
     expect(rows[1]).toEqual({ w: 0, r: 8, done: false })
   })
 
-  it('prescribes zero independently to only the correct limb', () => {
-    const pair = { w: 5, r: 16, done: false, sides: { L: open(5, { r: 8 }), R: open(5, { r: 8 }) } }
-    const [r] = applyPrescription([pair], { policy: 'adp', kind: 'hold', sides: { L: { weight: 0 }, R: { weight: 5 } } })
+  it('prescribes zero to an open limb without changing its logged partner', () => {
+    const pair = { w: 5, r: 16, done: false, sides: { L: open(5, { r: 8 }), R: row(5, 8) } }
+    const [r] = applyPrescription([pair], { policy: 'adp', kind: 'hold', weight: 0 })
     expect(r.sides.L).toMatchObject({ w: 0, adpZero: true, done: false })
-    expect(r.sides.R).not.toHaveProperty('adpZero')
+    expect(r.sides.R).toEqual(pair.sides.R)
     expect(r).not.toHaveProperty('adpZero')
   })
 })

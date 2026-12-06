@@ -55,7 +55,7 @@ import LinkSign, { showLinkSign } from '../components/LinkSign.jsx'
 import LiveCard from '../components/LiveCard.jsx'
 import Icon from '../components/Icon.jsx'
 import { Button, Check, NumberField } from '../components/ui.jsx'
-import { canConfirmAdpZero, defaultIncrement, weightIncrement, stepWeight, lastEntryForPlan, policyFor, profileRule } from '../lib/progression.js'
+import { canConfirmAdpZero, defaultIncrement, weightIncrement, stepWeight, lastEntryForPlan } from '../lib/progression.js'
 import { progressionGuidance } from '../lib/progression-copy.js'
 import { rpeAs } from '../lib/programmes.js'
 import { buildPlannedEntry, buildSessionEntry, plannedConfigOf, builtOutOfProgression } from '../lib/session-start.js'
@@ -2194,13 +2194,7 @@ function ActiveWorkout() {
         // by hand keeps its prescription, so its Undo leaves the numbers it should count at.
         // A freestyle exercise (no routine) follows only a rule picked on it: without one it is
         // rebuilt at the numbers the sheet was saved with, never at a linear step nobody picked (#910).
-        // The rebuilt opener keeps the history scope it started with.
-        const keepsAdp = activeEntry.planned?.policy === 'adp'
-          && policyFor(full, activeRoutine, modeOf(full), activeRoutine ? profileRule(s) : 'off') === 'adp'
-        const recordedScope = keepsAdp
-          && Object.hasOwn(activeEntry.planned, 'adpScope') && typeof activeEntry.planned.adpScope === 'string'
-          ? activeEntry.planned.adpScope : null
-        const built = buildPlannedEntry(sessionHistory(recordedScope ? { ...s, lastFrom: recordedScope } : s), full, activeRoutine,
+        const built = buildPlannedEntry(sessionHistory(s), full, activeRoutine,
           { noProg: (!activeRoutine && !full.prog) || builtOutOfProgression(activeEntry, activeRoutine), first: activeEntry.planned?.first })
         const fresh = built.sets
         // A per-side set with one side ticked is logged work too, not a row to rebuild.
@@ -2582,7 +2576,7 @@ function ActiveWorkout() {
       opts = { ...opts, blankR: [side || 'set'] }
       row = { ...row, r: numberInputValue('') }
     }
-    const last = lastEntryForPlan(st.lastFrom === 'compatible' ? sessionHistory(st) : st, e)
+    const last = lastEntryForPlan(e.planned?.policy === 'adp' ? sessionHistory(st) : st, e)
     const odd = oddValues(row, bestsFor(st.workouts, e.id), {
       unit: st.unit, assisted: isAssisted(e.id), last: lastRowFor(last?.sets, e.sets, i, side),
     })

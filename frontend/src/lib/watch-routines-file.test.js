@@ -75,22 +75,22 @@ describe('sending it', () => {
     let stop
     try {
       const b = bridge()
-      const cfg = { id: '0025', sets: 1, reps: 5, weight: 45, prog: 'linear' }
+      const cfg = { id: '0025', sets: 1, reps: 5, weight: 45, prog: 'adp' }
       const profile = { unit: 'kg', routines: [{ id: 'r1', name: 'Bench', ex: [cfg] }],
         workouts: [{ id: 'old', d: '2026-10-01', entries: [{ id: cfg.id, rid: 'r1',
-          target: cfg, planned: { sets: 1, reps: 5, policy: 'linear', first: false },
-          sets: [{ w: 100, r: 5, done: true }] }] }],
+          target: cfg, planned: { sets: 1, reps: 5, weight: 45, policy: 'adp', first: false },
+          sets: [{ w: 60, r: 5, done: true }] }] }],
         active: null, week: {}, dayPlan: {}, lastFrom: 'routine' }
       const st = store({ S: profile, ready: true })
       stop = await run(b, st)
       const load = () => JSON.parse(b.sendRoutines.mock.calls.at(-1)[0].json).others[0].entries[0].sets[0].w
-      expect(load()).toBe(102.5)
+      expect(load()).toBe(62.5)
       st.setState({ S: { ...profile, lastFrom: 'compatible' } })
       await vi.advanceTimersByTimeAsync(1000)
       expect(load()).toBe(45)
       st.setState({ S: { ...st.getState().S, lastFrom: 'routine' } })
       await vi.advanceTimersByTimeAsync(1000)
-      expect(load()).toBe(102.5)
+      expect(load()).toBe(62.5)
     } finally { stop?.(); vi.useRealTimers() }
   })
 

@@ -138,21 +138,31 @@ describe('ADP live weight corrections at the store boundary', () => {
     expect(rows().every(r => !Object.hasOwn(r, 'adpWeight'))).toBe(true)
   })
 
-  it('waits for both sides, adjusts each open limb independently and preserves side metadata through edits', () => {
+  it('keeps an unequal first pair factual until undo makes the next completed pair the anchor', () => {
     const paired = () => makeSideSet(row({ w: 20, r: 20 }))
     start([entry({ id: '0190', target: { side: true, reps: 24, repsMin: 16, inc: 2.5 },
       planned: { policy: 'adp', reps: 24, repsMin: 16 },
       sets: [paired(), paired(), paired()] })])
     update(s => { const e = s.active.entries[0]; e.sets[0] = toggleSide(setSideField(e.sets[0], 'L', 'r', 6), 'L') })
-    expect(rows()[1].sides.L.w).toBe(20)
+    expect(anchors(active().entries[0])).toEqual([])
+    expect(rows()[1].sides).toMatchObject({ L: { w: 20, r: 10 }, R: { w: 20, r: 10 } })
     update(s => { const e = s.active.entries[0]; e.sets[0] = toggleSide(setSideField(setSideField(e.sets[0], 'R', 'w', 25), 'R', 'r', 14), 'R') })
-    expect(rows()[1].sides.L.w).toBe(17.5)
-    expect(rows()[1].sides.R.w).toBe(27.5)
-    update(s => { const e = s.active.entries[0]; e.sets[1] = toggleSide(e.sets[1], 'L'); e.sets[2] = setSideField(e.sets[2], 'R', 'weightOrigin', WEIGHT_ORIGIN_MANUAL) })
+    expect(anchors(active().entries[0])).toEqual([0])
+    expect(rows()[1].sides).toMatchObject({ L: { w: 20, r: 10 }, R: { w: 20, r: 10 } })
+    update(s => {
+      const e = s.active.entries[0]
+      for (const limb of ['L', 'R']) e.sets[1] = toggleSide(setSideField(setSideField(e.sets[1], limb, 'w', 30), limb, 'r', 14), limb)
+      e.sets[2] = setSideField(setSideField(e.sets[2], 'R', 'w', 22.5), 'R', 'weightOrigin', WEIGHT_ORIGIN_MANUAL)
+    })
+    expect(anchors(active().entries[0])).toEqual([0])
+    expect(rows()[2].sides).toMatchObject({ L: { w: 20, r: 10 }, R: { w: 22.5, r: 10 } })
+    const saved = buildCompletedWorkout(active(), { end: 4000 }).entries[0].sets
+    expect(saved[0]).toMatchObject({ adpAnchor: true, sides: { L: { w: 20, r: 6 }, R: { w: 25, r: 14 } } })
+    expect(saved[1].sides.L).not.toHaveProperty('adpWeight')
     update(s => { const e = s.active.entries[0]; e.sets[0] = toggleSide(e.sets[0], 'R') })
-    expect(rows()[1].sides).toMatchObject({ L: { w: 17.5, done: true }, R: { w: 20, done: false } })
-    expect(rows()[2].sides).toMatchObject({ L: { w: 20 }, R: { w: 27.5, weightOrigin: WEIGHT_ORIGIN_MANUAL } })
-    expect(buildCompletedWorkout(active(), { end: 4000 }).entries[0].sets[1].sides.L).not.toHaveProperty('adpWeight')
+    expect(anchors(active().entries[0])).toEqual([1])
+    expect(rows()[0].sides.L).toMatchObject({ w: 20, r: 6, done: true })
+    expect(rows()[2].sides).toMatchObject({ L: { w: 32.5 }, R: { w: 22.5, weightOrigin: WEIGHT_ORIGIN_MANUAL } })
   })
 
   it('recomputes untouched open weights when the exercise unit changes, without moving facts', () => {
@@ -198,7 +208,7 @@ describe('ADP live repetition hints', () => {
       e.sets[0] = toggleSide(setSideField(e.sets[0], 'L', 'r', 6), 'L')
       e.sets[0] = toggleSide(setSideField(e.sets[0], 'R', 'r', 14), 'R')
     })
-    expect(rows()[1].sides).toMatchObject({ L: { r: 8 }, R: { r: 12 } })
+    expect(rows()[1].sides).toMatchObject({ L: { w: 17.5, r: 8 }, R: { w: 17.5, r: 12 } })
     update(s => { applyAdjust(s, 0, 1, 'r', 9) })
     update(s => {
       const e = s.active.entries[0]

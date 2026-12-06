@@ -6,7 +6,7 @@ import { isWarmupRow, isFailureSet } from './workout-model.js'
 import { buildPlannedEntry } from './session-start.js'
 import { workoutAt, modeOf } from './history.js'
 import { setBandsOf } from './bands.js'
-import { usesCompatibleHistory, policyFor, profileRule } from './progression.js'
+import { adpSupported, policyFor, profileRule } from './progression.js'
 import { programmeSlot } from './programmes.js'
 
 const workSets = entry => (Array.isArray(entry?.sets) ? entry.sets : [])
@@ -73,7 +73,7 @@ export function finishCompare(st, w) {
     const routine = entry.rid ? (st.routines || []).find(r => r.id === entry.rid) : null
     let cfg = routine && !routine.excludeFromProgression && !entry.noProg && !w.noProg
       ? (routine.ex || []).find(c => c?.id === entry.id) : null
-    const scoped = cfg && usesCompatibleHistory(st, cfg, policyFor(cfg, routine, modeOf(cfg), profileRule(st)))
+    const scoped = cfg && st.lastFrom === 'compatible' && policyFor(cfg, routine, modeOf(cfg), profileRule(st)) === 'adp' && adpSupported(st, cfg)
       && !programmeSlot(st, routine.id, cfg.id, st.active?.d)
     let first = entry.planned?.first
     if (scoped && typeof first === 'boolean') {
@@ -127,8 +127,8 @@ export function finishCompare(st, w) {
         const nb = firstWork ? setBandsOf(firstWork) : []
         const todayBands = (entry.sets || []).filter(s => s && s.done && !isWarmupRow(s)).map(setBandsOf).filter(b => b.length).at(-1) || []
         const bandUp = nb.length > 0 && todayBands.length > 0 && nb.join('+') !== todayBands.join('+')
-        // An independent ADP load for each side cannot be shown as one next weight.
-        if (!built.plan?.sides && (nw != null || nr != null)) {
+        const manualLoad = built.plan?.policy === 'adp' && built.plan.kind === 'first' && built.plan.weight == null
+        if (!manualLoad && (nw != null || nr != null)) {
           const topR = today.reduce((m, s) => Math.max(m, s.r), 0)
           const kind = built.plan?.kind === 'deload' ? 'deload'
             : bandUp ? 'up'

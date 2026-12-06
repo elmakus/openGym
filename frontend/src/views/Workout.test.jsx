@@ -1297,7 +1297,7 @@ describe('progression settings rebuild the rows like a session start', () => {
     const [, opened, save] = mocks.exConfigSheet.mock.calls.at(-1)
     await act(async () => { save(opened) })
     const saved = mocks.S.active.entries[0]
-    expect(saved.sets.map(s => s.w)).toEqual(lastFrom === 'compatible' ? [45, 45] : [92.5, 92.5])
+    expect(saved.sets.map(s => s.w)).toEqual([92.5, 92.5])
     expect(saved.planned).not.toHaveProperty('first')
   })
 

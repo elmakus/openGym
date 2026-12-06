@@ -4,7 +4,7 @@ import { EXDB, isAssisted } from './exercises.js'
 import { storedWeight, viewRow } from './ex-unit.js'
 import { makeSideSet } from './workout-model.js'
 import { buildPlannedEntry, buildSessionEntries } from './session-start.js'
-import { buildCompletedWorkout } from './finish-workout.js'
+import { finishCompare } from './finish-compare.js'
 
 // An ordinary externally loaded lift: the ADP formula's primary scope.
 const LIFT = EXDB.find(e => e.eq === 'barbell' && !isAssisted(e.id)).id
@@ -103,7 +103,7 @@ describe('ADP next-exposure history identity', () => {
 })
 
 describe('ADP scoped history identity', () => {
-  it('T39: routine targets keep distinct lines, and a gym split reads only its own loads', () => {
+  it('T39: routine targets keep distinct lines', () => {
     const a = adp({ reps: 12, repsMin: 8 })
     const b = adp({ reps: 15, repsMin: 10, weight: 40 })
     const wa = workout('2026-01-01', [entry([row(50, 12)], { rid: 'A', planned: plan(), target: target() })], { routineIds: ['A'] })
@@ -113,53 +113,26 @@ describe('ADP scoped history identity', () => {
     const S = state([wa, wb])
     expect(nextAdpPrescription(S, a, routine('A')).weight).toBe(52.5)
     expect(nextAdpPrescription(S, b, routine('B', { reps: 15, repsMin: 10, weight: 40 })).weight).toBe(42.5)
-
-    const gymA = workout('2026-01-01', [entry([row(50, 12)])], { gym: { id: 'gym-a', name: 'A' } })
-    const gymB = workout('2026-01-02', [entry([row(40, 12)], { planned: plan({ weight: 40 }), target: target({ weight: 40 }) })], { gym: { id: 'gym-b', name: 'B' } })
-    const split = state([gymA, gymB], { exGym: { [LIFT]: { split: true, brands: {} } }, activeEquipId: 'gym-a' })
-    expect(nextAdpPrescription(split, adp(), null).weight).toBe(52.5)
-    split.activeEquipId = 'gym-b'
-    expect(nextAdpPrescription(split, adp({ weight: 40 }), null).weight).toBe(42.5)
   })
 
-  it('T39/AR-11: a scope change starts from the allowed actual load, both ways, without blocking an unchanged scope', () => {
-    const cfg = adp()
+  it.each(['compatible', 'routine', 'any'])('pools gyms and brands in %s history but prescribes on the current rack', lastFrom => {
+    const cfg = adp({ id: CABLE, weight: 25, inc: 2.5 })
     const rout = { id: 'R', ex: [cfg] }
-    const base = { unit: 'kg', lastFrom: 'routine', workouts: [], routines: [rout] }
-    const complete = (st, id) => {
-      const built = buildSessionEntries(st, rout)[0]
-      built.sets[0] = { ...built.sets[0], done: true, r: 12, rir: 2 }
-      return buildCompletedWorkout({ id, d: '2026-12-01', start: 1000, routineIds: ['R'], entries: [built] })
-    }
-    const routine = complete(base, 'routine-1')
-    expect(routine.entries[0].planned.adpScope).toBe('routine')
-    expect(buildSessionEntries({ ...base, workouts: [routine] }, rout)[0].sets[0].w).toBe(52.5)
-    const any = complete({ ...base, lastFrom: 'any', workouts: [routine] }, 'any-1')
-    expect(any.entries[0].planned.adpScope).toBe('any')
-    expect(any.entries[0].sets[0].w).toBe(50)
-    const afterAny = { ...base, lastFrom: 'any', workouts: [routine, any] }
-    expect(buildSessionEntries(afterAny, rout)[0].sets[0].w).toBe(52.5)
-    expect(buildSessionEntries({ ...afterAny, lastFrom: 'routine' }, rout)[0].sets[0].w).toBe(50)
-    const explicit = { ...afterAny, routines: [{ id: 'R', ex: [adp({ weight: 65 })] }] }
-    expect(buildSessionEntries(explicit, explicit.routines[0])[0].sets[0].w).toBe(65)
-  })
-
-  it('keeps Compatible scope identity through the native builder and advances only after the first exposure', () => {
-    const rout = { id: 'R', ex: [adp()] }
-    const base = { unit: 'kg', lastFrom: 'any', workouts: [], routines: [rout] }
-    const complete = (st, id) => {
-      const built = buildSessionEntries(st, rout)[0]
-      built.sets[0] = { ...built.sets[0], done: true, r: 12, rir: 2 }
-      return buildCompletedWorkout({ id, d: '2026-12-01', start: 1000, routineIds: ['R'], entries: [built] })
-    }
-    const any = complete(base, 'any-1')
-    const first = complete({ ...base, lastFrom: 'compatible', workouts: [any] }, 'compatible-1')
-    expect(first.entries[0].planned.adpScope).toBe('compatible')
-    expect(first.entries[0].sets[0].w).toBe(50)
-    const after = { ...base, lastFrom: 'compatible', workouts: [any, first] }
-    expect(buildSessionEntries(after, rout)[0].sets[0].w).toBe(52.5)
-    expect(buildSessionEntries({ ...after, lastFrom: 'any' }, rout)[0].sets[0].w).toBe(50)
-    expect(buildSessionEntries({ ...after, workouts: [first] }, { ...rout, ex: [adp({ reps: 15, repsMin: 10, weight: 0 })] })[0].plan.weight).toBeUndefined()
+    const saved = (gym, d, brand, weight) => ({ id: gym, d, gym: { id: gym }, routineIds: ['R'], entries: [{
+      id: CABLE, rid: 'R', brand, target: cfg, planned: plan({ weight: 25, first: true, adpScope: 'routine' }),
+      sets: [row(weight, 12)],
+    }] })
+    const S = state([saved('a', '2026-01-01', 'Matrix', 10), saved('b', '2026-01-02', 'Technogym', 25)], {
+      routines: [rout], lastFrom, activeEquipId: 'a', exGym: { [CABLE]: { split: true, brands: { a: 'Matrix' } } },
+      stackWeights: { [CABLE]: { unit: 'kg', weights: [10, 15, 25, 30] } },
+    })
+    const before = structuredClone(S)
+    const [built] = buildSessionEntries(S, rout)
+    expect(built.sets.map(s => s.w)).toEqual([30, 30, 30])
+    expect(nextPrescription(S, cfg, rout, { planned: built.planned }).weight).toBe(30)
+    expect(lastEntryForPlan(S, built, 'R').sets[0].w).toBe(25)
+    expect(finishCompare(S, S.workouts[1])[0].next.w).toBe(30)
+    expect(S).toEqual(before)
   })
 
   it('T40: a set-count edit continues, a target edit resets, and an explicit new load wins', () => {
@@ -224,27 +197,31 @@ describe('ADP equipment identity', () => {
   })
 })
 
-describe('ADP unequal-side next weights', () => {
+describe('ADP shared next weight', () => {
   const side = (w, r, patch = {}) => ({ w, r, done: true, rir: 2, ...patch })
   const pair = (l, r) => ({ w: Math.max(l.w, r.w), r: l.r + r.r, done: true, sides: { L: l, R: r } })
   const cfg = adp({ side: true, reps: 24, repsMin: 16, weight: 20 })
   const planned = plan({ reps: 24, repsMin: 16, weight: 20 })
   const target = { sets: 3, reps: 24, repsMin: 16, weight: 20, side: true }
 
-  it('keeps independent decisions for unequal actual loads', () => {
-    const S = state([workout('2026-01-01', [entry([pair(side(20, 10), side(25, 12))], { planned, target })])])
-    expect(nextAdpPrescription(S, cfg, null)).toMatchObject({ policy: 'adp', sides: {
-      L: { weight: 20 }, R: { weight: 27.5 },
-    } })
+  it('does not promote a later stronger pair past the unequal first pair', () => {
+    const first = pair(side(20, 10), side(25, 12))
+    const stronger = pair(side(30, 14), side(30, 13))
+    const S = state([workout('2026-01-01', [entry([first, stronger], { planned, target })])])
+    const before = structuredClone(S)
+    expect(nextAdpPrescription(S, cfg, null)).toEqual({ policy: 'adp', kind: 'first', weight: 20 })
+    expect(buildPlannedEntry(S, { ...cfg, weight: 0 }, null).sets.map(s => [s.sides.L.w, s.sides.R.w]))
+      .toEqual([[0, 0], [0, 0], [0, 0]])
+    expect(S).toEqual(before)
   })
 
-  it('applies each next side load to open rows only', () => {
+  it('applies the shared next load to open limbs only', () => {
     const rows = [makeSideSet({ w: 20, r: 20 }), makeSideSet({ w: 20, r: 20 })]
     rows[0].sides.L.done = true
-    const out = applyPrescription(rows, { kind: 'hold', sides: { L: { weight: 17.5 }, R: { weight: 27.5 } } }, 2.5)
+    const out = applyPrescription(rows, { policy: 'adp', kind: 'up', weight: 27.5 }, 2.5)
     expect(out[0].sides.L).toMatchObject({ w: 20, done: true })
     expect(out[0].sides.R.w).toBe(27.5)
-    expect(out[1].sides.L.w).toBe(17.5)
+    expect(out[1].sides.L.w).toBe(27.5)
     expect(out[1].sides.R.w).toBe(27.5)
     expect(out[1].w).toBe(27.5)
   })
@@ -311,7 +288,7 @@ describe('ADP history native boundaries', () => {
   ])('does not borrow a different side-load meaning in %s scope (old per-side: %s)', (lastFrom, oldSide) => {
     const cfg = adp({ id: CABLE, side: !oldSide, weight: 0 })
     const old = { id: CABLE, side: oldSide, weight: 0, reps: oldSide ? 24 : 12, repsMin: oldSide ? 16 : 8 }
-    const fact = oldSide ? row(50, 20, { sides: { L: row(40, 10), R: row(50, 10) } }) : row(50, 10)
+    const fact = oldSide ? row(50, 20, { sides: { L: row(50, 10), R: row(50, 10) } }) : row(50, 10)
     const history = workout('2026-01-01', [entry([fact], {
       id: CABLE, rid: 'A', target: target(old), planned: plan(old),
     })], { routineIds: ['A'] })
@@ -321,22 +298,18 @@ describe('ADP history native boundaries', () => {
     expect(buildSessionEntries(S, r)[0].sets.map(set => set.w)).toEqual([0, 0, 0])
   })
 
-  it('applies a side baseline through the session-start prescription instead of dropping it', () => {
+  it('opens both limbs at the shared factual load after switching policy', () => {
     const side = (w, r) => ({ w, r, done: true, rir: 2 })
     const pair = (l, r) => ({ w: Math.max(l.w, r.w), r: l.r + r.r, done: true, sides: { L: l, R: r } })
     const oldPlan = { policy: 'linear', sets: 3, reps: 24, repsMin: 16, weight: 20 }
     const oldTarget = { sets: 3, reps: 24, repsMin: 16, weight: 20, side: true }
-    const old = workout('2026-01-01', [entry([pair(side(20, 10), side(25, 12))], {
+    const old = workout('2026-01-01', [entry([pair(side(25, 10), side(25, 12))], {
       planned: oldPlan, target: oldTarget,
     })])
     const cfg = adp({ side: true, reps: 24, repsMin: 16, weight: 20 })
-    const p = nextAdpPrescription(state([old]), cfg, null)
-    expect(p).toMatchObject({ policy: 'adp', kind: 'first', sides: {
-      L: { weight: 20 }, R: { weight: 25 },
-    } })
-    const rows = [makeSideSet({ w: 20, r: 24 }), makeSideSet({ w: 20, r: 24 })]
-    const out = applyPrescription(rows, p, 2.5)
-    expect(out.map(r => [r.sides.L.w, r.sides.R.w])).toEqual([[20, 25], [20, 25]])
+    const built = buildPlannedEntry(state([old]), cfg, null)
+    expect(built.plan).toMatchObject({ policy: 'adp', kind: 'first', weight: 25 })
+    expect(built.sets.map(r => [r.sides.L.w, r.sides.R.w])).toEqual([[25, 25], [25, 25], [25, 25]])
   })
 
   it('uses a native step for assisted and weighted history without frozen BW', () => {

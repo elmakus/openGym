@@ -19,7 +19,7 @@ import {
   bestSetOf, best1RM, e1rmSeries, DEFAULT_FORMULA, REP_CAP
 } from '../../frontend/src/lib/onerm.js'
 import { loadOfWorkouts, rankOf, levelsOf } from '../../frontend/src/lib/muscles.js'
-import { policyFor, profileRule, compatibleHistoryView } from '../../frontend/src/lib/progression.js'
+import { policyFor, profileRule, adpHistoryView } from '../../frontend/src/lib/progression.js'
 import { buildSessionEntries, startsFromLast } from '../../frontend/src/lib/session-start.js'
 import { programmesOf, programmeStatus, programmeRoutineIds } from '../../frontend/src/lib/programmes.js'
 import { readingsOf, dailyModeOf } from '../../frontend/src/lib/weigh-ins.js'
@@ -657,6 +657,7 @@ function sourceOf(S, cfg, plan, field, routine) {
   // A policy that settles on the routine's own reps or hold — a restart after the plan was
   // edited, a bodyweight hold at the plan's count — is the plan speaking, not an override.
   if (decided) return field !== 'weight' && plan[field] === cfg[field] ? 'routine_plan' : 'progression'
+  if (plan.policy === 'adp' && (field === 'reps' || plan.weight == null)) return 'routine_plan'
   const last = lastEntryFor(S, cfg.id, routine && routine.id)
   if (field === 'reps') return startsFromLast(S) && last ? 'last_session' : 'routine_plan'
   if (last) return 'last_session'
@@ -704,8 +705,8 @@ export const previewSession = {
       const openR = work.length ? (work[0].r || 0) : 0
       const openSec = work.length ? (work[0].sec || 0) : 0
       const openMin = work.length ? (work[0].min || 0) : 0
-      const history = S.lastFrom === 'compatible' && !built[i].noProg && plan.kind !== 'programme'
-        ? withCustomsIndexed(S, () => compatibleHistoryView(S, cfg, built[i].planned)) : S
+      const history = plan.policy === 'adp' && !built[i].noProg && plan.kind !== 'programme'
+        ? withCustomsIndexed(S, () => adpHistoryView(S, cfg, built[i].planned)) : S
       const wSrc = sourceOf(history, cfg, plan, 'weight', r)
       const rSrc = sourceOf(history, cfg, plan, 'reps', r)
       return {
