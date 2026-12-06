@@ -12,6 +12,7 @@ import { tempData } from './helpers.mjs';
 tempData();
 const { runPipeline } = await import('../coach/core/pipeline.js');
 const { buildPromptParts } = await import('../coach/core/prompt.js');
+const { extractJSON } = await import('../coach/core/parse.js');
 const { build } = await import('../coach/core/payload.js');
 const { changesOntoPlan, isChangeList } = await import('../coach/core/refine-changes.js');
 
@@ -48,7 +49,20 @@ const previous = {
   ],
   customEx: []
 };
-const payloadFor = equipment => build(S(equipment), { handle: 'h'.repeat(16), kind: 'create', refine: 'I do not own a leverage machine, replace the dip', previous });
+const payloadFor = (equipment, bundle = previous) => build(S(equipment), { handle: 'h'.repeat(16), kind: 'create', refine: 'I do not own a leverage machine, replace the dip', previous: bundle });
+
+test('a refine prompt omits retired exercise targets without editing the pending plan', () => {
+  const current = structuredClone(previous);
+  current.customEx.push({ id: 'cx1', n: 'Hill intervals', bp: 'cardio' });
+  current.routines[1].ex.push({ id: 'cx1', mode: 'cardio', sets: 1, min: 15, speed: 6.5, note: 'Start easy.' });
+  const pending = structuredClone(current);
+  Object.assign(pending.routines[0].ex[1], { rirMin: 0, rirMax: 2 });
+  pending.routines[1].ex[0].rirMax = 3;
+  const stored = structuredClone(pending);
+  const { user } = buildPromptParts('create', payloadFor([], pending));
+  assert.deepEqual(extractJSON(user).value.refine.previous, current);
+  assert.deepEqual(pending, stored);
+});
 
 function stub(answers) {
   const calls = [];

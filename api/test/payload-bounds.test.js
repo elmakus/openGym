@@ -94,14 +94,17 @@ test('names, the declined log and the meta codes are bounded too, since the stat
   S.workouts[0].name = 'Push' + HUGE;
   S.workouts[0].rating = 'great' + HUGE;
   S.customEx = [{ id: 'cx1', n: 'Sandbag' + HUGE, bp: 'back' + HUGE }];
-  S.coach.log = [{ decisions: [{ status: 'rejected', type: 'sets' + HUGE, why: 'no' + HUGE }] }];
+  S.coach.log = [{ decisions: [
+    { status: 'rejected', type: 'sets' + HUGE, why: 'unknown type' },
+    { status: 'rejected', type: 'sets', why: 'no' + HUGE }
+  ] }];
   for (const kind of ['create', 'review', 'debrief']) {
     const p = payload.build(S, { handle: 'h'.repeat(16), kind });
     assert.ok(JSON.stringify(p).length < 100_000, kind + ' payload stays small');
     assert.equal(p.plan.routines[0].name.length, payload.NAME_MAX);
     assert.ok(p.plan.routines[0].emoji.length <= 16);
     assert.ok(p.meta.lang.length <= 16 && p.meta.unit.length <= 8);
-    assert.ok(p.previouslyDeclined[0].why.length <= 600);
+    assert.deepEqual(p.previouslyDeclined, [{ type: 'sets', why: 'no' + 'x'.repeat(598) }]);
     if (p.library) assert.ok(p.library[0].n.length <= payload.NAME_MAX && p.library[0].bp.length <= 40);
     const w = p.window?.workouts[0] || p.session;
     if (w) assert.ok(w.name.length <= payload.NAME_MAX && w.rating.length <= 20);

@@ -15,6 +15,7 @@ import { LIBRARY, LIB_BY_ID, libraryHas, libraryName, librarySlice, swapSlice, i
 import { muscleLoad, gymOf, challengesOf, recordsOf, measurementsOf, healthOf, rotationOf } from './context.js';
 import { shareOf } from './categories.js';
 import { asksForBodyweight, cleanHits } from './routine-library.js';
+import { CHANGE_TYPES } from './validate.js';
 
 export const CONTRACT = 1;
 // Bounds from FR-22. A review reads a training block, not a training career: more history
@@ -705,10 +706,11 @@ export function build(S, opts = {}) {
   // evidence (FR-26). Summaries only — the log's full before/after stays on the device.
   // A change to one workout in progress (`adapt`) turned down is about that day, not the plan.
   const declined = (coach.log || []).filter(e => e && e.kind !== 'adapt')
+    .flatMap(e => (e.decisions || []).filter(d => d.status === 'rejected' && CHANGE_TYPES.includes(d.type)))
+    .slice(-15)
     // `why` was the Coach's own sentence, but it comes back from the synced state, which the
     // client writes; it is cut at the length the intake allows a note.
-    .flatMap(e => (e.decisions || []).filter(d => d.status === 'rejected').map(d => ({ type: word(d.type, PROFILE_WORD_MAX), why: text(d.why, PROFILE_TEXT_MAX.notes) })))
-    .slice(-15);
+    .map(d => ({ type: d.type, why: text(d.why, PROFILE_TEXT_MAX.notes) }));
   if (declined.length) p.previouslyDeclined = declined;
 
   if (opts.kind === 'debrief') {
@@ -818,7 +820,13 @@ export function build(S, opts = {}) {
       };
     }
     if (opts.refine && opts.previous) {
-      p.refine = { text: String(opts.refine).slice(0, MAX_NOTE_CHARS), previous: opts.previous };
+      // A saved proposal can predate the removal of slot RIR targets. Omit them only from the prompt.
+      const previous = structuredClone(opts.previous);
+      for (const slot of list(previous.routines).flatMap(r => list(r?.ex))) {
+        delete slot?.rirMin;
+        delete slot?.rirMax;
+      }
+      p.refine = { text: String(opts.refine).slice(0, MAX_NOTE_CHARS), previous };
     } else if (opts.refine) {
       // "Refine" with nothing to refine: the first plan failed, or was dismissed, and the
       // person typed what they want instead. That is a fresh plan with a note, not a

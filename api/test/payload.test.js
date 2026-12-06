@@ -74,13 +74,17 @@ test('ADP is a policy the Coach can read and propose', () => {
   }
 });
 
-test('each Coach task carries declined review decisions', () => {
+test('each Coach task carries the last 15 supported declines from mixed review history', () => {
   const S = sampleState();
-  S.coach.log = [{ kind: 'review', decisions: [{ status: 'rejected', type: 'sets', why: 'Keep volume' }] }];
+  const supported = Array.from({ length: 16 }, (_, i) => ({ type: 'sets', why: `Keep volume ${i}` }));
+  S.coach.log = supported.map(d => ({ kind: 'review', decisions: [{ ...d, status: 'rejected' }] }));
+  S.coach.log.at(-1).decisions.push(...Array(15).fill({ status: 'rejected', type: 'target-rir', why: 'Keep effort' }));
+  const history = structuredClone(S.coach.log);
   for (const kind of ['adapt', 'debrief', 'review', 'create', 'ask']) {
     const p = payload.build(S, { handle: handleFor('u1'), kind });
-    assert.deepEqual(p.previouslyDeclined, [{ type: 'sets', why: 'Keep volume' }], kind);
+    assert.deepEqual(p.previouslyDeclined, supported.slice(1), kind);
   }
+  assert.deepEqual(S.coach.log, history);
 });
 
 test('each Coach task preserves distance and recognizes cardio from minutes or speed', () => {
