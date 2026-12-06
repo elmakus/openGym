@@ -74,14 +74,14 @@ function slotPlanOf(slot) {
  * replaces goes to the front of the backups, so the machine coming free is one tap back too.
  * Only today's session sees this: the routine keeps its exercise and its list.
  */
-export function backupSlotConfig(slot, backupId, S, rid, known, first) {
+export function backupSlotConfig(slot, backupId, S, rid, known) {
   const old = slot || {}
   const own = ownBackupConfig(old, backupId)
   // A backup with its own plan (#978) opens at that plan, in the slot's superset; one without
   // takes the slot's, carried as Replace carries it.
   const out = own
     ? { ...own, id: backupId, ...(old.sg ? { sg: old.sg, ...(old.sgName ? { sgName: old.sgName } : {}), ...(old.sgRest ? { sgRest: old.sgRest } : {}), ...(old.sgCircuit ? { sgCircuit: old.sgCircuit } : {}) } : {}) }
-    : replaceSlotExercise(old, backupId, S, rid, first)
+    : replaceSlotExercise(old, backupId, S, rid)
   delete out.subs
   delete out.subCfg
   // The exercise handing over keeps its plan as a backup's own, so swapping back restores it,

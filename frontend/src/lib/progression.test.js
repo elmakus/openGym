@@ -1287,11 +1287,9 @@ describe('ADP first-set facts', () => {
     expect(uneven.sides.R.r).toBe(10)
   })
 
-  it('waits for both sides and reads unequal loads independently', () => {
+  it('requires both sides to complete at the same actual load', () => {
     expect(adpFirstSetFacts(row(side(12), side(12, { done: false })))).toBeNull()
-    expect(adpFirstSetFacts(row(side(12), side(12, { w: 22.5 })))).toEqual({
-      sides: { L: { weight: 20, actualReps: 12 }, R: { weight: 22.5, actualReps: 12 } }
-    })
+    expect(adpFirstSetFacts(row(side(12), side(12, { w: 22.5 })))).toBeNull()
   })
 
   it('reads combined unilateral reps in native per-side units, never as one limb', () => {
@@ -1414,18 +1412,6 @@ describe('ADP with native exercise equipment', () => {
     expect(adpForSet({ unit: 'kg' }, { ...c, bodyweight: true }, { done: true, w: 5, r: 12 }, 80)).toBeNull()
     const partial = EXDB.find(e => e.eq === 'weighted' && /push.up/i.test(e.n))
     expect(adpForSet({ unit: 'kg' }, { ...c, id: partial.id }, { done: true, w: 5, r: 12 }, 80)).toBeNull()
-  })
-
-  it('decides separately for unequal completed side loads (T57)', () => {
-    const c = { ...cfg, side: true, repsMin: 16, reps: 24 }
-    const row = { done: true, w: 25, r: 22, sides: {
-      L: { done: true, w: 20, r: 10, rir: 2 }, R: { done: true, w: 25, r: 12, rir: 2 }
-    } }
-    expect(decide({ unit: 'kg' }, c, row)).toEqual({ sides: {
-      L: { remaining: 20, next: 20, limited: false },
-      R: { remaining: 25, next: 27.5, limited: false }
-    } })
-    expect(decide({ unit: 'kg' }, c, { ...row, sides: { ...row.sides, R: { ...row.sides.R, done: false } } })).toBeNull()
   })
 
   it('uses native assistance identity without assuming every assisted lift moves the whole body', () => {

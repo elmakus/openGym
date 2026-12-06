@@ -6,7 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Workout from './Workout.jsx'
 import { DEF, useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
-import { makeSideSet } from '../lib/workout-model.js'
+import { makeSideSet, syncSideAggregate } from '../lib/workout-model.js'
+import { buildSessionEntries } from '../lib/session-start.js'
+import { buildCompletedWorkout } from '../lib/finish-workout.js'
+import { stampAdpAnchor } from '../lib/progression.js'
+import { buildSnapshot } from '../lib/watch-sync.js'
+import { garminSnapshot } from '../lib/garmin-snapshot.js'
 
 vi.mock('../lib/sound.js', () => ({ prepareAudio: vi.fn(), beep: vi.fn(), vibrate: vi.fn(), unlock: vi.fn() }))
 vi.mock('../lib/api.js', () => ({ api: vi.fn(() => Promise.resolve({})) }))
@@ -58,6 +63,35 @@ afterEach(() => {
 })
 
 describe('Focus workout view', () => {
+  it('keeps the unequal first pair in Last time and carries its edited warm-up', async () => {
+    const cfg = { id: '0007', side: true, sets: 2, weight: 20, repsMin: 16, reps: 24, prog: 'adp' }
+    const routine = { id: 'R', ex: [cfg] }
+    const S = { unit: 'kg', routines: [routine], workouts: [], lastFrom: 'compatible', startFrom: 'last' }
+    const [entry] = buildSessionEntries(S, routine)
+    const side = (w, r, rir) => ({ w, r, rir, done: true })
+    const pair = (L, R) => syncSideAggregate({ sides: { L, R } })
+    entry.sets = [
+      { ...pair(side(7.5, 8), side(7.5, 8)), phase: 'warmup', edited: true },
+      pair(side(20, 6, 1), side(25, 14, 3)), pair(side(30, 14), side(30, 14)),
+    ]
+    stampAdpAnchor(entry)
+    const saved = buildCompletedWorkout({ id: 'past', d: '2026-08-01', start: 1, routineIds: ['R'], entries: [entry] }, { end: 2 })
+    S.workouts.push(saved)
+    const before = structuredClone(saved)
+    const [opened] = buildSessionEntries(S, routine)
+    expect(opened.plan).toMatchObject({ kind: 'first', weight: 20 })
+    expect.soft(opened.sets.map(s => [s.sides.L.w, s.sides.R.w])).toEqual([[7.5, 7.5], [20, 20], [20, 20]])
+    await act(async () => mount(opened, S, 'cards'))
+    const facts = /20×6.*25×14/
+    expect.soft(container.querySelector('.refline')?.textContent).toMatch(facts)
+    const snapshot = buildSnapshot(useStore.getState().S)
+    expect.soft(snapshot.active.entries[0].last).toMatch(facts)
+    expect.soft(garminSnapshot(snapshot).active.entries[0].last).toMatch(facts)
+    act(() => useStore.setState(({ S }) => ({ S: { ...S, active: { ...S.active, workoutView: 'focus' } } })))
+    expect.soft(container.querySelector('.focus-last')?.textContent).toBe('Last time · 1 Aug')
+    expect(saved.entries[0].sets[1]).toMatchObject({ adpAnchor: true, sides: { L: side(20, 6, 1), R: side(25, 14, 3) } })
+    expect(saved).toEqual(before)
+  })
   it('keeps a recorded zero RIR when the effort display changes scale', () => {
     mount({ id: SQUAT, target: { mode: 'reps', sets: 1, reps: 10 },
       sets: [{ w: 50, r: 10, rir: 0, done: false }] }, { effort: 'rir' })

@@ -69,7 +69,7 @@ describe('gym split (#988)', () => {
     const cfg = { id: EX, sets: 3, reps: 10, weight: 15, prog: 'linear', inc: 2.5 }
     const routine = { id: 'r', ex: [cfg] }
     const S = base({ lastFrom: 'compatible', exGym: split() })
-    for (const w of S.workouts) w.entries[0].planned = { sets: 3, reps: 10, policy: 'linear', first: true }
+    for (const w of S.workouts) w.entries[0].planned = { sets: 3, reps: 10, policy: 'linear', first: false }
     const [a] = buildSessionEntries(S, routine)
     expect(lastEntryForPlan(S, a).sets[0].w).toBe(15)
     expect(a.sets[0].w).toBe(17.5)
@@ -80,10 +80,10 @@ describe('gym split (#988)', () => {
   })
 
   it('does not use unclassified history for a legacy planned slot in Compatible workouts', () => {
-    const cfg = { id: EX, sets: 3, reps: 10, weight: 15, prog: 'linear', inc: 2.5 }
+    const cfg = { id: EX, sets: 3, reps: 10, weight: 15, prog: 'adp', inc: 2.5 }
     const routine = { id: 'r', ex: [cfg] }
     const S = base({ lastFrom: 'compatible', exGym: split(), routines: [routine] })
-    for (const w of S.workouts) w.entries[0].planned = { sets: 3, reps: 10, policy: 'linear', first: true }
+    for (const w of S.workouts) w.entries[0].planned = { sets: 3, reps: 10, policy: 'adp', first: true }
     const [built] = buildSessionEntries(S, routine)
     const entry = { ...built, rid: 'r', planned: { sets: 3, reps: 10 } }
     expect(lastEntryForPlan(S, entry)).toBeNull()
@@ -95,8 +95,8 @@ describe('gym split (#988)', () => {
     expect(lastEntryForPlan(S, { ...partial, plan: { policy: 'linear' } }, null).sets[0].w).toBe(15)
     expect(lastEntryForPlan(S, { ...partial, plan: { policy: 'linear' } }).sets[0].w).toBe(15)
     expect(partial.planned.policy).toBeUndefined()
-    expect(lastEntryForPlan({ ...S, lastFrom: 'routine' }, entry).sets[0].w).toBe(15)
-    expect(lastEntryForPlan({ ...S, lastFrom: 'any' }, entry).sets[0].w).toBe(15)
+    expect(lastEntryForPlan({ ...S, lastFrom: 'routine' }, entry).sets[0].w).toBe(10)
+    expect(lastEntryForPlan({ ...S, lastFrom: 'any' }, entry).sets[0].w).toBe(10)
     expect(lastEntryForPlan(S, { ...entry, rid: undefined, planned: undefined }).sets[0].w).toBe(15)
   })
 

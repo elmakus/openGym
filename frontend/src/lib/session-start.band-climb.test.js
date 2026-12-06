@@ -25,14 +25,14 @@ describe('bands that go up start the reps again', () => {
     // No "go for 13 this time" over rows that say 12.
     expect(entry.plan?.why).toBeUndefined()
   })
-  it('does not climb from bands in an incompatible planned position', () => {
+  it('keeps the native band climb across planned positions with Compatible workouts selected', () => {
     setKnownBands(BANDS)
     const S = stateAfter([12, 12])
     S.lastFrom = 'compatible'
     S.workouts[0].entries[0].planned = { sets: 2, reps: 12, policy: 'linear', first: false }
     const [entry] = buildSessionEntries(S, routine)
-    expect(entry.sets.map(s => s.bands)).toEqual([['r'], ['r']])
-    expect(entry.plan.kind).toBe('first')
+    expect(entry.sets.map(s => s.bands)).toEqual([['g'], ['g']])
+    expect(entry.sets.map(s => s.r)).toEqual([12, 12])
   })
   it('a session that fell short keeps the band and the prescription as before', () => {
     setKnownBands(BANDS)

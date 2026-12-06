@@ -5,10 +5,13 @@
 // what the workout screen would render.
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { beginWorkout, finishWorkout } from './sheets.jsx'
+import { beginWorkout, finishWorkout, finishWorkoutNow } from './sheets.jsx'
 import { DEF, useStore } from './store/useStore.js'
 import { useUI } from './store/useUI.js'
-import { isWarmupRow } from './lib/workout-model.js'
+import { isWarmupRow, setSideField } from './lib/workout-model.js'
+import { cascadeWeight } from './lib/history.js'
+import * as gym from './lib/gym-auto.js'
+import { switchGym } from './lib/gym-inventory.js'
 
 const BENCH = '0025'
 const clone = v => JSON.parse(JSON.stringify(v))
@@ -94,5 +97,116 @@ describe('what you plan is what you train', () => {
     trainActive('2026-09-07', 15)
     startOn('2026-09-14', ['A'])
     expect(rowsOf('A')).toEqual(['52.5x15', '52.5x15'])
+  })
+})
+
+describe('ADP opening loads', () => {
+  const slot = { id: BENCH, prog: 'adp', sets: 2, repsMin: 8, reps: 12, weight: 45, inc: 2.5 }
+  const entry = () => S().active.entries[0]
+  const work = () => entry().sets.filter(s => !isWarmupRow(s))
+  const installGyms = cfg => {
+    const bells = weights => ({ kg: { weights } })
+    install([{ id: 'R', ex: [{ ...slot, id: '2352', dbLoad: 'each', ...cfg }] }], {
+      lastFrom: 'compatible', activeEquipId: 'B', dumbbells: bells([20, 25, 30]),
+      equipProfiles: [{ id: 'A', dumbbells: bells([20, 30]) }, { id: 'B', dumbbells: bells([20, 25, 30]) }],
+    })
+  }
+  const autoGymHere = gym.autoGymHere
+  const detect = equip => autoGymHere({
+    mobile: true, load: async () => ({ config: { gyms: [{ id: 'place', lat: 47, lng: 8, radius: 100, equip }] } }),
+    permissions: async () => ({ location: 'granted' }), locate: async () => ({ lat: 47, lng: 8 }),
+  })
+
+  it.each(['zero reps', 'warm-ups only', 'deload', 'scheduled target'])('remembers the routine load but does not progress from %s', kind => {
+    const day = '2026-09-07'
+    install([{ id: 'R', ex: [{ ...slot, warmupSets: 1 }] }, { id: 'B', ex: [{ ...slot, weight: 60 }] }], {
+      lastFrom: 'compatible',
+      deloadCycle: kind === 'deload' ? { extra: [day] } : {},
+      sessionTargets: kind === 'scheduled target' ? { coach: { rid: 'R', d: day, unit: 'kg', ex: [{ id: BENCH, rows: [{ w: 70, r: 6 }] }] } } : {},
+    })
+    startOn(day, ['R'])
+    if (kind === 'deload') expect(entry().plan.kind).toBe('deloadweek')
+    if (kind === 'scheduled target') expect(rowsOf('R')).toEqual(['70x6'])
+    upd(s => {
+      const rows = s.active.entries[0].sets
+      const row = kind === 'warm-ups only' ? rows.find(isWarmupRow) : rows.find(x => !isWarmupRow(x))
+      row.done = true
+      if (kind === 'zero reps') row.r = 0
+    })
+    act(() => finishWorkoutNow())
+    expect(S().workouts[0].entries[0].planned.weight).toBe(45)
+
+    startOn('2026-09-14', ['R'])
+    expect(entry().plan).toMatchObject({ kind: 'first', weight: 45 })
+    upd(s => { s.active = null })
+    startOn('2026-09-15', ['B'])
+    upd(s => s.active.entries[0].sets.forEach(row => { row.w = 80 }))
+    trainActive('2026-09-15', 12)
+    const history = clone(S().workouts)
+    upd(s => { s.routines[0].ex[0].weight = 60 })
+    startOn('2026-09-16', ['R'])
+    expect(entry().plan).toMatchObject({ kind: 'first', weight: 60 })
+    expect(rowsOf('R')).toEqual(['60x12', '60x12'])
+    upd(s => { s.active = null; s.routines[0].ex[0].weight = 45 })
+    startOn('2026-09-16', ['R'])
+    expect(rowsOf('R')).toEqual(['82.5x12', '82.5x12'])
+    expect(S().workouts).toEqual(history)
+  })
+
+  it('uses the detected gym for an ADP hold after Start, preserving drafts and row identity', async () => {
+    installGyms({ weight: 25, warmupSets: 1 })
+    startOn('2026-09-07', ['R'])
+    trainActive('2026-09-07', 10)
+    const history = clone(S().workouts)
+    startOn('2026-09-14', ['R'])
+    expect(work().map(s => s.w)).toEqual([25, 25])
+    upd(s => { s.active = null; switchGym(s, 'A') })
+    const lookup = vi.spyOn(gym, 'autoGymHere').mockImplementationOnce(() => detect('B'))
+    startOn('2026-09-14', ['R'])
+    const arrival = lookup.mock.results[0].value
+    lookup.mockRestore()
+    expect(work().map(s => s.w)).toEqual([20, 20])
+    const { id, start } = S().active
+    const sids = entry().sets.map(s => s.sid)
+    expect(await arrival).toBe(true)
+    expect(work().map(s => s.w)).toEqual([25, 25])
+    expect(entry().plan).toMatchObject({ kind: 'hold', weight: 25 })
+    expect(entry().target.weight).toBe(25)
+
+    upd(s => {
+      const [warmup, first, second] = s.active.entries[0].sets
+      Object.assign(warmup, { w: 12, edited: true })
+      Object.assign(first, { r: 0, repEntered: { set: true } })
+      Object.assign(second, { w: 27, weightOrigin: 'manual' })
+    })
+    const timer = { left: 30, total: 60, paused: true, forIdx: 0 }
+    useUI.setState({ timer })
+    expect(await detect('A')).toBe(true)
+    expect(entry().sets[0]).toMatchObject({ w: 12, edited: true })
+    expect(work()).toMatchObject([{ w: 20, r: 0, repEntered: { set: true } }, { w: 27, weightOrigin: 'manual' }])
+    expect(entry().sets.map(s => s.sid)).toEqual(sids)
+    expect(S().active).toMatchObject({ id, start, gym: { id: 'A' } })
+    expect(useUI.getState().timer).toEqual(timer)
+    useUI.setState({ timer: null })
+    upd(s => { s.active.entries[0].sets[1].done = true })
+    expect(await detect('B')).toBe(false)
+    expect(work()[0]).toMatchObject({ w: 20, r: 0, done: true })
+    expect(S().workouts).toEqual(history)
+  })
+
+  it('keeps a manual limb load and its cascade when there was no opening weight to replan', async () => {
+    installGyms({ side: true, weight: 0 })
+    startOn('2026-09-07', ['R'])
+    upd(s => {
+      const e = s.active.entries[0]
+      e.sets[0] = setSideField(e.sets[0], 'L', 'w', 27)
+      e.sets[0].sides.L.weightOrigin = 'manual'
+      e.sets = cascadeWeight(e.sets, 0, 27, 'L')
+    })
+    expect(await detect('A')).toBe(true)
+    expect(work().map(row => [row.sides.L.w, row.sides.R.w])).toEqual([[27, 0], [27, 0]])
+    upd(s => { s.active.entries[0].sets[0] = setSideField(s.active.entries[0].sets[0], 'L', 'done', true) })
+    expect(await detect('B')).toBe(false)
+    expect(work()[0].sides.L).toMatchObject({ done: true, w: 27 })
   })
 })

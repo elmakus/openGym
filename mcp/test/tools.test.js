@@ -1097,25 +1097,39 @@ describe('preview_session', () => {
     expect(call('preview_session').overridden_count).toBe(0)
   })
 
-  test('compatible preview does not credit incompatible history or a global confirmed weight', () => {
-    const cfg = { id: '0025', sets: 2, reps: 8, weight: 45 }
+  test.each([[5, 45, 'routine_plan'], [8, 90, 'progression']])('ADP preview uses only compatible history for its load and the plan for reps (previous target %i)', (oldReps, weight, source) => {
+    const cfg = { id: '0025', sets: 2, reps: 8, weight: 45, prog: 'adp' }
     S.lastFrom = 'compatible'
     S.startFrom = 'last'
-    try {
-      only(cfg, { workouts: [{ id: 'old', d: '2026-07-20', entries: [{
-        id: cfg.id, rid: 'r-preview', target: { ...cfg, reps: 5 },
-        planned: { sets: 2, reps: 5, first: true, policy: 'linear' },
-        sets: [{ w: 90, r: 5, done: true }]
-      }] }], exWeights: { [cfg.id]: { w: 100 } } })
-      const e = call('preview_session').exercises[0]
-      expect(e.opening_sets.map(s => [s.w, s.r])).toEqual([[45, 8], [45, 8]])
-      expect(e.weight_source).toBe('routine_plan')
-      expect(e.reps_source).toBe('routine_plan')
-    } finally {
-      delete S.lastFrom
-      delete S.startFrom
-      _seedStateForTests(S)
-    }
+    S.activeEquipId = 'a'
+    S.exGym = { [cfg.id]: { split: true } }
+    only(cfg, { workouts: [{ id: 'old', d: '2026-07-20', gym: { id: 'b' }, entries: [{
+      id: cfg.id, rid: 'r-preview', target: { ...cfg, reps: oldReps },
+      planned: { sets: 2, reps: oldReps, first: true, policy: 'adp', weight: 45 },
+      sets: [{ w: 90, r: 7, done: true }]
+    }] }], exWeights: { [cfg.id]: { w: 100 } } })
+    const e = call('preview_session').exercises[0]
+    expect(e.opening_sets.map(s => [s.w, s.r])).toEqual([[weight, 8], [weight, 8]])
+    expect(e.weight_source).toBe(source)
+    expect(e.reps_source).toBe('routine_plan')
+  })
+  test.each([
+    ['explicit edit', 'adp', 65, 50, 65, 'routine_plan'],
+    ['first exposure', null, 45, null, 45, 'routine_plan'],
+    ['unchanged plan', 'adp', 45, 50, 52.5, 'progression'],
+    ['historical baseline', 'linear', 45, 50, 50, 'last_session'],
+    ['historical baseline equal to the plan', 'linear', 45, 45, 45, 'last_session'],
+  ])('reports the ADP weight source that supplied the opening rows: %s', (_case, policy, weight, actual, opening, source) => {
+    const cfg = { id: '0025', sets: 1, reps: 12, repsMin: 8, inc: 2.5, prog: 'adp', weight }
+    S.lastFrom = 'routine'
+    const workouts = policy ? [{ id: 'old', d: '2026-07-20', routineId: 'r-preview', entries: [{
+      id: cfg.id, target: { ...cfg, weight: actual }, planned: { ...cfg, weight: 45, first: true, policy },
+      sets: [{ w: actual, r: 12, done: true }],
+    }] }] : []
+    only(cfg, { workouts, exWeights: { [cfg.id]: { w: 90 } } })
+    const e = call('preview_session').exercises[0]
+    expect(e.opening_sets[0].w).toBe(opening)
+    expect(e.weight_source).toBe(source)
   })
 
   test('a confirmed working weight beats the routine\'s number', () => {

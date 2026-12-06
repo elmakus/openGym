@@ -177,7 +177,7 @@ describe('the snapshot', () => {
   })
 
   it('shows compatible last time rather than the newest incompatible session', () => {
-    const planned = { sets: 2, reps: 8, policy: 'linear', first: true }
+    const planned = { sets: 2, reps: 8, policy: 'adp', first: true }
     const saved = (d, w, first) => ({ d, entries: [{ id: '0025', planned: { ...planned, first },
       target: { sets: 2, reps: 8 }, sets: [{ w, r: 8, done: true }] }] })
     const S = state({ lastFrom: 'compatible', workouts: [saved('2026-10-01', 55, true), saved('2026-10-02', 90, false)] })

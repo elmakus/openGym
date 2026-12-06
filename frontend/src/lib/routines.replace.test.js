@@ -186,11 +186,11 @@ describe('history after a replace', () => {
     train(st, 'B')
     const start = cfg => buildSessionEntries(st, { ...routine, ex: [cfg] })[0].sets[0].w
     const backup = (original, first) => {
-      const cfg = backupSlotConfig(original, DB_BENCH, st, routine.id, undefined, first)
+      const cfg = backupSlotConfig(original, DB_BENCH, st, routine.id)
       return buildSessionEntry(st, DB_BENCH, cfg, routine, null, first).sets[0].w
     }
     expect(start(db)).toBe(22.5)
-    expect([start(replaceSlotExercise(slot, DB_BENCH, st, routine.id, true)), backup(slot, true)]).toEqual([22.5, 22.5])
+    expect([start(replaceSlotExercise(slot, DB_BENCH, st, routine.id)), backup(slot, true)]).toEqual([22.5, 22.5])
     // No matching later slot: use manual entry, or the backup's own explicit load.
     expect(backup(slot, false)).toBe(0)
     expect(backup({ ...slot, subCfg: { [DB_BENCH]: { ...db, weight: 17.5 } } }, false)).toBe(17.5)

@@ -220,12 +220,12 @@ const tidy = w => Math.round(w * 1000) / 1000
  * done and exercises kept in a unit of their own stay as they are. Mutates S.active (a draft's);
  * returns how many sets moved.
  */
-export function reRoundOpenSets(S) {
+export function reRoundOpenSets(S, skipEntry = null) {
   const a = S?.active
   if (!isMap(a) || !Array.isArray(a.entries)) return 0
   let moved = 0
   const entries = a.entries.map(e => {
-    if (!e || !Array.isArray(e.sets)) return e
+    if (!e || !Array.isArray(e.sets) || skipEntry?.(e)) return e
     const cfg = { ...(e.target || {}), id: e.id }
     if (modeOf(cfg) !== 'reps' || exConverted(S, e.id)) return e
     const grid = dropGrid(S, cfg)

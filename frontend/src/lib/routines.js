@@ -1,7 +1,7 @@
 import { uid } from './format.js'
 import { defaultConfig, isBw, modeOf, MAX_PLANNED_WARMUPS, NOTE_MAX } from './history.js'
 import { isAssisted, isBodyweightEq, isCardio } from './exercises.js'
-import { sessionsFor, compatibleHistoryView, plannedOf, policyFor, profileRule, adpSupported } from './progression.js'
+import { sessionsFor, policyFor, profileRule, adpSupported } from './progression.js'
 import { isWarmupRow } from './workout-model.js'
 import { ownExerciseRest } from './supersetFlow.js'
 import { warmupModeOf, ownRowsOf, ownRowsFromSession, sameOwnRows } from './warmup-ramp.js'
@@ -148,7 +148,7 @@ function dropSelfBackup(out) {
   return out
 }
 
-export function replaceSlotExercise(slot, id, S, rid, first) {
+export function replaceSlotExercise(slot, id, S, rid) {
   const old = slot || {}
   if (old.id === id) return { ...old }
   if ((modeOf(old) === 'cardio') !== isCardio(id)) {
@@ -174,8 +174,7 @@ export function replaceSlotExercise(slot, id, S, rid, first) {
   // put here is the one that session was planned at: the restart rule then sees no edit and
   // holds at what was lifted, or the plan carries on from it. A session saved before plans were
   // stamped has no planned weight, and what was lifted in it is the nearest thing.
-  const history = S && !routine?.excludeFromProgression && (routine || typeof first === 'boolean') ? compatibleHistoryView(S, out, { ...plannedOf(out), first, policy }) : S
-  const last = history ? sessionsFor(history, id, out, rid).filter(s => s.mode === mode).at(-1) : null
+  const last = S ? sessionsFor(S, id, out, rid).filter(s => s.mode === mode).at(-1) : null
   if (last) out.weight = last.planned?.weight ?? last.weight ?? 0
   return out
 }

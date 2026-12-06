@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest'
 import { buildCombinedEntries } from './session-merge.js'
 import { buildSessionEntries } from './session-start.js'
 import { buildCompletedWorkout } from './finish-workout.js'
-import { POLICIES } from './progression.js'
+import { lastEntryForPlan, POLICIES } from './progression.js'
 import { isWarmupRow } from './workout-model.js'
 
 const BENCH = '0025'   // barbell bench press — loaded, 2.5 kg step
@@ -351,7 +351,7 @@ describe('"Your last session" for an exercise with progression off', () => {
 })
 
 describe('compatible workouts', () => {
-  const bench = { id: BENCH, mode: 'reps', prog: 'double', sets: 3, repsMin: 8, reps: 12, weight: 45 }
+  const bench = { id: BENCH, mode: 'reps', prog: 'adp', sets: 3, repsMin: 8, reps: 12, weight: 45 }
   const routine = (id, patch = {}, leading = false) => ({
     id, ex: [...(leading ? [{ id: '0031', sets: 1, reps: 10, weight: 20 }] : []), { ...bench, ...patch }]
   })
@@ -383,7 +383,40 @@ describe('compatible workouts', () => {
     expect(loads(b)).toEqual([52.5, 52.5, 52.5, 52.5])
     expect(st).toEqual(before)
   })
-  it('shares membership across set counts but retains the native linear plan reset', () => {
+  it.each([12, 15])('compares an edited starting load with this routine’s own plan (previous max %i)', previousMax => {
+    const st = compatible([routine('R', { reps: previousMax }), routine('B', { weight: 60 })])
+    train(st, ['R'], { w: 50, r: 12 })
+    train(st, ['B'], { w: 80, r: 12 })
+    Object.assign(cfgOf(st, 'R'), { reps: 12, weight: 60 })
+    const [edited] = start(st, ['R'])
+    expect(lastEntryForPlan(st, edited).sets[0].w).toBe(80)
+    expect(edited.plan).toMatchObject({ kind: 'first', weight: 60 })
+    expect(loads(edited)).toEqual([60, 60, 60])
+    cfgOf(st, 'R').weight = 45
+    expect(loads(start(st, ['R'])[0])).toEqual([82.5, 82.5, 82.5])
+  })
+  it.each([
+    ['missing weight', { planned: {} }],
+    ['invalid weight', { planned: { weight: -5 } }],
+    ['another routine', { rid: 'C' }],
+    ['another load meaning', { target: { side: true } }],
+    ['a timed hold', { target: { mode: 'time' } }],
+  ])('does not infer a load edit from %s', (_case, patch) => {
+    const st = compatible([routine('R'), routine('B', { weight: 60 })])
+    train(st, ['B'], { w: 80, r: 12 })
+    train(st, ['R'], { w: 70, r: 0 })
+    Object.assign(st.workouts.at(-1).entries[0], patch)
+    cfgOf(st, 'R').weight = 60
+    expect(loads(start(st, ['R'])[0])).toEqual([82.5, 82.5, 82.5])
+  })
+  it('does not treat a compatible peer’s starting weight or a missing stamp as an edit', () => {
+    const st = compatible([routine('R'), routine('B', { weight: 60 })])
+    train(st, ['B'], { w: 80, r: 12 })
+    expect(loads(start(st, ['R'])[0])).toEqual([82.5, 82.5, 82.5])
+    delete st.workouts[0].entries[0].planned.weight
+    expect(loads(start(st, ['B'])[0])).toEqual([82.5, 82.5, 82.5])
+  })
+  it('leaves a borrowed linear plan to the native reset, including the Any workout alternative', () => {
     const st = compatible([routine('A', { prog: 'linear', sets: 1, reps: 5, repsMin: undefined }), routine('B', { prog: 'linear', sets: 3, reps: 5, repsMin: undefined })])
     train(st, ['A'], { w: 90, r: 5 })
     const [native] = start({ ...st, lastFrom: 'routine' }, ['B'])
@@ -394,11 +427,19 @@ describe('compatible workouts', () => {
     expect(shared.plan.kind).toBe('hold')
     expect(loads(shared)).toEqual(loads(native))
   })
+  it('prefers its own double-progression routine and falls back when it has none', () => {
+    const st = compatible(['A', 'B', 'C'].map(id => routine(id, { prog: 'double' })))
+    train(st, ['A'], { w: 50, r: 12 })
+    train(st, ['B'], { w: 90, r: 12 })
+    expect(loads(start(st, ['A'])[0])).toEqual([52.5, 52.5, 52.5])
+    expect(loads(start(st, ['C'])[0])).toEqual([92.5, 92.5, 92.5])
+    expect(loads(start({ ...st, lastFrom: 'any' }, ['A'])[0])).toEqual([92.5, 92.5, 92.5])
+  })
   it('does not borrow a different rep target, policy or planned position', () => {
     for (const [patch, leading] of [[{ repsMin: 10 }, false], [{ prog: 'linear' }, false], [{}, true]]) {
       const st = compatible([routine('A'), routine('B', patch, leading)])
-      train(st, ['A'], { w: 50, r: 12 })
-      expect(loads(start(st, ['B']).at(-1))).toEqual([45, 45, 45])
+      train(st, ['B'], { w: 50, r: 12 })
+      expect(loads(start(st, ['A'])[0])).toEqual([45, 45, 45])
     }
   })
   it('ignores an obsolete effort target when matching otherwise compatible workouts', () => {
