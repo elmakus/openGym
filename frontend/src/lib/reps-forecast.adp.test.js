@@ -44,7 +44,7 @@ it('keeps ADP prescription and completed facts independent of a revealed watch f
   const start = Date.UTC(2026, 11, 4, 12)
   const S = {
     unit: 'kg', routines: [], restSec: 90,
-    wc: { hideSuggestedRepsWatches: true },
+    wc: { hideSuggestedReps: true },
     workouts: [1, 2].map(days => ({
       id: 'history-' + days, start: start - days * 86400000,
       d: '2026-12-0' + (4 - days), entries: [entry(60, 15, true)],
@@ -64,7 +64,7 @@ it('keeps ADP prescription and completed facts independent of a revealed watch f
   }
   const forecastLog = finish(structuredClone(S), actual)
   const manual = structuredClone(S)
-  manual.wc.hideSuggestedRepsWatches = false
+  manual.wc.hideSuggestedReps = false
   expect(buildSnapshot(manual).active.entries[0].sets[0]).not.toHaveProperty('forecastR')
   const manualLog = finish(manual, actual)
   expect(forecastLog).toEqual(manualLog)

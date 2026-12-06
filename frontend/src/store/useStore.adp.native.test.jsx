@@ -55,7 +55,7 @@ describe('ADP through the native manual cascade', () => {
   it.each(['fallback', 'forecast', 'Hide off'])('updates only inherited rep hints after an anchor correction (%s)', source => {
     start([entry()])
     update(s => {
-      s.wc.hideSuggestedRepsWidgets = source !== 'Hide off'
+      s.wc.hideSuggestedReps = source !== 'Hide off'
       s.active.start = Date.UTC(2026, 11, 3, 12)
       if (source === 'forecast') s.workouts = [1, 2].map(d => ({
         id: 'past-' + d, start: s.active.start - d * 86400000, entries: [entry({ sets: [row({ done: true }), row({ done: true })] })],
@@ -65,7 +65,7 @@ describe('ADP through the native manual cascade', () => {
     expect(rows()[1].r).toBe(10)
     const revealed = source === 'forecast' ? 14 : 10
     if (source !== 'Hide off') {
-      const tap = liveActionEvent('rUp', state(), { workoutScreen: false })
+      const tap = liveActionEvent('rUp', state())
       expect(tap).toMatchObject({ sid: rows()[1].sid, value: revealed, revealR: ['set'] })
       applyLiveEvents([tap], useStore.getState)
       expect(rows()[1]).toMatchObject({ r: revealed, repEntered: { set: true }, done: false })
@@ -282,8 +282,8 @@ describe('ADP native explicit workout overrides', () => {
 
   it('adds a fresh Coach set beside a revealed one through the native row allocator', () => {
     start([entry({ sets: [row({ r: 10 })] })])
-    update(s => { s.wc.hideSuggestedRepsWidgets = true })
-    const tap = liveActionEvent('rUp', state(), { workoutScreen: false })
+    update(s => { s.wc.hideSuggestedReps = true })
+    const tap = liveActionEvent('rUp', state())
     applyLiveEvents([tap], useStore.getState)
     const shown = structuredClone(rows()[0])
     expect(shown).toMatchObject({ r: 10, done: false, repEntered: { set: true } })

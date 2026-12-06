@@ -6,7 +6,7 @@ import SwipeRow from '../components/SwipeRow.jsx'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { askLayout, shouldAskLayout } from '../components/LayoutPick.jsx'
-import { workoutControls, blankRepKeys, canEnterReps, tracksRepEntry, hidesSuggestedReps, withBlankReps, withEnteredReps, withUndoneReps } from '../lib/workout-controls.js'
+import { workoutControls, blankRepKeys, canEnterReps, tracksRepEntry, hideSuggestedRepsFor, hidesSuggestedReps, withBlankReps, withEnteredReps, withUndoneReps } from '../lib/workout-controls.js'
 import { liveTarget } from '../lib/live-tiles.js'
 import { numberInputValue } from '../lib/number-input.js'
 import { useUI } from '../store/useUI.js'
@@ -391,7 +391,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
     const row = entry.sets[hintAt]
     // A per-side row is planned as one load for both sides: its first open side speaks for it.
     const key = isSideSet(row) ? (!row.sides.L.done ? 'L' : 'R') : null
-    if (hidesSuggestedReps(S, row, key)) return null
+    if (hidesSuggestedReps(S, entry, row, key)) return null
     const reps = key ? row.sides[key] : row
     return recordHint({ w: reps.w, r: reps.r }, recBase, formulaOf(S))
   })() : null
@@ -538,7 +538,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
     // closure problem entirely and keeps every tap operating on the real current value.
     const fresh = liveRow(i)
     const row = fresh || s
-    if (col.f === 'r' && hidesSuggestedReps(S, row)) return onField(i, col.f, estimatedRepsForRow(useStore.getState().S, entryIdx, i) ?? (valueOf(col, row) || 0))
+    if (col.f === 'r' && hidesSuggestedReps(S, entry, row)) return onField(i, col.f, estimatedRepsForRow(useStore.getState().S, entryIdx, i) ?? (valueOf(col, row) || 0))
     const cur = valueOf(col, row)
     if (mode === 'reps' && col.f === 'w') return onField(i, col.f, stepLoad(cur, col.step, dir))
     // The step is in the unit on screen: +0.5 mph, not +0.5 km/h shown as +0.31.
@@ -554,7 +554,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
   const cell = (s, i, col, cls) => (
     <div className={'stp ' + cls + (wc.steppers ? '' : ' plain')} role="group" aria-label={inSet(s, i, col.hd)}>
       {wc.steppers && <button aria-label={inSet(s, i, nameIn(col.hd, t('Decrease')))} onClick={() => bump(s, i, col, -1)}><Icon name="minus" /></button>}
-      <span className="val"><NumberField decimal={col.dec} nullable={col.opt} value={col.f === 'r' && hidesSuggestedReps(S, s) ? '' : (viewOf(col, valueOf(col, s)) ?? '')} aria-label={inSet(s, i, col.hd)}
+      <span className="val"><NumberField decimal={col.dec} nullable={col.opt} value={col.f === 'r' && hidesSuggestedReps(S, entry, s) ? '' : (viewOf(col, valueOf(col, s)) ?? '')} aria-label={inSet(s, i, col.hd)}
         reportInput={col.f === 'w'} commitSame={col.f === 'w' ? s.w === 0 && canConfirmAdpZero(S, entry, s)
           : col.f === 'r' && !editing && canEnterReps(S, s)}
         onChange={(v, meta) => onField(i, col.f, col.store ? col.store(v) : v, meta)} /></span>
@@ -757,7 +757,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
     const noteHere = setNoteOf(entry.sets[spanStart])
     const tagHere = setTagOf(entry.sets[spanStart])
     const tagItem = { icon: 'palette', label: t('Colour tag'), sub: tagHere ? `${tagHere.shape} ${setTagName(tagHere.id)}` : t('Your own code for this set'), onClick: () => tagSheet(spanStart, warm ? t('Warm-up') : t('Set {0}', setNumOf(s, i))) }
-    const blankR = mode === 'reps' ? blankRepKeys(S, s, 'hideSuggestedReps') : []
+    const blankR = mode === 'reps' ? blankRepKeys(S, entry, s) : []
     menuSheet({
       title: warm ? t('Warm-up') : sideTag ? t('Set {0} ({1})', setNumOf(s, i), sideTag) : t('Set {0}', setNumOf(s, i)),
       subtitle: blankR.length ? liveTarget(S, { ...entry.target, id: entry.id }, s, blankR) : setLabel(entry.id, s, entry.target, speedUnit),
@@ -857,7 +857,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
   const sideBump = (i, side, col, dir) => {
     const row = liveRow(i)
     const fresh = row?.sides?.[side]
-    if (col.f === 'r' && hidesSuggestedReps(S, row, side)) return setSide(i, side, col.f, estimatedRepsForRow(useStore.getState().S, entryIdx, i, side) ?? (fresh?.r || 0))
+    if (col.f === 'r' && hidesSuggestedReps(S, entry, row, side)) return setSide(i, side, col.f, estimatedRepsForRow(useStore.getState().S, entryIdx, i, side) ?? (fresh?.r || 0))
     const cur = fresh ? fresh[col.f] : 0
     if (col.f === 'w') return setSide(i, side, col.f, stepLoad(cur, col.step, dir))
     // Reps step by one per side: repCol's step of two keeps the *combined* total evenly
@@ -868,7 +868,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, onToggle, on
   const sideCell = (s, sd, i, side, col, cls) => (
     <div className={'stp ' + cls + (wc.steppers ? '' : ' plain')} role="group" aria-label={inSet(s, i, col.hd, side)}>
       {wc.steppers && <button aria-label={inSet(s, i, nameIn(col.hd, t('Decrease')), side)} onClick={() => sideBump(i, side, col, -1)}><Icon name="minus" /></button>}
-      <span className="val"><NumberField decimal={col.dec} value={col.f === 'r' && hidesSuggestedReps(S, s, side) ? '' : (sd[col.f] ?? '')} aria-label={inSet(s, i, col.hd, side)}
+      <span className="val"><NumberField decimal={col.dec} value={col.f === 'r' && hidesSuggestedReps(S, entry, s, side) ? '' : (sd[col.f] ?? '')} aria-label={inSet(s, i, col.hd, side)}
         reportInput={col.f === 'w'} commitSame={col.f === 'w' ? sd.w === 0 && canConfirmAdpZero(S, entry, s, sd)
           : col.f === 'r' && !editing && canEnterReps(S, s, side)}
         onChange={(v, meta) => setSide(i, side, col.f, v, meta)} /></span>
@@ -2407,7 +2407,7 @@ function ActiveWorkout() {
       const e = s.active.entries[idx]
       const row = e.sets[i]
       if (m === 'reps' && !editing && tracksRepEntry(s) && (side ? row.sides[side].done : row.done)) {
-        e.sets[i] = withUndoneReps(row, side, s.wc?.hideSuggestedReps)
+        e.sets[i] = withUndoneReps(row, side, hideSuggestedRepsFor(s, e))
       } else if (blankR?.includes(side || 'set')) {
         e.sets[i] = withBlankReps(row, [side || 'set'])
       }
@@ -2572,7 +2572,7 @@ function ActiveWorkout() {
     if (row.done) return toggle(idx, i, side, opts)
     // An untouched blank is the same as clearing NumberField: log 0 through the normal
     // typo check and tick below, never the hidden prescription. No additional validation.
-    if (hidesSuggestedReps(live, e.sets[i], side)) {
+    if (hidesSuggestedReps(live, e, e.sets[i], side)) {
       opts = { ...opts, blankR: [side || 'set'] }
       row = { ...row, r: numberInputValue('') }
     }

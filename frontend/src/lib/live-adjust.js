@@ -14,7 +14,7 @@ import { weightIncrement, stepWeight } from './progression.js'
 import { ownedWeightsFor, stepOwned } from './dumbbells.js'
 import { shownWeight, exUnitOf } from './ex-unit.js'
 import { isSideSet, isRestPauseSet, isWarmupRow, setSideField, syncSideAggregate, stampAdpZero, sidOk } from './workout-model.js'
-import { blankRepKeys, withBlankReps, withEnteredReps } from './workout-controls.js'
+import { blankRepKeys, hideSuggestedRepsEnabled, withBlankReps, withEnteredReps } from './workout-controls.js'
 import { estimatedRepsForKeys } from './reps-forecast.ts'
 
 export const LADDER = 12
@@ -64,7 +64,7 @@ export function effortLadder (S, cur) {
  * The lists for set `setIdx` of entry `entryIdx`, only the `fields` asked for ('w', 'r', 'e');
  * `steps` how many either side. A cardio set gets none, a hold no reps or weight.
  */
-export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS, preference = 'hideSuggestedRepsWidgets') {
+export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS) {
   const e = A?.entries?.[entryIdx]
   const s = e?.sets?.[setIdx]
   const out = {}
@@ -82,9 +82,9 @@ export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS, p
       out.w = { v: lad.v, t: lad.v.map(x => `${fmtNum(shownWeight(S, e.id, x))} ${unit}`), i: lad.i }
     }
     if (fields.includes('r') && mode === 'reps') {
-      const blankR = blankRepKeys(S, s, preference)
+      const blankR = blankRepKeys(S, e, s)
       const sides = side ? repSidesFor(s, blankR) : []
-      const local = !!S.wc?.[preference] && !A.backfill && !A.editingWorkoutId && !isWarmupRow(s) && (side ? sides.length > 0 : !isRestPauseSet(row))
+      const local = hideSuggestedRepsEnabled(S) && !isWarmupRow(s) && (side ? sides.length > 0 : !isRestPauseSet(row))
       const selected = local && side ? sides : []
       const step = selected.length || repStep(cfg)
       const blank = blankR.length > 0

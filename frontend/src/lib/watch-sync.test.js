@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildSnapshot, buildReady, applyEvents, bindWatchActions, bindWatchAppActions, drainWatchEvents, _setWatchPluginForTest, _resetWatchSync, SNAPSHOT_VERSION, watchExtras } from './watch-sync.js'
 import { readWatchPrefs } from './watch-settings.js'
 import { garminSnapshot } from './garmin-snapshot.js'
-import { buildLiveActivity } from './live-activity.js'
+import { buildLiveActivity, liveActionEvent } from './live-activity.js'
 import { buildLogger } from './widget-logger.js'
+import { glanceView } from './live-glance.js'
+import { buildCombinedEntries } from './session-merge.js'
 import { hidesSuggestedReps, withEnteredReps } from './workout-controls.js'
 
 const state = (over = {}) => ({
@@ -57,32 +59,33 @@ describe('the snapshot', () => {
   })
 
   it.each([
-    [false, false, false], [true, false, false], [false, true, false], [false, false, true],
-    [true, true, false], [true, false, true], [false, true, true], [true, true, true],
-  ])('hides reps only on the selected families (workout %s, watch %s, widgets %s)', (screen, watches, widgets) => {
-    const S = state({ wc: { hideSuggestedReps: screen, hideSuggestedRepsWatches: watches, hideSuggestedRepsWidgets: widgets } })
+    [{ hideSuggestedReps: true, hideSuggestedRepsWatches: false, hideSuggestedRepsWidgets: false }, true],
+    [{ hideSuggestedReps: false, hideSuggestedRepsWatches: true, hideSuggestedRepsWidgets: true }, false],
+    [{ hideSuggestedRepsWatches: true, hideSuggestedRepsWidgets: true }, false],
+  ])('uses the phone choice on every surface (%j)', (wc, hide) => {
+    const S = state({ wc })
     S.active.cur = 0
     const e = S.active.entries[0]
     const suggested = e.sets[1]
     const watchRow = () => buildSnapshot(S).active.entries[0].sets[1]
-    expect(hidesSuggestedReps(S, suggested)).toBe(screen)
-    expect(watchRow()).toMatchObject({ r: 8, ...(watches ? { hideR: true } : {}) })
-    expect(watchRow().hideR).toBe(watches ? true : undefined)
-    expect(buildLiveActivity(S).state.cur.blankR).toEqual(widgets ? ['set'] : undefined)
+    expect(hidesSuggestedReps(S, e, suggested)).toBe(hide)
+    expect(watchRow().r).toBe(8)
+    expect(watchRow().hideR).toBe(hide || undefined)
+    expect(buildLiveActivity(S).state.cur.blankR).toEqual(hide ? ['set'] : undefined)
     expect(buildLogger(S).sets[0]).toMatchObject({ r: { v: 8 } })
-    expect(buildLogger(S).sets[0].blankR).toEqual(widgets ? ['set'] : undefined)
+    expect(buildLogger(S).sets[0].blankR).toEqual(hide ? ['set'] : undefined)
     expect(suggested).toEqual({ w: 60, r: 8, done: false })
 
     // Explicitly typing the same number matters even when the workout screen preference is off.
     e.sets[1] = withEnteredReps(suggested)
-    expect(hidesSuggestedReps(S, e.sets[1])).toBe(false)
+    expect(hidesSuggestedReps(S, e, e.sets[1])).toBe(false)
     expect(watchRow()).not.toHaveProperty('hideR')
     expect(buildLiveActivity(S).state.cur).toMatchObject({ target: expect.stringContaining('8') })
     expect(buildLogger(S).sets[0]).not.toHaveProperty('blankR')
   })
 
   it('sends a separate forecast only for eligible hidden active rows', () => {
-    const S = state({ wc: { hideSuggestedRepsWatches: true } })
+    const S = state({ wc: { hideSuggestedReps: true } })
     S.active.cur = 0
     S.active.start = Date.UTC(2026, 9, 13, 12)
     S.active.entries[0].sets[1].sid = 'forecast-row'
@@ -96,13 +99,13 @@ describe('the snapshot', () => {
     expect(snap.active.entries[1].sets[0]).not.toHaveProperty('forecastR')
     expect(garminSnapshot(snap).active.entries[0].sets[1].forecastR).toBe(14)
     expect(garminSnapshot(snap, { max: 1 }).active.entries[0].sets[1]).not.toHaveProperty('forecastR')
-    S.wc.hideSuggestedRepsWatches = false
+    S.wc.hideSuggestedReps = false
     expect(buildSnapshot(S).active.entries[0].sets[1]).not.toHaveProperty('forecastR')
     expect(S.active.entries[0].sets[1].r).toBe(8)
   })
 
   it('sends per-side forecasts only on hidden sides and falls back when none is provable', () => {
-    const S = state({ wc: { hideSuggestedRepsWatches: true } })
+    const S = state({ wc: { hideSuggestedReps: true } })
     S.active.cur = 0
     S.active.start = Date.UTC(2026, 9, 13, 12)
     const side = (l, r, done = true) => ({ w: 60, r: l + r, done, sides: { L: { w: 60, r: l, done }, R: { w: 60, r: r, done } } })
@@ -130,7 +133,7 @@ describe('the snapshot', () => {
   })
 
   it('keeps numbers and optional side metadata in the Garmin window; warmups and cluster totals stay visible', () => {
-    const S = state({ wc: { hideSuggestedRepsWatches: true } })
+    const S = state({ wc: { hideSuggestedReps: true } })
     S.active.cur = 0
     S.active.entries[0].sets[1] = {
       w: 60, r: 13, done: false,
@@ -297,6 +300,40 @@ describe('starting and finishing on the watch', () => {
     const snap = buildSnapshot(S, { ready })
     expect(snap.active).toBeNull()
     expect(snap.ready.today.name).toBe('Push')
+  })
+
+  it('shows only the scheduled deload in a session alongside an excluded rehab routine', () => {
+    const ids = ['r-push', 'r-pull']
+    const S = state({ routines: [routines[0], { ...routines[1], excludeFromProgression: true }],
+      week: { 2: ids }, weekStart: 1, deloadCycle: { every: 4, from: '2026-09-21' },
+      wc: { hideSuggestedReps: true }, liveWidget: { buttons: { adjust: true } } })
+    const today = S.active.d
+    const ready = buildReady({ ...S, active: { backfill: true, d: '2026-10-06' } }, today)
+    S.active.entries = buildCombinedEntries(S, ids).entries
+    S.active.cur = 0
+    const [light, rehab] = S.active.entries
+    expect(light).toMatchObject({ noProg: true, plan: { kind: 'deloadweek' } })
+    expect(rehab).toMatchObject({ noProg: true, plan: { kind: 'off' } })
+    for (const entries of [garminSnapshot(buildSnapshot(S)).active.entries,
+      garminSnapshot(buildSnapshot({ ...S, active: null }, { ready })).ready.today.entries]) {
+      expect(entries[0].sets.map(s => [s.r, s.hideR, s.forecastR])).toEqual([[8, undefined, undefined], [8, undefined, undefined]])
+      expect(entries[1].sets[0]).toMatchObject({ r: 10, hideR: true })
+    }
+    const live = buildLiveActivity(S)
+    for (const surface of ['app', 'android']) expect(glanceView(live.attributes, live.state, surface).big).toContain('8')
+    expect(live.state.cur).not.toHaveProperty('blankR')
+    expect(live.state.cur.adj.r).not.toHaveProperty('forecast')
+    expect(liveActionEvent('log', S)).not.toHaveProperty('blankR')
+    const step = liveActionEvent('rUp', S)
+    expect(step.value).toBe(9)
+    expect(step).not.toHaveProperty('revealR')
+    const logger = buildLogger(S).sets
+    expect(logger[0].r.v).toBe(8)
+    expect(logger[0]).not.toHaveProperty('blankR')
+    expect(logger[2].blankR).toEqual(['set'])
+    S.active.cur = 1
+    expect(buildLiveActivity(S).state.cur.blankR).toEqual(['set'])
+    expect(liveActionEvent('log', S).blankR).toEqual(['set'])
   })
 
   // A lifter with ten routines saw the tenth missing on the watch: a fixed cap of 8 cut it.

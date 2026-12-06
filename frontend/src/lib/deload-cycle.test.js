@@ -4,6 +4,9 @@ import {
   dismissSuggestion, deloadSets, performanceTrend, formTrend, deloadSuggestion, setDailyFormSource, dailyFormScores, setDeloadAuto,
 } from './deload-cycle.js'
 import { buildSessionEntries } from './session-start.js'
+import { estimatedRepsForRow } from './reps-forecast.ts'
+import { applyAdpLiveWeights, stampAdpAnchor } from './progression.js'
+import { blankRepKeys } from './workout-controls.js'
 
 const sess = (d, id, w, r = 5) => ({ id: d + id, d, entries: [{ id, sets: [{ w, r, done: true }, { w, r, done: true }] }] })
 
@@ -79,6 +82,39 @@ describe('the automatic trigger', () => {
     setDeloadAuto(S, false)
     expect(deloadSuggestion({ ...S, deloadCycle: { auto: false } }, '2026-11-05')).toBe(null)
     expect(deloadSuggestion(falling(), '2026-11-04', { programmeOn: true })).toBe(null)
+  })
+
+  it('shows the prescription only for the accepted week, with no forecast or live ADP correction', () => {
+    const S = { ...falling(), unit: 'kg', wc: { hideSuggestedReps: true } }
+    S.workouts.push(sess('2026-10-28', '0025', 60, 12), sess('2026-10-30', '0025', 60, 12))
+    const routine = { id: 'bench', ex: [{ id: '0025', prog: 'adp', sets: 3, reps: 8, repsMin: 6, weight: 60 }] }
+    const start = d => {
+      S.active = { d }
+      S.active.entries = buildSessionEntries(S, routine)
+      return S.active.entries[0]
+    }
+    const { week } = deloadSuggestion(S, '2026-11-04')
+    const before = start(week)
+    expect(blankRepKeys(S, before, before.sets[0])).toEqual(['set'])
+    expect(estimatedRepsForRow(S, 0, 0)).toBe(14)
+
+    addDeload(S, week)
+    const light = start(week)
+    expect(light).toMatchObject({ plan: { kind: 'deloadweek' }, noProg: true, planned: { sets: 3, policy: 'adp' } })
+    expect(light.sets.map(row => [row.w, row.r])).toEqual([[60, 8], [60, 8]])
+    expect(blankRepKeys(S, light, light.sets[0])).toEqual([])
+    expect(estimatedRepsForRow(S, 0, 0)).toBeNull()
+    Object.assign(light.sets[0], { r: 2, done: true })
+    stampAdpAnchor(light)
+    expect(light.sets[0].adpAnchor).toBe(true)
+    applyAdpLiveWeights(S)
+    expect(light.sets[1]).toMatchObject({ w: 60, r: 8 })
+
+    const next = start('2026-11-16')
+    expect(S.wc).toEqual({ hideSuggestedReps: true })
+    expect(next.sets).toHaveLength(3)
+    expect(blankRepKeys(S, next, next.sets[0])).toEqual(['set'])
+    expect(estimatedRepsForRow(S, 0, 0)).toBe(14)
   })
 
   it('reads the daily form through the hook, and needs both signals then', () => {

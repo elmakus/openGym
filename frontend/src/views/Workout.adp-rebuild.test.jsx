@@ -84,12 +84,12 @@ const rows = () => useStore.getState().S.active.entries[0].sets
 
 async function mountHidden(id, { prog, ...slot }) {
   const st = { unit: 'kg', routines: [{ id: 'r', prog, ex: [{ id, ...slot }] }], workouts: [],
-    wc: { ...DEF.wc, hideSuggestedReps: true, hideSuggestedRepsWidgets: true } }
+    wc: { ...DEF.wc, hideSuggestedReps: true } }
   await mount(null, buildCombinedEntries(st, ['r']).entries[0], st)
 }
 
 function widgetStep(key) {
-  const event = liveActionEvent(key, useStore.getState().S, { workoutScreen: false })
+  const event = liveActionEvent(key, useStore.getState().S)
   act(() => { applyLiveEvents([event], useStore.getState) })
   return event
 }

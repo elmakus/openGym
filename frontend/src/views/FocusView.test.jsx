@@ -382,6 +382,18 @@ describe('Hide suggested reps — workout layouts', () => {
   })
   const pref = { wc: { hideSuggestedReps: true } }
 
+  it.each(['cards', 'list', 'compact', 'focus'])('shows and logs the prescribed deload reps in %s', view => {
+    const profile = { ...pref, weekStart: 1, deloadCycle: { every: 4, from: '2026-09-07' },
+      unit: 'lb', active: { d: '2026-09-28' }, workouts: [], exWeights: {} }
+    const routine = { id: 'r', ex: [{ id: SQUAT, sets: 3, reps: 10, weight: 95 }] }
+    const [lift] = buildSessionEntries(profile, routine)
+    expect(lift.plan.kind).toBe('deloadweek')
+    mount(lift, profile, view)
+    expect(reps().value).toBe('10')
+    act(() => container.querySelector('[data-tour="tick"]').click())
+    expect(row()).toMatchObject({ r: 10, done: true })
+  })
+
   it('is off by default', () => {
     mount(entry(), {}, 'cards')
     expect(reps().value).toBe('8')

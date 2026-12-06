@@ -8,6 +8,9 @@ const h = vi.hoisted(() => { vi.stubEnv('VITE_MOBILE', '1'); return { platform: 
 vi.mock('./mobile.js', () => ({ MOBILE: true, nativePlatform: async () => h.platform }))
 
 const W = await import('./widget-logger.js')
+const { liveActionEvent, applyAdjust } = await import('./live-activity.js')
+const { buildSessionEntries } = await import('./session-start.js')
+const { syncSideAggregate } = await import('./workout-model.js')
 const CURL = '0294'      // dumbbell biceps curl
 const { buildWidgetSnapshot } = await import('./widgets.js')
 
@@ -57,7 +60,7 @@ describe('the logger in the widget snapshot', () => {
   it('keeps the set key and weight ladder when the phone enters one side', () => {
     const row = set({ sid: 'side-row', r: 12, sides: { L: { w: 55, r: 4 }, R: { w: 60, r: 8 } } })
     const A = { id: 'w', entries: [entry('0025', [row])] }
-    const profile = S(A, { wc: { hideSuggestedRepsWidgets: true } })
+    const profile = S(A, { wc: { hideSuggestedReps: true } })
     const before = W.buildLogger(profile).sets[0]
     row.repEntered = { L: true }
     const after = W.buildLogger(profile).sets[0]
@@ -70,21 +73,21 @@ describe('the logger in the widget snapshot', () => {
   it('carries a separate forecast only for a hidden identified set', () => {
     const now = Date.UTC(2026, 11, 4, 12)
     const A = { id: 'w', start: now, entries: [entry('0025', [set({ sid: 'lift' })])] }
-    const profile = S(A, { wc: { hideSuggestedRepsWidgets: true }, workouts: [1, 2].map(d => ({
+    const profile = S(A, { wc: { hideSuggestedReps: true }, workouts: [1, 2].map(d => ({
       id: 'old' + d, start: now - d * 86400000, entries: [entry('0025', [set({ r: 12, done: true })])]
     })) })
     expect(W.buildLogger(profile).sets[0].r).toMatchObject({ v: 8, forecastR: 14 })
     delete A.entries[0].sets[0].sid
     expect(W.buildLogger(profile).sets[0].r.forecastR).toBeUndefined()
     A.entries[0].sets[0].sid = 'lift'
-    profile.wc.hideSuggestedRepsWidgets = false
+    profile.wc.hideSuggestedReps = false
     expect(W.buildLogger(profile).sets[0].r.forecastR).toBeUndefined()
   })
 
   it('does not reset the ADP widget draft when only its optional forecast changes', () => {
     const now = Date.UTC(2026, 11, 4, 12)
     const A = { id: 'w', start: now, entries: [entry('0025', [set({ sid: 'lift' })], { planned: { policy: 'adp' } })] }
-    const profile = S(A, { wc: { hideSuggestedRepsWidgets: true }, workouts: [1, 2].map(d => ({
+    const profile = S(A, { wc: { hideSuggestedReps: true }, workouts: [1, 2].map(d => ({
       id: 'old' + d, start: now - d * 86400000, entries: [entry('0025', [set({ r: 12, done: true })])]
     })) })
     const before = W.buildLogger(profile)
@@ -100,7 +103,7 @@ describe('the logger in the widget snapshot', () => {
   it('keeps the logger key when hiding is switched on or off', () => {
     const A = { id: 'w', entries: [entry('0025', [set({ sid: 'lift' })])] }
     const off = W.buildLogger(S(A)).sets[0]
-    const on = W.buildLogger(S(A, { wc: { hideSuggestedRepsWidgets: true } })).sets[0]
+    const on = W.buildLogger(S(A, { wc: { hideSuggestedReps: true } })).sets[0]
     expect(on.k).toBe(off.k)
     expect(on.sid).toBe('lift')
     expect(off.sid).toBe('lift')
@@ -111,7 +114,7 @@ describe('the logger in the widget snapshot', () => {
   it('changes the ADP log button revision when the same scalar reps become blank', () => {
     const A = { id: 'w', cur: 0, entries: [entry('0025', [set({ sid: 'lift' })], { planned: { policy: 'adp' } })] }
     const shown = W.buildLogger(S(A))
-    const hidden = W.buildLogger(S(A, { wc: { hideSuggestedRepsWidgets: true } }))
+    const hidden = W.buildLogger(S(A, { wc: { hideSuggestedReps: true } }))
     expect(hidden.sets[0]).toMatchObject({ sid: 'lift', r: shown.sets[0].r, blankR: ['set'] })
     expect(hidden.revision).not.toBe(shown.revision)
   })
@@ -140,7 +143,7 @@ describe('applying the widget\'s taps', () => {
     const workout = A()
     const row = set({ sid: 'side-row', r: 13, sides: { L: { w: 55, r: 5, done: true }, R: { w: 60, r: 8, done: false } } })
     workout.entries[0].sets[0] = row
-    const profile = S(workout, { wc: { hideSuggestedRepsWidgets: true } })
+    const profile = S(workout, { wc: { hideSuggestedReps: true } })
     expect(W.buildLogger(profile).sets[0]).toMatchObject({ blankR: ['R'], r: { v: 13, sides: 'R' } })
     // A phone edit inserted a set before the one shown on the widget.
     workout.entries[0].sets.unshift(set())
@@ -151,10 +154,31 @@ describe('applying the widget\'s taps', () => {
     } })
   })
 
+  it('steps visible deload reps on the open limb and logs them without redistributing the pair', () => {
+    const profile = S({ id: 'w1', d: '2026-11-09' }, { weekStart: 1, deloadCycle: { extra: ['2026-11-09'] },
+      wc: { hideSuggestedReps: true } })
+    profile.active.entries = buildSessionEntries(profile, { id: 'r',
+      ex: [{ id: '0025', sets: 3, reps: 16, weight: 60, side: true }] })
+    const [lift] = profile.active.entries
+    const row = lift.sets[0]
+    row.sid = 'side-row'
+    Object.assign(row.sides.L, { r: 0, w: 55, done: true })
+    lift.sets[0] = syncSideAggregate(row)
+    const step = liveActionEvent('rUp', profile)
+    expect(step).toMatchObject({ sid: 'side-row', value: 9, adjustSide: 'R', rSides: 'R' })
+    expect(step).not.toHaveProperty('revealR')
+    expect(applyAdjust(profile, 0, 0, 'r', step.value, step)).toBe(true)
+    const cur = W.buildLogger(profile).sets[0]
+    expect(cur.r).toMatchObject({ sides: 'R', open: 9 })
+    expect(cur).not.toHaveProperty('blankR')
+    expect(W.applyWidgetSet(profile, tap({ sid: cur.sid, rSides: cur.r.sides, r: undefined, w: undefined }))).toBe(true)
+    expect(profile.active.entries[0].sets[0]).toMatchObject({ done: true, r: 9, sides: { L: { w: 55, r: 0 }, R: { w: 60, r: 9 } } })
+  })
+
   it('logs a revealed pair without redistributing its existing asymmetric counts', () => {
     const workout = A()
     workout.entries[0].sets[0] = set({ sid: 'side-row', r: 12, sides: { L: { w: 55, r: 4 }, R: { w: 60, r: 8 } } })
-    const profile = S(workout, { wc: { hideSuggestedRepsWidgets: true } })
+    const profile = S(workout, { wc: { hideSuggestedReps: true } })
     expect(W.applyWidgetSet(profile, tap({ sid: 'side-row', w: undefined, r: undefined, rSides: 'LR' }))).toBe(true)
     expect(profile.active.entries[0].sets[0]).toMatchObject({ done: true, r: 12, sides: { L: { r: 4 }, R: { r: 8 } } })
   })
@@ -241,7 +265,7 @@ describe('ADP native provenance in widget logging', () => {
     const cur = W.buildLogger(S(A)).sets[0]
     expect(cur).toMatchObject({ bw: true })
     expect(cur).not.toHaveProperty('sid')
-    const hidden = W.buildLogger(S(A, { wc: { hideSuggestedRepsWidgets: true } })).sets[0]
+    const hidden = W.buildLogger(S(A, { wc: { hideSuggestedReps: true } })).sets[0]
     expect(hidden).toMatchObject({ blankR: ['set'], bw: true })
     expect(hidden).not.toHaveProperty('sid')
   })

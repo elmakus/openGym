@@ -832,15 +832,9 @@ export default function Settings({ page = null, find = null, via = null, entryKe
             <Switch aria-label={t('Timed holds start by themselves')} checked={S.autoHolds === true}
               onChange={v => update(s => { s.autoHolds = v })} />
           </Row>
-        </Section>
-        <Section title={t('Hide suggested reps')}>
-          {[
-            ['hideSuggestedReps', t('Workout screen')],
-            ['hideSuggestedRepsWatches', t('Smartwatches')],
-            ['hideSuggestedRepsWidgets', t('Widgets & Live Activities')],
-          ].map(([key, label]) => <Row key={key} title={label}>
-            <Switch aria-label={label} checked={wc[key]} onChange={v => setWc(key, v)} />
-          </Row>)}
+          <Row title={t('Hide suggested reps')}>
+            <Switch aria-label={t('Hide suggested reps')} checked={wc.hideSuggestedReps} onChange={v => setWc('hideSuggestedReps', v)} />
+          </Row>
         </Section>
         {/* The lean workout screen keeps the sets and one "more" button per exercise; each switch
             brings one of the old always-visible button groups back for people who liked them. */}

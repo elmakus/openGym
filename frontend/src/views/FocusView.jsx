@@ -150,6 +150,7 @@ export default function FocusView({
   const stored = pointers.get(entryIdx)
   const setIdx = clampSet(entry, Number.isInteger(stored) ? stored : firstIncomplete(entry))
   const set = entry.sets[setIdx]
+  const hidden = hidesSuggestedReps(S, entry, set)
   const firstOpenSet = firstIncomplete(entry)
   const locked = !set.done && setIdx > firstOpenSet
   const readOnly = set.done || locked
@@ -198,6 +199,7 @@ export default function FocusView({
 
   const sideFields = side => {
     const sideSet = set.sides[side]
+    const sideHidden = hidesSuggestedReps(S, entry, set, side)
     const change = (field, value, meta) => onMutateSet(setIdx, row => {
       const next = setSideField(row, side, field, value)
       if (field === 'w' && entry.planned?.policy === 'adp') {
@@ -222,7 +224,7 @@ export default function FocusView({
       <Stepper label={t('Load ({0})', S.unit)} ariaLabel="load" value={sideSet.w || 0} step={loadStep} onStep={stepLoad} disabled={readOnly || sideSet.done}
         reportInput commitSame={(sideSet.w ?? 0) === 0 && canConfirmAdpZero(S, entry, set, sideSet)}
         onChange={(value, meta) => change('w', value, meta)} />
-      <Stepper label={t('Reps')} ariaLabel="reps" value={hidesSuggestedReps(S, set, side) ? '' : (sideSet.r || 0)} onStep={hidesSuggestedReps(S, set, side) ? () => estimatedRepsForRow(useStore.getState().S, entryIdx, setIdx, side) ?? (sideSet.r || 0) : undefined} step={1} decimal={false} disabled={readOnly || sideSet.done}
+      <Stepper label={t('Reps')} ariaLabel="reps" value={sideHidden ? '' : (sideSet.r || 0)} onStep={sideHidden ? () => estimatedRepsForRow(useStore.getState().S, entryIdx, setIdx, side) ?? (sideSet.r || 0) : undefined} step={1} decimal={false} disabled={readOnly || sideSet.done}
         commitSame={!readOnly && canEnterReps(S, set, side)}
         onChange={value => change('r', value)} />
       <div className="focus-extras">
@@ -388,7 +390,7 @@ export default function FocusView({
               onClick={() => onStartTimed(setIdx, onProgress)}>{t('Start')}</Button>
           </div> : mode === 'distance' ? <Stepper label={t('Metres')} ariaLabel="metres" value={set.m || 0} step={5} decimal={false} disabled={readOnly}
             onChange={value => onField(setIdx, 'm', value)} />
-            : <Stepper label={t('Reps')} ariaLabel="reps" value={hidesSuggestedReps(S, set) ? '' : (set.r || 0)} onStep={hidesSuggestedReps(S, set) ? () => estimatedRepsForRow(useStore.getState().S, entryIdx, setIdx) ?? (set.r || 0) : undefined} step={1} decimal={false} disabled={readOnly}
+            : <Stepper label={t('Reps')} ariaLabel="reps" value={hidden ? '' : (set.r || 0)} onStep={hidden ? () => estimatedRepsForRow(useStore.getState().S, entryIdx, setIdx) ?? (set.r || 0) : undefined} step={1} decimal={false} disabled={readOnly}
               commitSame={!readOnly && canEnterReps(S, set)}
             onChange={value => onField(setIdx, 'r', value)} />}</>}
         </>}

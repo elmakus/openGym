@@ -52,6 +52,28 @@ beforeEach(() => { localStorage.clear(); _resetWatchSync(); vi.useFakeTimers() }
 afterEach(() => { vi.useRealTimers() })
 
 describe('a Garmin on the watch link', () => {
+  it('refreshes ready reps when only Hide or the native deload inputs change', async () => {
+    vi.setSystemTime(new Date(2026, 9, 13, 12))
+    const routine = { id: 'r', ex: [{ id: '0025', sets: 3, reps: 8, weight: 60 }] }
+    const b = bridge()
+    const { st, stop } = await run(b, { ...S0, weekStart: 1, week: { 2: 'r' }, routines: [routine],
+      programmes: { p: { id: 'p', name: 'Block', weeks: [{}] } } })
+    const check = async (change, count, hideR) => {
+      st.setState({ S: { ...st.getState().S, ...change } })
+      await vi.runAllTimersAsync()
+      const rows = JSON.parse(lastCall(b).garmin).ready.today.entries[0].sets
+      expect(rows).toHaveLength(count)
+      expect(rows[0].hideR).toBe(hideR)
+    }
+    try {
+      await check({ wc: { hideSuggestedReps: true } }, 3, true)
+      await check({ deloadCycle: { extra: ['2026-10-12'] } }, 2, undefined)
+      await check({ programme: { id: 'p', startedOn: '2026-10-12' } }, 3, true)
+      await check({ programmes: {} }, 2, undefined)
+      await check({ weekStart: 0 }, 3, true)
+    } finally { stop() }
+  })
+
   it('gets the cut-down snapshot next to the full one, and the link is remembered', async () => {
     const b = bridge()
     const { stop } = await run(b, { ...S0, active })

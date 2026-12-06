@@ -8,8 +8,6 @@ import { numberInputValue } from './number-input.js'
 
 export const WC_DEFAULT = Object.freeze({
   hideSuggestedReps: false,
-  hideSuggestedRepsWatches: false,
-  hideSuggestedRepsWidgets: false,
   steppers: true,         // +/- buttons on every weight/reps/effort field
   setShortcuts: false,    // "+ Drop" / "+ Burst" chips on every set and the warm-up/remove/add row
   pairButtons: false,     // "Make superset with previous/next" in the exercise header
@@ -33,18 +31,28 @@ export function hasSuggestedReps(row, side) {
     && !row.repEntered?.[side || 'set'])
 }
 
-export function hidesSuggestedReps(S, row, side, preference = 'hideSuggestedReps') {
-  return !!(S?.wc?.[preference] && !S.active?.editingWorkoutId && !S.active?.backfill && hasSuggestedReps(row, side))
+// The live controls still capture the selected limbs when a deload makes their counts visible.
+export function hideSuggestedRepsEnabled(S) {
+  return !!S?.wc?.hideSuggestedReps && !S.active?.editingWorkoutId && !S.active?.backfill
 }
 
-// Keep actual entries distinct even if a surface is enabled later in the session.
+export function hideSuggestedRepsFor(S, entry) {
+  return hideSuggestedRepsEnabled(S) && entry.plan?.kind !== 'deloadweek'
+}
+
+export function hidesSuggestedReps(S, entry, row, side) {
+  return hideSuggestedRepsFor(S, entry) && hasSuggestedReps(row, side)
+}
+
+// Keep actual entries distinct even if hiding is enabled later in the session.
 export function tracksRepEntry(S) {
   return !!S?.active && !S.active.editingWorkoutId && !S.active.backfill
 }
 
-export function blankRepKeys(S, row, preference) {
+export function blankRepKeys(S, entry, row) {
+  if (!hideSuggestedRepsFor(S, entry)) return []
   return (isSideSet(row) ? ['L', 'R'] : ['set'])
-    .filter(key => hidesSuggestedReps(S, row, key === 'set' ? null : key, preference))
+    .filter(key => hasSuggestedReps(row, key === 'set' ? null : key))
 }
 
 export function withEnteredReps(row, side) {

@@ -44,7 +44,7 @@ import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited, stampAdpZe
 import { convertStoredLoad } from './units.js'
 import { newerAdpEdit } from './watch-sync.js'
 import { hashId } from './weigh-ins.js'
-import { blankRepKeys, tracksRepEntry, hasSuggestedReps, withEnteredReps } from './workout-controls.js'
+import { blankRepKeys, hideSuggestedRepsEnabled, tracksRepEntry, hasSuggestedReps, withEnteredReps } from './workout-controls.js'
 import { nextUnfinishedUnit, restSecFor } from './supersetFlow.js'
 import { speedUnitOf, fmtSpeed } from './speed.js'
 import { fmtDist, distUnitOf } from './distance.js'
@@ -131,12 +131,12 @@ export function liveNeeds (S) {
 }
 
 const secText = sec => { const n = Math.max(0, Math.round(num(Number(sec)) || 0)); return n < 60 ? `${n} s` : fmtSec(n) }
-function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs, withAdj, preference) {
+function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs, withAdj) {
   const e = A.entries[entryIdx]
   const s = e.sets[setIdx]
   const target = { ...e.target, id: e.id }
-  const hide = modeOf(target) === 'reps' && S.wc?.[preference] && !A.backfill
-  const blankR = hide ? blankRepKeys(S, s, preference) : []
+  const reps = modeOf(target) === 'reps'
+  const blankR = reps ? blankRepKeys(S, e, s) : []
   const work = (e.sets || []).filter(x => !isWarmupRow(x))
   const warmup = !!isWarmupRow(s)
   const n = warmup ? (e.sets || []).filter(isWarmupRow).indexOf(s) + 1 : work.indexOf(s) + 1
@@ -145,7 +145,7 @@ function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs, withAdj, p
   // A page redraw may change the facts of the same SID. Native local steps keep this token
   // until the next authoritative page snapshot, so repeated +/- still work.
   // One set that cannot be worked out keeps its classic fields, never takes the activity down.
-  const extras = needs ? (() => { try { return setExtras(S, A, entryIdx, setIdx, needs, withAdj, preference, blankR) } catch { return {} } })() : {}
+  const extras = needs ? (() => { try { return setExtras(S, A, entryIdx, setIdx, needs, withAdj, blankR) } catch { return {} } })() : {}
   const repSides = extras.adj?.r?.sides
   let label = ''
   // The selected sides' reps are shown beside the label by the stepper, not repeated in it.
@@ -162,7 +162,7 @@ function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs, withAdj, p
     setLine: clip(warmup ? t('Warm-up') + ' ' + n : t('Set {0} of {1}', n, work.length), 40),
     target: clip(label, 60),
     ...(blankR.length ? { blankR } : {}),
-    ...(hide && s.sides ? { adjustSide: openSide(s) } : {}),
+    ...(reps && s.sides && hideSuggestedRepsEnabled(S) ? { adjustSide: openSide(s) } : {}),
     restAfter: Math.max(0, Math.min(3600, Math.round(num(restAfter) || 0))),
     // The superset unit's first entry: Next exercise moves on to the next set with another one.
     unit: Number.isInteger(unit) ? unit : entryIdx,
@@ -266,7 +266,7 @@ export function applyLiveSnapshot (s, idx, setIdx, snapshot, side = null, blankR
  * for the Dynamic Island's pill; `b` its buttons when they are not just Log set; `fr` it starts a
  * new exercise (the rest before it says "Next exercise"); `img` its still; `adj` the − + lists.
  */
-function setExtras (S, A, entryIdx, setIdx, needs, withAdj, preference, blankR) {
+function setExtras (S, A, entryIdx, setIdx, needs, withAdj, blankR) {
   const out = {}
   const e = A.entries[entryIdx]
   const s = e.sets[setIdx]
@@ -349,7 +349,7 @@ function setExtras (S, A, entryIdx, setIdx, needs, withAdj, preference, blankR) 
   }
   const fields = [...new Set(btns.map(k => FIELD_OF[k]).filter(Boolean))]
   if (withAdj && fields.length) {
-    const adj = adjustFor(S, A, entryIdx, setIdx, fields, undefined, preference)
+    const adj = adjustFor(S, A, entryIdx, setIdx, fields)
     if (Object.keys(adj).length) out.adj = adj
     if (adj.r?.sides) out.tv = { ...(out.tv || {}), reps: adj.r.t[adj.r.i] }
   }
@@ -435,7 +435,6 @@ export function buildLiveActivity (S, timer = null, hold = {}, ctx = {}) {
   const clock = ci || wk
   const auto = !!(ci || (wk && wk.auto) || (timer && !timer.ready && hold && hold.autoNext))
   const pair = accentPair(accentValue(S))
-  const preference = 'hideSuggestedRepsWidgets'
   let needs = null
   try { needs = liveNeeds(S) } catch { needs = null }
   // The first open set of each exercise after the current one, in the order the sets come.
@@ -470,9 +469,9 @@ export function buildLiveActivity (S, timer = null, hold = {}, ctx = {}) {
     },
     state: {
       name: A.name || '',
-      cur: next.length ? setView(S, A, next[0], needs, true, preference) : null,
-      ahead: next.slice(1, 1 + LIVE_AHEAD).map((x, i) => setView(S, A, x, needs, i === 0, preference)),
-      unitStarts: starts.map(x => setView(S, A, x, needs, true, preference)),
+      cur: next.length ? setView(S, A, next[0], needs, true) : null,
+      ahead: next.slice(1, 1 + LIVE_AHEAD).map((x, i) => setView(S, A, x, needs, i === 0)),
+      unitStarts: starts.map(x => setView(S, A, x, needs, true)),
       restEndsAt: rest && !rest.paused ? num(rest.endsAt) : null,
       restLeft: rest && rest.paused ? num(rest.left) : null,
       restTotal: rest ? num(rest.total) : null,
@@ -849,22 +848,22 @@ const newId = () => `app-${Date.now().toString(36)}-${(seq++).toString(36)}-${Ma
  * The event button `k` of the live widget makes for the set shown now (the in-app card's tap), or
  * null when it means nothing now (− at the bottom of the list, Skip rest without a rest).
  */
-export function liveActionEvent (k, S, { timer = null, now = Date.now(), workoutScreen = true } = {}) {
+export function liveActionEvent (k, S, { timer = null, now = Date.now() } = {}) {
   const A = S && S.active
   if (!A || !Array.isArray(A.entries) || A.editingWorkoutId || !ACTIONS[k]) return null
   const up = upcomingSets(S)
   const cur = up[0] || null
   const base = { id: newId(), wid: String(A.id || ''), at: now }
-  const row = cur ? A.entries[cur.entryIdx].sets?.[cur.setIdx] : null
-  const at = cur ? { exId: String(A.entries[cur.entryIdx].id), entryIdx: cur.entryIdx, setIdx: cur.setIdx, ...(sidOk(row?.sid) ? { sid: row.sid } : {}) } : null
+  const entry = cur && A.entries[cur.entryIdx]
+  const row = cur ? entry.sets?.[cur.setIdx] : null
+  const at = cur ? { exId: String(entry.id), entryIdx: cur.entryIdx, setIdx: cur.setIdx, ...(sidOk(row?.sid) ? { sid: row.sid } : {}) } : null
   const adp = cur ? adpLiveSnapshot(S, A, cur.entryIdx, cur.setIdx) : null
-  const adpEntry = cur && A.entries[cur.entryIdx].planned?.policy === 'adp'
-  const preference = workoutScreen ? 'hideSuggestedReps' : 'hideSuggestedRepsWidgets'
+  const adpEntry = entry?.planned?.policy === 'adp'
   const resting = !!(timer && !timer.ready && timer.kind !== 'switch')
   switch (k) {
     case 'log': {
       if (!at) return null
-      const blankR = modeOf({ ...A.entries[at.entryIdx].target, id: A.entries[at.entryIdx].id }) === 'reps' ? blankRepKeys(S, row, preference) : []
+      const blankR = modeOf({ ...entry.target, id: entry.id }) === 'reps' ? blankRepKeys(S, entry, row) : []
       return { ...base, type: 'setDone', ...at, ...(adp ? { adp } : {}), ...(blankR.length ? { blankR } : {}) }
     }
     case 'next': return cur ? { ...base, type: 'next', fromEntryIdx: A.cur || 0 } : null
@@ -878,10 +877,10 @@ export function liveActionEvent (k, S, { timer = null, now = Date.now(), workout
     default: {
       const f = FIELD_OF[k]
       if (!f || !at) return null
-      const adj = adjustFor(S, A, cur.entryIdx, cur.setIdx, [f], 1, preference)
+      const adj = adjustFor(S, A, cur.entryIdx, cur.setIdx, [f], 1)
       const v = stepped(adj, f, /Down$/.test(k) ? -1 : 1)
-      const adjustSide = S.wc?.[preference] && openSide(row)
-      const revealR = f === 'r' && adj.r?.step > 0 && adj.r.t[adj.r.i] === '' ? blankRepKeys(S, row, preference) : []
+      const adjustSide = S.wc?.hideSuggestedReps && openSide(row)
+      const revealR = f === 'r' && adj.r?.step > 0 && adj.r.t[adj.r.i] === '' ? blankRepKeys(S, entry, row) : []
       return v == null ? null : { ...base, type: 'adjust', field: f, value: v, ...at,
         ...(adjustSide ? { adjustSide } : {}),
         ...(f === 'r' && adj.r?.sides ? { rSides: adj.r.sides } : {}),

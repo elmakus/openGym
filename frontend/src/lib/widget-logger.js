@@ -23,7 +23,7 @@ import { modeOf, isBw, repStep, bestWeightForEntry } from './history.js'
 import { shownWeight, exUnitOf, profileUnit } from './ex-unit.js'
 import { convertStoredLoad } from './units.js'
 import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited, sidOk, uniqueRowBySid, stampAdpUnverified } from './workout-model.js'
-import { blankRepKeys } from './workout-controls.js'
+import { blankRepKeys, hideSuggestedRepsEnabled } from './workout-controls.js'
 import { upcomingSets } from './live-activity.js'
 import { weightLadder, LADDER, withNumbers, repSidesFor } from './live-adjust.js'
 import { estimatedRepsForKeys } from './reps-forecast.ts'
@@ -99,7 +99,7 @@ export function loggerSet (S, A, { entryIdx, setIdx }) {
   out.r = { v: Math.max(0, Math.round(num(s.r) ?? num(cfg.reps) ?? 0)), step: repStep(cfg) }
   out.rLabel = t('Reps')
   if (mode === 'reps') {
-    const blankR = blankRepKeys(S, s, 'hideSuggestedRepsWidgets')
+    const blankR = blankRepKeys(S, e, s)
     if (blankR.length) {
       out.blankR = blankR
       if (sidOk(s.sid)) {
@@ -107,14 +107,12 @@ export function loggerSet (S, A, { entryIdx, setIdx }) {
         if (Number.isInteger(forecast) && forecast > 0) out.r.forecastR = forecast
       }
     }
-    if (S.wc?.hideSuggestedRepsWidgets && !A.backfill && !warm) {
-      if (isSideSet(s)) {
-        const sides = repSidesFor(s, blankR)
-        if (sides.length) {
-          out.r.sides = sides.join('')
-          out.r.open = Math.max(0, Math.round(sides.reduce((r, k) => r + (num(s.sides[k].r) ?? 0), 0)))
-          if (sides.length === 1) out.rLabel += ` · ${t(sides[0])}`
-        }
+    if (hideSuggestedRepsEnabled(S) && !warm && isSideSet(s)) {
+      const sides = repSidesFor(s, blankR)
+      if (sides.length) {
+        out.r.sides = sides.join('')
+        out.r.open = Math.max(0, Math.round(sides.reduce((r, k) => r + (num(s.sides[k].r) ?? 0), 0)))
+        if (sides.length === 1) out.rLabel += ` · ${t(sides[0])}`
       }
     }
   }

@@ -46,7 +46,7 @@ import { loadOf, MUSCLES, MUSCLE_NAME } from './muscles.js'
 import { modeOf, setLabel, effectiveRoutineIds, isBw, isPerSide, EFFORT, effortOf } from './history.js'
 import { isWarmupRow, isSideSet, syncSideAggregate, stampAdpZero, stampAdpUnverified, sidOk, needsSetIds, ensureSetIds, rowBySid, deferRemovedAdpRows, uniqueRowBySid } from './workout-model.js'
 import { estimatedRepsForRow } from './reps-forecast.ts'
-import { hasSuggestedReps, hidesSuggestedReps, tracksRepEntry, withBlankReps } from './workout-controls.js'
+import { hasSuggestedReps, hideSuggestedRepsFor, tracksRepEntry, withBlankReps } from './workout-controls.js'
 import { bestSetFor } from './exercise-history.js'
 import { weightIncrement, lastEntryForPlan, stampAdpAnchor } from './progression.js'
 import { sessionHistory } from './backfill.js'
@@ -330,11 +330,11 @@ const sideRow = (v, stored, adp, hideR, forecast = () => null) => ({ w: num(v?.w
 
 // One set as the watch shows it. A per-side set (a unilateral exercise) carries its two sides,
 // each ticked on its own; `done` is both.
-function watchSet (s, stored, adp, S, ready = false, forecast = () => null) {
+function watchSet (s, stored, adp, hide, ready = false, forecast = () => null) {
   // Ready rows are built together with their exact stored plan, before SIDs are assigned.
   const known = adp && (ready || sidOk(s.sid))
   const sides = isSideSet(s)
-  const hidden = side => hidesSuggestedReps(S, s, side, 'hideSuggestedRepsWatches')
+  const hidden = side => hide && hasSuggestedReps(s, side)
   return {
     w: num(s.w), r: num(s.r), sec: num(s.sec), done: !!s.done, warmup: !!isWarmupRow(s),
     ...(!sides && hidden() ? { hideR: true, ...forecastField(forecast()) } : {}),
@@ -374,6 +374,7 @@ function watchEntry (stored, H, S, ready = false) {
   const best = stBest && own && stBest.w != null ? { ...stBest, w: shownWeight(S, e.id, stBest.w) } : stBest
   const V = own ? exView(S, e.id) : S
   const entryIndex = ready ? -1 : (S?.active?.entries?.indexOf(stored) ?? -1)
+  const hide = mode === 'reps' && hideSuggestedRepsFor(ready ? { wc: S?.wc } : S, stored)
   return {
     // A string always: the watch reads the whole snapshot or nothing (WatchCore Model.swift), and
     // one id that came in as a number (an import) would leave it with nothing at all.
@@ -387,7 +388,7 @@ function watchEntry (stored, H, S, ready = false) {
     restSec: num(target.restSec),
     last,
     ...(stored.planned?.policy === 'adp' ? { adp: true } : {}),
-    sets: (e.sets || []).map((s, i) => watchSet(s, stored.sets?.[i], stored.planned?.policy === 'adp', mode === 'reps' ? (ready ? { wc: S?.wc } : S) : null, ready,
+    sets: (e.sets || []).map((s, i) => watchSet(s, stored.sets?.[i], stored.planned?.policy === 'adp', hide, ready,
       side => entryIndex >= 0 && sidOk(s.sid) ? estimatedRepsForRow(S, entryIndex, i, side) : null)),
     ...(isBw(cfg) ? { bodyweight: true } : {}),
     ...(isPerSide(cfg) ? { perSide: true } : {}),
@@ -408,12 +409,14 @@ function watchEntry (stored, H, S, ready = false) {
  * (buildCombinedEntries, as sheets.jsx beginWorkout does).
  */
 export function buildReady (S, today = todayISO()) {
+  // A ready session starts today, even while the phone is editing a different day.
+  const readyProfile = { ...S, active: { ...S.active, d: today } }
   let H = null
   try { H = sessionHistory(S) } catch { H = null }
   // One routine that cannot be built is left out, not the whole list with it.
   const session = ids => {
     try {
-      const { entries, routineIds, routines } = buildCombinedEntries(S, ids)
+      const { entries, routineIds, routines } = buildCombinedEntries(readyProfile, ids)
       if (!routines.length) return null
       const healthType = plannedType(entries)
       return {
@@ -1291,10 +1294,11 @@ async function runLink (p, { useStore, useUI }, { health = true, clips: withClip
   // The routines file: made once per ready list, sent once per change (lastRoutines).
   // `routinesAt`: when it went; `retriedAt`: the watch's report that last had it sent again.
   let fileOf = null, file = null, lastRoutines = null, routinesAt = 0, retriedAt = null
-  // Ready sessions are cached until the plan, the log, the rack, the watch reps preference or the day changes.
+  // The week start and a running programme can change whether the native deload cycle applies.
   let readyKey = null, ready = null
   const readyFor = S => {
-    const key = [S.routines, S.week, S.dayPlan, S.workouts, S.exWeights, S.dumbbells, S.unit, S.lastFrom, S.wc?.hideSuggestedRepsWatches, todayISO()]
+    const key = [S.routines, S.week, S.dayPlan, S.workouts, S.exWeights, S.dumbbells, S.unit, S.lastFrom,
+      S.wc?.hideSuggestedReps, S.deloadCycle, S.weekStart, S.programme, S.programmes, todayISO()]
     if (!readyKey || key.some((v, i) => v !== readyKey[i])) {
       readyKey = key
       try { ready = buildReady(S) } catch { ready = null }

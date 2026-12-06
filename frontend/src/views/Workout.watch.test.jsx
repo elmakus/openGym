@@ -172,7 +172,7 @@ describe('hidden reps in the mounted workout', () => {
   const toggle = () => act(() => container.querySelector('[aria-label="Set 1 done"]').click())
   const step = () => act(() => reps().closest('.stp').querySelector('button').click())
   const configure = adp => act(() => useStore.getState().update(s => {
-    Object.assign(s.wc, { hideSuggestedReps: true, hideSuggestedRepsWidgets: true, hideSuggestedRepsWatches: true })
+    s.wc.hideSuggestedReps = true
     if (adp) s.active.entries[0].planned = { policy: 'adp', reps: 10, repsMin: 6 }
   }))
 
@@ -200,7 +200,7 @@ describe('hidden reps in the mounted workout', () => {
     expect(reps().value).toBe('')
     if (surface === 'phone') step()
     else {
-      const event = liveActionEvent('rUp', state(), { workoutScreen: false })
+      const event = liveActionEvent('rUp', state())
       expect(event).toMatchObject({ sid: row().sid })
       if (repeated) expect(event).not.toHaveProperty('forecast')
       else expect(event).toMatchObject({ forecast: { r: 14, w: 60, unit: 'kg' } })
@@ -284,6 +284,25 @@ describe('hidden reps in the mounted workout', () => {
     act(() => useStore.getState().update(s => { s.wc.hideSuggestedReps = false }))
     toggle()
     expect(row()).toMatchObject({ done: false, r: 0 })
+    expect(reps().value).toBe('0')
+  })
+
+  it('honours a queued blank on deload and keeps its logged zero visible on undo', () => {
+    configure(false)
+    act(() => useStore.getState().update(s => {
+      s.weekStart = 1
+      s.deloadCycle = { extra: ['2026-10-12'] }
+      s.routines = [{ id: 'r', ex: [{ id: '0025', prog: 'adp', sets: 3, reps: 8, weight: 60 }] }]
+      s.active.entries = buildCombinedEntries(s, ['r']).entries
+      ensureSetIds(s.active)
+    }))
+    expect(reps().value).toBe('8')
+    const captured = { id: 'old-blank', wid: 'w-watch', type: 'setDone', exId: '0025', sid: row().sid,
+      entryIdx: 0, setIdx: 0, unit: 'kg', w: 60, r: 0, blankR: true, at: Date.now() }
+    act(() => applyEvents([captured], useStore.getState))
+    expect(row()).toMatchObject({ done: true, r: 0, repEntered: { set: { beforeBlank: 8 } } })
+    toggle()
+    expect(row()).toMatchObject({ done: false, r: 0, repEntered: { set: true } })
     expect(reps().value).toBe('0')
   })
 

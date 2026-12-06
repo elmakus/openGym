@@ -193,7 +193,7 @@ describe('the Garmin snapshot', () => {
   })
 
   it.each([[20, 0, 0], [20, 18, 0], [50, 0, 0], [50, 48, 0], [50, 48, 27.5]])('fits an ADP bilateral exercise of %s rows (%s completed, %s load)', (count, done, load) => {
-    const S = { unit: 'kg', wc: { hideSuggestedRepsWatches: true }, workouts: [], routines: [], restSec: 90,
+    const S = { unit: 'kg', wc: { hideSuggestedReps: true }, workouts: [], routines: [], restSec: 90,
       active: { id: 'w-adp', name: 'Weighted ADP', cur: 0, start: 1761742800000, entries: [{
         id: '0841', target: { side: true, bodyweight: false, reps: 16, repsMin: 12, sets: count },
         planned: { policy: 'adp', reps: 16, repsMin: 12, sets: count },

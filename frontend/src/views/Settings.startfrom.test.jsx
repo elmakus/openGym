@@ -166,16 +166,22 @@ describe('Settings: last time means (#770)', () => {
 })
 
 
-it('stores three independent Hide suggested reps switches under the existing workout controls', () => {
+it('changes only this profile’s Hide suggested reps switch, leaving old surface choices inert', () => {
+  const first = mocks.S
+  first.wc = { hideSuggestedReps: true, hideSuggestedRepsWidgets: false, steppers: false }
+  const second = { ...first, wc: { hideSuggestedRepsWatches: true } }
+  const toggle = () => host.querySelector('button[role="switch"][aria-label="Hide suggested reps"]')
   mount()
-  const switches = () => ['Workout screen', 'Smartwatches', 'Widgets & Live Activities']
-    .map(label => host.querySelector(`button[role="switch"][aria-label="${label}"]`))
-  expect(switches().map(sw => sw?.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false'])
-  act(() => switches()[1].click())
+  expect(toggle().getAttribute('aria-checked')).toBe('true')
+  act(() => toggle().click())
+  const saved = mocks.S
+  expect(saved.wc).toMatchObject({ hideSuggestedReps: false, hideSuggestedRepsWidgets: false, steppers: false })
+  mocks.S = second
   mount()
-  expect(switches().map(sw => sw.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false'])
-  act(() => switches()[0].click())
+  expect(toggle().getAttribute('aria-checked')).toBe('false')
+  act(() => toggle().click())
+  expect(mocks.S.wc).toMatchObject({ hideSuggestedReps: true, hideSuggestedRepsWatches: true })
+  mocks.S = saved
   mount()
-  act(() => switches()[2].click())
-  expect(mocks.S.wc).toMatchObject({ hideSuggestedReps: true, hideSuggestedRepsWatches: true, hideSuggestedRepsWidgets: true })
+  expect(toggle().getAttribute('aria-checked')).toBe('false')
 })
