@@ -160,15 +160,16 @@ const effortTail = s => {
 // `wUnit` ('kg' or 'lb'), when given, is written next to every weight and spaces it from the reps,
 // "87.5 kg × 8", so a copied or printed set cannot be read with the weight and the reps swapped.
 // Without it a set reads as the screens show it, "87.5×8".
+// A live target includes the open limb's prescription; history shows only the performed limb.
 const EXPLICIT_MODES = new Set(['reps', 'time', 'cardio', 'distance'])
 // In Arabic and Persian the whole label is one isolated run (lib/bidi.js): left to right when it
 // is numbers and Latin, so "25×10 (RIR 2)" never turns into "10×25", and first-strong when it has
 // words of the page's script in it, with every weight×reps inside it a left-to-right run of its
 // own. Native surfaces (watch, Live Activity, tiles) take it through stripBidi.
-export function setLabel(id, s, cfg, speedUnit, wUnit) {
-  return isoRun(setLabelText(id, s, cfg, speedUnit, wUnit))
+export function setLabel(id, s, cfg, speedUnit, wUnit, showOpenSide = false) {
+  return isoRun(setLabelText(id, s, cfg, speedUnit, wUnit, showOpenSide))
 }
-function setLabelText(id, s, cfg, speedUnit, wUnit) {
+function setLabelText(id, s, cfg, speedUnit, wUnit, showOpenSide) {
   // The id is the caller's when the config does not carry one: a freestyle target is built
   // without it, and modeOf would then fall back to 'reps' and print a run as "0×0".
   const c = cfg ? { ...cfg, id: cfg.id ?? id } : { id }
@@ -236,7 +237,7 @@ function setLabelText(id, s, cfg, speedUnit, wUnit) {
   // A unilateral set logged per side (issue #60) reads "L 15×8 · R 15×7" — the asymmetry is the
   // whole point, so both sides are shown rather than a single combined total.
   if (isSideSet(s)) {
-    const partial = s.sides.L.done !== s.sides.R.done
+    const partial = !showOpenSide && s.sides.L.done !== s.sides.R.done
     return ['L', 'R'].map(key => {
       const side = s.sides[key]
       return `${t(key)} ${partial && !side.done ? '–' : oneSide(side) + effortTail(side)}`

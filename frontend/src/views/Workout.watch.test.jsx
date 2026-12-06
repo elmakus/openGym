@@ -12,6 +12,8 @@ import { useUI } from '../store/useUI.js'
 import { applyEvents, bindWatchAppActions, ensureWatchSet, _resetWatchSync } from '../lib/watch-sync.js'
 import { applyLiveEvents, liveActionEvent } from '../lib/live-activity.js'
 import { applyWidgetEvents } from '../lib/widget-logger.js'
+import { buildWidgetSnapshot } from '../lib/widgets.js'
+import { finishWorkoutNow } from '../sheets.jsx'
 import { buildCombinedEntries } from '../lib/session-merge.js'
 import { buildCompletedWorkout } from '../lib/finish-workout.js'
 import { ensureSetIds } from '../lib/workout-model.js'
@@ -277,6 +279,38 @@ describe('hidden reps in the mounted workout', () => {
     expect(fields().slice(0, 2).map(x => x.value)).toEqual(['0', ''])
     expect(row().sides.R.r).toBe(7)
   })
+
+  it.each([[false, 55, 9], [false, 60, 8], [true, 65, 9]])(
+    'saves both limbs after an untouched Home widget Log (Hide %s, left %i kg, right %i reps)', (hide, leftKg, reps) => {
+      const left = { w: leftKg, r: 0, done: true, at: 1000 }
+      act(() => useStore.getState().update(s => {
+        Object.assign(s.wc, { hideSuggestedReps: hide, hideSuggestedRepsWidgets: !hide })
+        const e = s.active.entries[0]
+        e.target.side = true
+        Object.assign(e.sets[0], { sid: 'home-pair', w: Math.max(leftKg, 60), r: reps, repEntered: { L: true },
+          sides: { L: left, R: { w: 60, r: reps, done: false } } })
+      }))
+      const { logger } = buildWidgetSnapshot(state())
+      const [set] = logger.sets
+      const weight = set.w.v[set.w.i]
+      // WidgetLogger.press("log") with no local +/-: only unscoped rows send the displayed numbers.
+      const event = { id: 'home-log', type: 'setDone', src: 'widget', wid: logger.wid, unit: logger.unit, sid: set.sid,
+        exId: set.exId, entryIdx: set.entryIdx, setIdx: set.setIdx, at: Date.now(), ...(set.blankR ? { blankR: set.blankR } : {}),
+        ...(set.r.sides ? { rSides: set.r.sides } : { w: weight, r: set.blankR ? 0 : set.r.v }) }
+      act(() => applyWidgetEvents([event], useStore.getState))
+      const sides = { L: left, R: { w: 60, r: hide ? 0 : reps, done: true } }
+      expect(row()).toMatchObject({ sid: event.sid, done: true, sides })
+      expect(set).toMatchObject({ sid: 'home-pair', r: { open: reps, sides: 'R' }, rLabel: 'Reps · R' })
+      expect(weight).toBe(60)
+      const toggleRight = () => act(() => container.querySelector('[aria-label="Set 1 (Right) done"]').click())
+      toggleRight()
+      expect(row().sides).toMatchObject({ L: left, R: { done: false, r: reps } })
+      expect(row().repEntered?.R).toBe(hide ? undefined : true)
+      toggleRight()
+      act(() => finishWorkoutNow())
+      expect(state().active).toBeNull()
+      expect(state().workouts.at(-1).entries[0].sets[0]).toMatchObject({ sid: event.sid, done: true, sides })
+    })
 
   it('keeps the zero visible if phone hiding is turned off before undo', () => {
     configure(true)

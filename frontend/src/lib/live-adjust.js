@@ -13,7 +13,7 @@ import { modeOf, repStep, EFFORT, effortOf } from './history.js'
 import { weightIncrement, stepWeight } from './progression.js'
 import { ownedWeightsFor, stepOwned } from './dumbbells.js'
 import { shownWeight, exUnitOf } from './ex-unit.js'
-import { isSideSet, isRestPauseSet, isWarmupRow, setSideField, syncSideAggregate, stampAdpZero, sidOk } from './workout-model.js'
+import { isSideSet, isRestPauseSet, isWarmupRow, hasCompletedWork, setSideField, syncSideAggregate, stampAdpZero, sidOk } from './workout-model.js'
 import { blankRepKeys, hideSuggestedRepsEnabled, withBlankReps, withEnteredReps } from './workout-controls.js'
 import { estimatedRepsForKeys } from './reps-forecast.ts'
 
@@ -42,6 +42,10 @@ export function weightLadder (S, cfg, w, n = LADDER) {
 export const openSide = s => (isSideSet(s) ? (!s.sides.L.done ? 'L' : 'R') : null)
 // The rep controls share the Home Screen logger's selection, not the weight's first open side.
 export const repSidesFor = (row, blankR) => blankR.length ? blankR : ['L', 'R'].filter(k => !row.sides[k].done && !isRestPauseSet(row.sides[k]))
+export function partialWorkSide (A, row) {
+  if (A.backfill || isWarmupRow(row) || !isSideSet(row) || !hasCompletedWork(row)) return null
+  return repSidesFor(row, [])[0] ?? null
+}
 
 /** The effort scale `− +` walks on this profile, or null with effort off. */
 export function ratedEffortFor(S, fact) {
@@ -85,7 +89,7 @@ export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS) {
       const blankR = blankRepKeys(S, e, s)
       const sides = side ? repSidesFor(s, blankR) : []
       const local = hideSuggestedRepsEnabled(S) && !isWarmupRow(s) && (side ? sides.length > 0 : !isRestPauseSet(row))
-      const selected = local && side ? sides : []
+      const selected = local || partialWorkSide(A, s) ? sides : []
       const step = selected.length || repStep(cfg)
       const blank = blankR.length > 0
       const r = Math.max(0, Math.round(selected.length ? selected.reduce((sum, k) => sum + (num(s.sides[k].r) ?? 0), 0) : num(Number(row.r)) ?? num(Number(cfg.reps)) ?? 0))
@@ -94,7 +98,7 @@ export function adjustFor (S, A, entryIdx, setIdx, fields, steps = LIVE_STEPS) {
       // Like the Home Screen logger, enabled rep controls can step locally while the page sleeps.
       // Keep v/t/i for older native clients; the new client needs only the current value after a tap.
       out.r = { v, t: v.map(x => blank && x === r ? '' : fmtNum(x)), i: v.indexOf(r),
-        ...(local ? { step, locale: dateLocale(), ...(selected.length ? { sides: selected.join('') } : {}) } : {}) }
+        ...(local ? { step, locale: dateLocale() } : {}), ...(selected.length ? { sides: selected.join('') } : {}) }
       if (local && blank && sidOk(s.sid)) {
         const estimate = estimatedRepsForKeys(S, entryIdx, setIdx, blankR, row.w)
         if (Number.isInteger(estimate) && estimate > 0) out.r.forecast = { r: estimate, w: row.w, unit: S.unit === 'lb' ? 'lb' : 'kg' }
@@ -137,7 +141,7 @@ export function withNumbers (row, { w, r, sec, rSides, blankR }, zero = null) {
     return next
   }
   if (isSideSet(row)) {
-    const side = (x, half) => ({ ...x, ...(w != null ? { w } : {}), ...(r != null ? { r: half } : {}) })
+    const side = (x, half) => x.done ? x : ({ ...x, ...(w != null ? { w } : {}), ...(r != null ? { r: half } : {}) })
     const L = r != null ? Math.ceil(r / 2) : null, R = r != null ? Math.floor(r / 2) : null
     return syncSideAggregate({ ...row, sides: { L: side(row.sides.L, L), R: side(row.sides.R, R) } })
   }

@@ -51,7 +51,7 @@ const loadText = (S, cfg, row) => isBw(cfg)
   : (numish(row.w) != null ? `${fmtNum(row.w)} ${exUnitOf(S, cfg.id)}` : '')
 
 export function liveTarget (S, cfg, row, blankR) {
-  const label = value => stripBidi(setLabel(cfg.id, value, cfg, speedUnitOf(S))) + exUnitTag(S, cfg.id)
+  const label = value => stripBidi(setLabel(cfg.id, value, cfg, speedUnitOf(S), undefined, true)) + exUnitTag(S, cfg.id)
   if (!blankR?.length) return label(row)
   if (row.sides) return ['L', 'R'].map(side => `${t(side)} ${blankR.includes(side) ? loadText(S, cfg, row.sides[side]) : label(row.sides[side])}`).join(' · ')
   const band = bandsText(S, row, cfg)
