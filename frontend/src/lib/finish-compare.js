@@ -71,7 +71,7 @@ export function finishCompare(st, w) {
     }
     let next = null, nextHold = null
     const routine = entry.rid ? (st.routines || []).find(r => r.id === entry.rid) : null
-    const cfg = routine && !routine.excludeFromProgression && !entry.noProg && !w.noProg
+    let cfg = routine && !routine.excludeFromProgression && !entry.noProg && !w.noProg
       ? (routine.ex || []).find(c => c?.id === entry.id) : null
     const scoped = cfg && usesCompatibleHistory(st, cfg, policyFor(cfg, routine, modeOf(cfg), profileRule(st)))
       && !programmeSlot(st, routine.id, cfg.id, st.active?.d)
@@ -81,7 +81,11 @@ export function finishCompare(st, w) {
       const ids = [].concat(w.routineIds ?? (w.routineId ? [w.routineId] : []))
       const routines = ids.map(id => st.routines.find(r => r.id === id))
       const lead = routines.every(Boolean) ? routines.find(r => r.ex?.length) : null
-      first = lead && ids.includes(routine.id) ? lead.id === routine.id && routine.ex[0] === cfg : undefined
+      const firstNow = lead && ids.includes(routine.id) ? lead.id === routine.id && routine.ex[0] === cfg : undefined
+      // A skipped first slot can have the same ID as the later slot that was logged.
+      const later = firstNow && !first && routine.ex.find((c, i) => i > 0 && c?.id === entry.id)
+      if (later && modeOf(later) === 'reps') cfg = later
+      else first = firstNow
     }
     if (cfg && modeOf(cfg) === 'time') {
       // What Start will put in the first hold's row, and whether the plan moved it.
@@ -123,7 +127,8 @@ export function finishCompare(st, w) {
         const nb = firstWork ? setBandsOf(firstWork) : []
         const todayBands = (entry.sets || []).filter(s => s && s.done && !isWarmupRow(s)).map(setBandsOf).filter(b => b.length).at(-1) || []
         const bandUp = nb.length > 0 && todayBands.length > 0 && nb.join('+') !== todayBands.join('+')
-        if (nw != null || nr != null) {
+        // An independent ADP load for each side cannot be shown as one next weight.
+        if (!built.plan?.sides && (nw != null || nr != null)) {
           const topR = today.reduce((m, s) => Math.max(m, s.r), 0)
           const kind = built.plan?.kind === 'deload' ? 'deload'
             : bandUp ? 'up'

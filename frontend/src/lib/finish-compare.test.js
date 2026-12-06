@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { finishCompare, trendOf, holdTrendOf } from './finish-compare.js'
 import { buildCombinedEntries } from './session-merge.js'
 import { buildCompletedWorkout } from './finish-workout.js'
+import { syncSideAggregate } from './workout-model.js'
 
 const set = (w, r, extra = {}) => ({ w, r, done: true, ...extra })
 const routine = { id: 'r1', name: 'A', prog: 'linear', ex: [{ id: 'bench', sets: 3, reps: 5, weight: 60, mode: 'reps' }] }
@@ -38,6 +39,28 @@ describe('last time and next time on the finish summary (#324)', () => {
     const next = buildCombinedEntries(S, ['A', 'B']).entries[1]
     expect(next.target.reps).toBe(9)
     expect(finishCompare(S, now).find(r => r.id === '0025').next).toMatchObject({ w: next.target.weight, r: next.target.reps })
+  })
+  it.each([8, 6])('predicts the later bench slot when the first (%i reps) was skipped in a combined workout', firstReps => {
+    const bench = { id: '0025', mode: 'reps', sets: 1, reps: 8, weight: 50, inc: 2.5, prog: 'linear' }
+    const a = { id: 'A', ex: [{ ...bench, reps: firstReps }, bench] }
+    const c = { id: 'C', ex: [{ id: '0031', mode: 'reps', sets: 1, reps: 8, weight: 20, prog: 'off' }] }
+    const S = { unit: 'kg', routines: [a, c], workouts: [], exWeights: {}, lastFrom: 'compatible' }
+    const finish = (d, slot, weight) => {
+      const { entries, routineIds } = buildCombinedEntries(S, ['A', 'C'])
+      Object.assign(entries[slot].sets[0], set(weight, 8))
+      const start = Date.parse(d + 'T12:00:00Z')
+      const w = buildCompletedWorkout({ id: d, d, start, routineIds, entries }, { end: start + 60000 })
+      S.workouts.push(w)
+      return w
+    }
+    finish('2026-12-01', 0, 80)
+    const now = finish('2026-12-02', 1, 50)
+    expect(now.entries).toMatchObject([{ id: bench.id, rid: 'A', planned: { first: false } }])
+    expect(buildCombinedEntries(S, now.routineIds).entries.map(e => e.sets[0].w)).toEqual([82.5, 52.5, 20])
+    expect(finishCompare(S, now)).toEqual([{
+      id: bench.id, today: [{ w: 50, r: 8 }], last: [{ w: 80, r: 8 }], trend: -1,
+      next: { w: 52.5, r: 8, sets: 1, kind: 'up' },
+    }])
   })
   it('predicts the current routine order without rewriting the saved position', () => {
     const cfg = { id: '0025', sets: 1, reps: 5, weight: 45, prog: 'linear' }
@@ -79,6 +102,25 @@ describe('last time and next time on the finish summary (#324)', () => {
     expect(row.last).toBeNull()
     expect(row.trend).toBeNull()
     expect(row.next).toBeNull()
+  })
+  it.each([
+    { leftReps: 10, rightWeight: 25, opening: [20, 27.5], hint: null },
+    { leftReps: 12, rightWeight: 20, opening: [22.5, 22.5], hint: { w: 22.5, r: 24, sets: 2, kind: 'up' } },
+  ])('only gives a scalar ADP hint for a shared load (L 20 × $leftReps, R $rightWeight × 12)', ({ leftReps, rightWeight, opening, hint }) => {
+    const cfg = { id: '0007', mode: 'reps', sets: 2, reps: 24, repsMin: 16, weight: 20, inc: 2.5, prog: 'adp', side: true, rirMin: 0, rirMax: 2 }
+    const S = { unit: 'kg', routines: [{ id: 'side', ex: [cfg] }], workouts: [], exWeights: {}, lastFrom: 'routine', targetRirEnabled: true }
+    const { entries, routineIds } = buildCombinedEntries(S, ['side'])
+    entries[0].sets[0] = syncSideAggregate({ ...entries[0].sets[0], sides: {
+      L: set(20, leftReps, { rir: 2 }), R: set(rightWeight, 12, { rir: 2 }),
+    } })
+    const start = Date.UTC(2026, 11, 1, 12)
+    const now = buildCompletedWorkout({ id: 's', d: '2026-12-01', start, routineIds, entries }, { end: start + 60000 })
+    S.workouts.push(now)
+    const before = structuredClone(S)
+    const { L, R } = buildCombinedEntries(S, routineIds).entries[0].sets[0].sides
+    expect([L.w, R.w]).toEqual(opening)
+    expect(finishCompare(S, now)[0].next).toEqual(hint)
+    expect(S).toEqual(before)
   })
   // TestFlight 11-04: "Next time: 0 kg · a bit lighter" under every lift with pyramid sets and
   // auto-progression off. The target's weight (0 on a pyramid) was read as the next weight.
