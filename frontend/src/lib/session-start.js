@@ -124,7 +124,7 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   // `plan` is kept on the entry purely so the workout can explain the number it chose.
   let plan = noProg ? { policy: 'off', kind: 'off' }
     : slot && policy === 'adp' ? { policy, kind: 'first', ...(cfg.weight > 0 ? { weight: cfg.weight } : {}) }
-      : nextPrescription(st, cfg, routine, { planned })
+      : nextPrescription(native, cfg, routine, { planned })
   if (policy === 'adp' && !noProg && plan.policy === 'off') planned.policy = 'off'
   // The warm-up ramp and the prescription snap to the exercise's own increment (1.25 kg
   // plates exist), not the unit default; a timed exercise's `inc` is seconds, so it keeps the

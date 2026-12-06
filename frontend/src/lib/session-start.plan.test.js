@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest'
 import { buildCombinedEntries } from './session-merge.js'
 import { buildSessionEntries } from './session-start.js'
 import { buildCompletedWorkout } from './finish-workout.js'
-import { POLICIES } from './progression.js'
+import { lastEntryForPlan, POLICIES } from './progression.js'
 import { isWarmupRow } from './workout-model.js'
 
 const BENCH = '0025'   // barbell bench press — loaded, 2.5 kg step
@@ -382,6 +382,18 @@ describe('compatible workouts', () => {
     expect(b.plan.kind).toBe('up')
     expect(loads(b)).toEqual([52.5, 52.5, 52.5, 52.5])
     expect(st).toEqual(before)
+  })
+  it.each([12, 15])('compares an edited starting load with this routine’s own plan (previous max %i)', previousMax => {
+    const st = compatible([routine('R', { reps: previousMax }), routine('B', { weight: 60 })])
+    train(st, ['R'], { w: 50, r: 12 })
+    train(st, ['B'], { w: 80, r: 12 })
+    Object.assign(cfgOf(st, 'R'), { reps: 12, weight: 60 })
+    const [edited] = start(st, ['R'])
+    expect(lastEntryForPlan(st, edited).sets[0].w).toBe(80)
+    expect(edited.plan).toMatchObject({ kind: 'first', weight: 60 })
+    expect(loads(edited)).toEqual([60, 60, 60])
+    cfgOf(st, 'R').weight = 45
+    expect(loads(start(st, ['R'])[0])).toEqual([82.5, 82.5, 82.5])
   })
   it('leaves a borrowed linear plan to the native reset, including the Any workout alternative', () => {
     const st = compatible([routine('A', { prog: 'linear', sets: 1, reps: 5, repsMin: undefined }), routine('B', { prog: 'linear', sets: 3, reps: 5, repsMin: undefined })])

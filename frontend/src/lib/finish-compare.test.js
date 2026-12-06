@@ -42,7 +42,7 @@ describe('last time and next time on the finish summary (#324)', () => {
   })
   it.each([8, 6])('predicts the later bench slot when the first (%i reps) was skipped in a combined workout', firstReps => {
     const bench = { id: '0025', mode: 'reps', sets: 1, reps: 8, weight: 50, inc: 2.5, prog: 'adp' }
-    const a = { id: 'A', ex: [{ ...bench, reps: firstReps }, bench] }
+    const a = { id: 'A', ex: [{ ...bench, reps: firstReps, weight: 75 }, bench] }
     const c = { id: 'C', ex: [{ id: '0031', mode: 'reps', sets: 1, reps: 8, weight: 20, prog: 'off' }] }
     const S = { unit: 'kg', routines: [a, c], workouts: [], exWeights: {}, lastFrom: 'compatible' }
     const finish = (d, slot, weight) => {
@@ -122,6 +122,28 @@ describe('last time and next time on the finish summary (#324)', () => {
     expect([L.w, R.w]).toEqual(opening)
     expect(finishCompare(S, now)[0].next).toEqual(hint)
     expect(S).toEqual(before)
+  })
+  it.each([
+    ['0017', [30, 25], 14, {}, 25, 'up'],
+    ['0017', [30, 35], 6, {}, 35, 'down'],
+    ['0017', [0], 10, { adpZero: true }, 0, 'up'],
+    ['0841', [0], 10, { adpZero: true }, 0, 'hold'],
+    ['0841', [0], 10, {}, null, null],
+  ])('reports the resistance change and known load for %s at %j × %i (%j)', (id, weights, reps, proof, next, kind) => {
+    const cfg = { id, prog: 'adp', sets: weights.length, reps: 12, repsMin: 8, weight: weights[0], inc: 5 }
+    const r = { id: 'R', ex: [cfg] }
+    const S = { unit: 'kg', lastFrom: 'compatible', routines: [r], workouts: [] }
+    const { entries, routineIds } = buildCombinedEntries(S, [r.id])
+    entries[0].sets = weights.map(w => set(w, reps, proof))
+    if (id === '0017' && weights[0] === 0) entries[0].target.reps = 10
+    const now = buildCompletedWorkout({ id: 'w', d: '2026-12-01', start: 1, routineIds, adpBw: 80, entries }, { end: 2 })
+    S.workouts.push(now)
+    const opened = buildCombinedEntries(S, routineIds).entries[0]
+    expect(opened.plan.weight ?? null).toBe(next)
+    if (next === 0) expect(opened.sets[0].adpZero).toBe(true)
+    const hint = finishCompare(S, now)[0].next
+    if (next == null) expect(hint).toBeNull()
+    else expect(hint).toMatchObject({ w: next, kind })
   })
   // TestFlight 11-04: "Next time: 0 kg · a bit lighter" under every lift with pyramid sets and
   // auto-progression off. The target's weight (0 on a pyramid) was read as the next weight.

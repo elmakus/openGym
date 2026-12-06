@@ -1113,6 +1113,24 @@ describe('preview_session', () => {
     expect(e.weight_source).toBe(source)
     expect(e.reps_source).toBe('routine_plan')
   })
+  test.each([
+    ['explicit edit', 'adp', 65, 50, 65, 'routine_plan'],
+    ['first exposure', null, 45, null, 45, 'routine_plan'],
+    ['unchanged plan', 'adp', 45, 50, 52.5, 'progression'],
+    ['historical baseline', 'linear', 45, 50, 50, 'last_session'],
+    ['historical baseline equal to the plan', 'linear', 45, 45, 45, 'last_session'],
+  ])('reports the ADP weight source that supplied the opening rows: %s', (_case, policy, weight, actual, opening, source) => {
+    const cfg = { id: '0025', sets: 1, reps: 12, repsMin: 8, inc: 2.5, prog: 'adp', weight }
+    S.lastFrom = 'routine'
+    const workouts = policy ? [{ id: 'old', d: '2026-07-20', routineId: 'r-preview', entries: [{
+      id: cfg.id, target: { ...cfg, weight: actual }, planned: { ...cfg, weight: 45, first: true, policy },
+      sets: [{ w: actual, r: 12, done: true }],
+    }] }] : []
+    only(cfg, { workouts, exWeights: { [cfg.id]: { w: 90 } } })
+    const e = call('preview_session').exercises[0]
+    expect(e.opening_sets[0].w).toBe(opening)
+    expect(e.weight_source).toBe(source)
+  })
 
   test('a confirmed working weight beats the routine\'s number', () => {
     only({ id: '0025', sets: 2, reps: 8, weight: 50 }, { exWeights: { '0025': { w: 72.5, d: '2026-07-20' } } })

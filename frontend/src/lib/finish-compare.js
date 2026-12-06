@@ -5,8 +5,9 @@
 import { isWarmupRow, isFailureSet } from './workout-model.js'
 import { buildPlannedEntry } from './session-start.js'
 import { workoutAt, modeOf } from './history.js'
+import { isAssisted } from './exercises.js'
 import { setBandsOf } from './bands.js'
-import { adpSupported, policyFor, profileRule } from './progression.js'
+import { adpCompletedAnchor, adpSupported, policyFor, profileRule } from './progression.js'
 import { programmeSlot } from './programmes.js'
 
 const workSets = entry => (Array.isArray(entry?.sets) ? entry.sets : [])
@@ -121,21 +122,25 @@ export function finishCompare(st, w) {
         }
         // Nothing on the bar today and nothing next time (a dip, a band curl): no "0 kg" either,
         // the way the Today line leaves it out (night QA 146).
-        if (nw === 0 && top(today) === 0) nw = null
-        // A band lift says which bands it opens with; going to a heavier one is the step up.
         const firstWork = (Array.isArray(built.sets) ? built.sets : []).find(s => s && !isWarmupRow(s))
+        const adp = built.plan?.policy === 'adp'
+        if (nw === 0 && (adp ? firstWork?.adpZero !== true : top(today) === 0)) nw = null
+        // A band lift says which bands it opens with; going to a heavier one is the step up.
         const nb = firstWork ? setBandsOf(firstWork) : []
         const todayBands = (entry.sets || []).filter(s => s && s.done && !isWarmupRow(s)).map(setBandsOf).filter(b => b.length).at(-1) || []
         const bandUp = nb.length > 0 && todayBands.length > 0 && nb.join('+') !== todayBands.join('+')
-        const manualLoad = built.plan?.policy === 'adp' && built.plan.kind === 'first' && built.plan.weight == null
+        const manualLoad = adp && built.plan.kind === 'first' && built.plan.weight == null
         if (!manualLoad && (nw != null || nr != null)) {
           const topR = today.reduce((m, s) => Math.max(m, s.r), 0)
+          const assisted = adp && isAssisted(cfg)
+          const anchor = assisted ? adpCompletedAnchor(st, w, entry) : null
+          const change = nw == null ? 0 : (nw - (anchor?.w ?? top(today))) * (assisted ? -1 : 1)
+          const zeroClimb = assisted && nw === 0 && built.plan.kind === 'up'
           const kind = built.plan?.kind === 'deload' ? 'deload'
-            : bandUp ? 'up'
-              : nw != null && nw > top(today) + 1e-9 ? 'up'
-                : nw != null && nw < top(today) - 1e-9 ? 'down'
-                  : nw == null && nr != null && nr > topR ? 'up'
-                    : nw == null && nr != null && nr < topR ? 'down' : 'hold'
+            : bandUp || zeroClimb || change > 1e-9 ? 'up'
+              : change < -1e-9 ? 'down'
+                : nw == null && nr != null && nr > topR ? 'up'
+                  : nw == null && nr != null && nr < topR ? 'down' : 'hold'
           next = { w: nw ?? null, r: nr ?? null, sets: built.target?.sets ?? null, kind, ...(nb.length ? { bands: nb } : {}) }
         }
       } catch { /* a routine the builder cannot read keeps its row without a "next" */ }

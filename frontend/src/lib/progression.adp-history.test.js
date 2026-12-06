@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { nextAdpPrescription, applyPrescription, nextPrescription, sessionsFor, lastEntryForPlan, POLICIES, POLICIES_FOR } from './progression.js'
+import { adpForSet, nextAdpPrescription, applyPrescription, nextPrescription, sessionsFor, lastEntryForPlan, POLICIES, POLICIES_FOR } from './progression.js'
 import { EXDB, isAssisted } from './exercises.js'
 import { storedWeight, viewRow } from './ex-unit.js'
 import { makeSideSet } from './workout-model.js'
@@ -167,6 +167,28 @@ describe('ADP scoped history identity', () => {
 })
 
 describe('ADP equipment identity', () => {
+  it.each([
+    ['2352', { dbLoad: 'each' }, { dumbbells: { kg: { weights: [20, 30] } } }],
+    ['0025', {}, { barWeights: { '0025': 20 }, plates: { kg: { 5: 1 } } }],
+  ])('holds an in-range result on the current inventory for %s', (id, meaning, equipment) => {
+    const cfg = adp({ id, weight: 25, ...meaning })
+    const rout = { id: 'R', ex: [cfg] }
+    const old = workout('2026-01-01', [entry([row(25, 10)], { id, rid: 'R', target: cfg, planned: plan({ first: true, weight: 25 }) })],
+      { id: 'old', routineIds: ['R'], gym: { id: 'A' } })
+    const S = state([old], { lastFrom: 'compatible', routines: [rout], activeEquipId: 'B', exGym: { [id]: { split: true } }, ...equipment })
+    const [opened] = buildSessionEntries(S, rout)
+    expect(lastEntryForPlan(S, opened).sets[0].w).toBe(25)
+    expect(adpForSet(S, cfg, old.entries[0].sets[0])).toEqual({ remaining: 25, next: 20, limited: false })
+    expect(nextPrescription(S, cfg, rout, { planned: opened.planned })).toMatchObject({ kind: 'hold', weight: 20 })
+    expect(opened.sets.map(s => s.w)).toEqual([20, 20, 20])
+    expect(finishCompare(S, old)[0].next.w).toBe(20)
+    expect(old.entries[0].sets[0].w).toBe(25)
+  })
+  it('explains a hold when a plates-only lift has no loadable weight here', () => {
+    const cfg = adp({ id: '0025', weight: 25 })
+    const S = state([], { barWeights: { [cfg.id]: 0 }, plates: { kg: { 5: 0 } } })
+    expect(adpForSet(S, cfg, row(25, 10))).toMatchObject({ next: 25, limited: true, why: ['No suitable weight is available.'] })
+  })
 
   it.each([[1.25, 14, 32.25], [1.25, 6, 27.25], [2.5, 14, 32.25]])(
     'keeps the %s kg steps relative to the actual 29.75 × %s', (inc, reps, expected) => {
@@ -279,8 +301,9 @@ describe('ADP history native boundaries', () => {
   it('replaces a removed anchor with the earliest valid unmarked row, without promoting a marked invalid one', () => {
     const removed = workout('2026-01-01', [entry([row(0, 12), row(50, 12)])])
     expect(nextAdpPrescription(state([removed]), adp(), null).weight).toBe(52.5)
-    const marked = workout('2026-01-02', [entry([row(0, 12, { adpAnchor: true }), row(50, 12)])])
+    const marked = workout('2026-01-02', [entry([row(0, 12, { adpAnchor: true }), row(50, 12)], { planned: plan({ first: true }) })])
     expect(nextAdpPrescription(state([marked]), adp(), null).weight).toBe(50)
+    expect(lastEntryForPlan(state([marked], { lastFrom: 'compatible' }), marked.entries[0])).toBeNull()
   })
 
   it.each([
