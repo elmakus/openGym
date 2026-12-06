@@ -8,7 +8,8 @@ const h = vi.hoisted(() => { vi.stubEnv('VITE_MOBILE', '1'); return { platform: 
 vi.mock('./mobile.js', () => ({ MOBILE: true, nativePlatform: async () => h.platform }))
 
 const W = await import('./widget-logger.js')
-const { liveActionEvent, applyAdjust } = await import('./live-activity.js')
+const { buildLiveActivity, liveActionEvent, applyLiveEvents } = await import('./live-activity.js')
+const { glanceView } = await import('./live-glance.js')
 const { buildSessionEntries } = await import('./session-start.js')
 const { syncSideAggregate } = await import('./workout-model.js')
 const CURL = '0294'      // dumbbell biceps curl
@@ -156,23 +157,94 @@ describe('applying the widget\'s taps', () => {
 
   it('steps visible deload reps on the open limb and logs them without redistributing the pair', () => {
     const profile = S({ id: 'w1', d: '2026-11-09' }, { weekStart: 1, deloadCycle: { extra: ['2026-11-09'] },
-      wc: { hideSuggestedReps: true } })
+      wc: { hideSuggestedReps: true }, liveWidget: { buttons: { adjust: false } } })
     profile.active.entries = buildSessionEntries(profile, { id: 'r',
-      ex: [{ id: '0025', sets: 3, reps: 16, weight: 60, side: true }] })
+      ex: [{ id: '0025', sets: 3, reps: 18, weight: 60, side: true }] })
     const [lift] = profile.active.entries
     const row = lift.sets[0]
     row.sid = 'side-row'
     Object.assign(row.sides.L, { r: 0, w: 55, done: true })
     lift.sets[0] = syncSideAggregate(row)
+    expect(lift.plan.kind).toBe('deloadweek')
+    const live = buildLiveActivity(profile)
+    expect(live.state.cur.adj?.r).toBeUndefined()
+    expect(glanceView(live.attributes, live.state, 'android').big).toBe('L 55×0 · R 60×9')
+    profile.liveWidget.buttons.adjust = true
+    const withButtons = buildLiveActivity(profile)
+    expect(glanceView(withButtons.attributes, withButtons.state, 'android').buttons).toContain('rUp')
     const step = liveActionEvent('rUp', profile)
-    expect(step).toMatchObject({ sid: 'side-row', value: 9, adjustSide: 'R', rSides: 'R' })
+    expect(step).toMatchObject({ sid: 'side-row', value: 10, adjustSide: 'R', rSides: 'R' })
     expect(step).not.toHaveProperty('revealR')
-    expect(applyAdjust(profile, 0, 0, 'r', step.value, step)).toBe(true)
+    expect(step).not.toHaveProperty('forecast')
+    expect(applyLiveEvents([step], () => ({ S: profile, update: fn => fn(profile) }))).toEqual([step.id])
     const cur = W.buildLogger(profile).sets[0]
-    expect(cur.r).toMatchObject({ sides: 'R', open: 9 })
+    expect(cur.r).toMatchObject({ sides: 'R', open: 10 })
     expect(cur).not.toHaveProperty('blankR')
     expect(W.applyWidgetSet(profile, tap({ sid: cur.sid, rSides: cur.r.sides, r: undefined, w: undefined }))).toBe(true)
-    expect(profile.active.entries[0].sets[0]).toMatchObject({ done: true, r: 9, sides: { L: { w: 55, r: 0 }, R: { w: 60, r: 9 } } })
+    expect(profile.active.entries[0].sets[0]).toMatchObject({ done: true, r: 10, sides: { L: { w: 55, r: 0 }, R: { w: 60, r: 10 } } })
+    expect(profile.wc.hideSuggestedReps).toBe(true)
+  })
+
+  it('keeps the independent counts when a combined Home tick arrives after the phone logged a limb', () => {
+    const workout = A()
+    const lift = workout.entries[0]
+    lift.target.side = true
+    const row = syncSideAggregate(set({ sid: 'pair', sides: { L: set(), R: set() } }))
+    lift.sets[0] = row
+    const profile = S(workout)
+    const [cur] = W.buildLogger(profile).sets
+    expect(cur.r).toEqual({ v: 16, step: 2 })
+    const combined = tap({ sid: cur.sid, w: cur.w.v[cur.w.i], r: cur.r.v })
+    const left = { w: 55, r: 0, done: true, at: 1000 }
+    lift.sets[0] = syncSideAggregate({ ...row, sides: { L: left, R: set({ r: 9 }) } })
+    W.applyWidgetSet(profile, combined)
+    expect(profile.active.entries[0].sets[0]).toMatchObject({ done: true, sides: { L: left, R: { w: 60, r: 9, done: true } } })
+  })
+
+  it('forecasts at the open left load only while blank, then logs edited weight and an actual zero', () => {
+    const now = Date.UTC(2026, 11, 4, 12)
+    const right = { w: 65, r: 7, done: true, rir: 1, at: now }
+    const row = syncSideAggregate(set({ sid: 'pair', sides: { L: set(), R: right } }))
+    const prior = syncSideAggregate(set({ sides: { L: set({ r: 12, done: true }), R: set({ w: 65, r: 7, done: true }) } }))
+    const profile = S({ id: 'w1', start: now, entries: [entry('0025', [row])] }, { wc: { hideSuggestedReps: true },
+      workouts: [1, 2].map(d => ({ id: 'old' + d, start: now - d * 86400000, entries: [entry('0025', [prior])] })) })
+    const [blank] = W.buildLogger(profile).sets
+    expect(blank).toMatchObject({ blankR: ['L'], r: { sides: 'L', open: 8, forecastR: 14 } })
+    row.repEntered = { L: true }
+    const [shown] = W.buildLogger(profile).sets
+    expect(shown).not.toHaveProperty('blankR')
+    expect(shown.r).not.toHaveProperty('forecastR')
+    W.applyWidgetSet(profile, tap({ sid: shown.sid, rSides: shown.r.sides, w: shown.w.v[shown.w.i + 1], r: 0 }))
+    expect(profile.active.entries[0].sets[0]).toMatchObject({ done: true, sides: { L: { w: 62.5, r: 0, done: true }, R: right },
+      repEntered: { L: true } })
+  })
+
+  it.each(['warm-up', 'backfill'])('keeps native combined controls on a %s row', kind => {
+    const left = set({ w: 55, r: 0, done: true })
+    const row = syncSideAggregate(set({ sid: 'pair', sides: { L: left, R: set() } }))
+    if (kind === 'warm-up') row.phase = 'warmup'
+    const profile = S({ id: 'w1', backfill: kind === 'backfill', entries: [entry('0025', [row], { target: { side: true } })] },
+      { wc: { hideSuggestedReps: true } })
+    const [cur] = W.buildLogger(profile).sets
+    expect(cur).not.toHaveProperty('blankR')
+    expect(cur.r).toEqual({ v: 8, step: 2 })
+    const step = liveActionEvent('rUp', profile)
+    expect(step.value).toBe(10)
+    expect(step).not.toHaveProperty('rSides')
+    W.applyWidgetSet(profile, tap({ sid: cur.sid, w: 62.5, r: 20 }))
+    expect(profile.active.entries[0].sets[0].sides).toMatchObject({ L: left, R: { w: 62.5, r: 10, done: true } })
+  })
+
+  it.each([false, true])('acks a right-side Home Log after the phone switched to the left (mounted=%s)', mounted => {
+    const workout = A()
+    const row = syncSideAggregate(set({ sid: 'pair', sides: { L: set({ w: 55, r: 0 }), R: set({ done: true }) } }))
+    workout.entries[0].sets[0] = row
+    const st = store(S(workout))
+    const setDone = vi.fn()
+    if (mounted) W.bindWidgetActions({ setDone })
+    expect(W.applyWidgetEvents([tap({ sid: 'pair', rSides: 'R' })], () => st)).toEqual(['e1'])
+    expect(st.S.active.entries[0].sets[0]).toEqual(row)
+    expect(setDone).not.toHaveBeenCalled()
   })
 
   it('logs a revealed pair without redistributing its existing asymmetric counts', () => {

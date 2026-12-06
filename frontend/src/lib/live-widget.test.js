@@ -173,6 +173,43 @@ it('does not redirect a delayed left-side adjustment to the right side', () => {
   expect(A.entries[0].sets[0].sides.R.r).toBe(8)
 })
 
+it('keeps the ordinary Android weight buttons and a delayed left weight off the right limb', () => {
+  const row = set({ sid: 'pair', r: 16, sides: { L: set(), R: set() } })
+  const A = { id: 'w', entries: [entry('0025', [row], { target: { side: true, inc: 2.5 } })] }
+  const profile = S(A, { wc: { hideSuggestedReps: false, hideSuggestedRepsWidgets: true },
+    liveWidget: { buttons: { adjust: true } } })
+  const live = LA.buildLiveActivity(profile)
+  expect(G.glanceView(live.attributes, live.state, 'android').buttons).toEqual(['log', 'wDown', 'wUp'])
+  const tap = LA.liveActionEvent('wUp', profile)
+  row.sides.L.done = true
+  row.sides.R.w = 55
+  expect(LA.applyLiveEvents([tap], () => ({ S: profile, update: fn => fn(profile) }))).toEqual([tap.id])
+  expect(A.entries[0].sets[0].sides).toEqual({ L: set({ done: true }), R: set({ w: 55 }) })
+  expect(live.state.cur).toMatchObject({ sid: 'pair', adjustSide: 'L' })
+  expect(tap).toMatchObject({ field: 'w', sid: live.state.cur.sid, adjustSide: live.state.cur.adjustSide, value: 62.5 })
+})
+
+it.each([false, true])('keeps the notification rep tap on the displayed limb after a side switch (Hide %s)', hide => {
+  const row = set({ sid: 'pair', r: 9, sides: { L: { w: 55, r: 0, done: true }, R: { w: 60, r: 9, done: false } } })
+  const A = { id: 'w', entries: [entry('0025', [row], { target: { mode: 'reps', side: true } })] }
+  const profile = S(A, { wc: { hideSuggestedReps: hide, hideSuggestedRepsWidgets: !hide },
+    liveWidget: { kinds: { lift: { b: ['rDown', 'rUp'] } } } })
+  const live = LA.buildLiveActivity(profile)
+  const card = G.glanceView(live.attributes, live.state, 'android')
+  expect(card.buttons).toContain('rUp')
+  const cur = live.state.cur
+  const tap = LA.liveActionEvent('rUp', profile)
+  const st = { S: profile, update: fn => fn(profile) }
+  row.sides.L.done = false
+  row.sides.R.done = true
+  expect(LA.applyLiveEvents([tap], () => st)).toEqual([tap.id])
+  expect(A.entries[0].sets[0].sides).toEqual({ L: { w: 55, r: 0, done: false }, R: { w: 60, r: 9, done: true } })
+  expect(card.big).toBe(hide ? 'L 55×0 · R 60 kg' : 'L 55×0 · R 60 kg · 9')
+  expect(cur).toMatchObject({ sid: 'pair', adjustSide: 'R', adj: { r: { sides: 'R' } } })
+  expect(tap).toMatchObject({ sid: cur.sid, adjustSide: cur.adjustSide, rSides: cur.adj.r.sides, value: hide ? 9 : 10 })
+  expect(tap.forecast).toBeUndefined()
+})
+
 it.each([['R', 9, 9], ['LR', 17, 8]])('replays a delayed ADP %s rep edit without changing a completed limb', (rSides, value, rightReps) => {
   const left = { w: 60, r: 5, done: true, rir: 0 }
   const row = set({ sid: 'lift', r: 12, sides: { L: left, R: { w: 55, r: 7, done: false } } })

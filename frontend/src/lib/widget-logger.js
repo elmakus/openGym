@@ -25,7 +25,7 @@ import { convertStoredLoad } from './units.js'
 import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited, sidOk, uniqueRowBySid, stampAdpUnverified } from './workout-model.js'
 import { blankRepKeys, hideSuggestedRepsEnabled } from './workout-controls.js'
 import { upcomingSets } from './live-activity.js'
-import { weightLadder, LADDER, withNumbers, repSidesFor } from './live-adjust.js'
+import { weightLadder, LADDER, withNumbers, repSidesFor, partialWorkSide } from './live-adjust.js'
 import { estimatedRepsForKeys } from './reps-forecast.ts'
 import { glanceOf, detailsFor, kindOf } from './live-glance.js'
 import { setValues, clip } from './live-tiles.js'
@@ -52,11 +52,16 @@ const ratingOf = ev => {
 }
 // The widget's numbers are captured in the stored profile unit; a profile switched since then
 // needs them converted to the unit storage uses now.
-const eventNums = (S, id, ev) => {
+const eventNums = (S, id, row, ev) => {
+  const A = S.active
+  const blankR = !A.backfill && Array.isArray(ev.blankR) ? ev.blankR : null
+  const rSides = !A.backfill && ['L', 'R', 'LR'].includes(ev.rSides) ? ev.rSides : null
+  // A combined Log captured before the phone ticked one limb cannot supply that pair's numbers.
+  if (!rSides && !blankR?.length && partialWorkSide(A, row)) return {}
   const w = ev.unit != null && !['kg', 'lb'].includes(ev.unit) ? null : num(ev.w)
   const from = ev.unit === 'kg' || ev.unit === 'lb' ? ev.unit : null
   const to = profileUnit(S)
-  return { w: w == null || !from || from === to ? w : convertStoredLoad(S, id, w, from, to), r: num(ev.r), sec: num(ev.sec) }
+  return { w: w == null || !from || from === to ? w : convertStoredLoad(S, id, w, from, to), r: num(ev.r), sec: num(ev.sec), blankR, rSides }
 }
 const explicitZero = ev => ev.w === 0 && ev.zeroEntered === true ? true : (ev.unit === 'kg' || ev.unit === 'lb') ? false : undefined
 
@@ -98,16 +103,18 @@ export function loggerSet (S, A, { entryIdx, setIdx }) {
   }
   out.r = { v: Math.max(0, Math.round(num(s.r) ?? num(cfg.reps) ?? 0)), step: repStep(cfg) }
   out.rLabel = t('Reps')
+  const partial = mode === 'reps' && partialWorkSide(A, s)
+  const weight = partial ? s.sides[partial].w : s.w
   if (mode === 'reps') {
     const blankR = blankRepKeys(S, e, s)
     if (blankR.length) {
       out.blankR = blankR
       if (sidOk(s.sid)) {
-        const forecast = estimatedRepsForKeys(S, entryIdx, setIdx, blankR, s.w)
+        const forecast = estimatedRepsForKeys(S, entryIdx, setIdx, blankR, weight)
         if (Number.isInteger(forecast) && forecast > 0) out.r.forecastR = forecast
       }
     }
-    if (hideSuggestedRepsEnabled(S) && !warm && isSideSet(s)) {
+    if (partial || (hideSuggestedRepsEnabled(S) && !warm && isSideSet(s))) {
       const sides = repSidesFor(s, blankR)
       if (sides.length) {
         out.r.sides = sides.join('')
@@ -116,7 +123,7 @@ export function loggerSet (S, A, { entryIdx, setIdx }) {
       }
     }
   }
-  const lad = weightLadder(S, cfg, s.w)
+  const lad = weightLadder(S, cfg, weight)
   out.w = { v: lad.v, t: lad.v.map(x => `${fmtNum(shownWeight(S, e.id, x))} ${unit}`), i: lad.i }
   out.wLabel = isBw(cfg) ? t('Added') : t('Weight')
   return out
@@ -193,11 +200,11 @@ function rowOf (A, ev) {
   return idx >= 0 && A.entries[idx].sets?.[ev.setIdx] ? [idx, ev.setIdx] : null
 }
 
-const numbersFor = (A, ev) => ({
-  w: num(ev.w), r: num(ev.r), sec: num(ev.sec),
-  ...(!A.backfill && Array.isArray(ev.blankR) ? { blankR: ev.blankR } : {}),
-  ...(!A.backfill && ['L', 'R', 'LR'].includes(ev.rSides) ? { rSides: ev.rSides } : {}),
-})
+function canLog(A, entry, row, ev) {
+  if (!row || row.done || (!A.backfill && row.sides?.[ev.rSides]?.done)) return false
+  // The combined Home logger cannot establish ADP limb facts, or supersede a newer ADP edit.
+  return entry.planned?.policy !== 'adp' || (!isSideSet(row) && !newerAdpEdit(row, null, num(ev.at)))
+}
 
 /**
  * One widget tick applied to a store draft `s` without the workout screen: the numbers, the tick,
@@ -212,11 +219,9 @@ export function applyWidgetSet (s, ev) {
   const setIdx = hit ? hit[1] : -1
   const e = hit ? A.entries[idx] : null
   const row = hit ? e.sets[setIdx] : null
-  if (!row || row.done || (e.planned?.policy === 'adp' && newerAdpEdit(row, null, num(ev.at)))) return false
-  // A combined scalar cannot establish either limb's facts, even when one was already logged.
-  if (e.planned?.policy === 'adp' && isSideSet(row)) return false
+  if (!canLog(A, e, row, ev)) return false
   // The converted numbers with the blank-rep keys the widget tick carries, if any.
-  let next = widgetNumbers(e, row, { ...numbersFor(A, ev), ...eventNums(s, e.id, ev) }, explicitZero(ev), ratingOf(ev))
+  let next = widgetNumbers(e, row, eventNums(s, e.id, row, ev), explicitZero(ev), ratingOf(ev))
   if (isSideSet(next)) next = syncSideAggregate({ ...next, sides: { L: { ...next.sides.L, done: true }, R: { ...next.sides.R, done: true } } })
   next = { ...next, done: true, at: num(ev.at) || Date.now() }
   delete next.planSec
@@ -257,11 +262,9 @@ export function applyWidgetEvents (events, getState) {
       const idx = hit ? hit[0] : -1
       const setIdx = hit ? hit[1] : -1
       const set = hit ? A.entries[idx].sets?.[setIdx] : null
-      const inventedSide = set && A.entries[idx].planned?.policy === 'adp' && isSideSet(set)
-      const stale = set && A.entries[idx].planned?.policy === 'adp' && newerAdpEdit(set, null, num(ev.at))
-      if (set && !set.done && !inventedSide && !stale) {
+      if (canLog(A, A.entries[idx], set, ev)) {
         if (handlers) {
-          const nums = { ...numbersFor(A, ev), ...eventNums(st.S, A.entries[idx].id, ev) }
+          const nums = eventNums(st.S, A.entries[idx].id, set, ev)
           const entered = explicitZero(ev)
           const rating = ratingOf(ev)
           if (A.entries[idx].planned?.policy === 'adp') {

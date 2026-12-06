@@ -44,7 +44,7 @@ import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited, stampAdpZe
 import { convertStoredLoad } from './units.js'
 import { newerAdpEdit } from './watch-sync.js'
 import { hashId } from './weigh-ins.js'
-import { blankRepKeys, hideSuggestedRepsEnabled, tracksRepEntry, hasSuggestedReps, withEnteredReps } from './workout-controls.js'
+import { blankRepKeys, tracksRepEntry, hasSuggestedReps, withEnteredReps } from './workout-controls.js'
 import { nextUnfinishedUnit, restSecFor } from './supersetFlow.js'
 import { speedUnitOf, fmtSpeed } from './speed.js'
 import { fmtDist, distUnitOf } from './distance.js'
@@ -146,6 +146,7 @@ function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs, withAdj) {
   // until the next authoritative page snapshot, so repeated +/- still work.
   // One set that cannot be worked out keeps its classic fields, never takes the activity down.
   const extras = needs ? (() => { try { return setExtras(S, A, entryIdx, setIdx, needs, withAdj, blankR) } catch { return {} } })() : {}
+  const adjustSide = extras.adj && openSide(s)
   const repSides = extras.adj?.r?.sides
   let label = ''
   // The selected sides' reps are shown beside the label by the stepper, not repeated in it.
@@ -162,7 +163,7 @@ function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs, withAdj) {
     setLine: clip(warmup ? t('Warm-up') + ' ' + n : t('Set {0} of {1}', n, work.length), 40),
     target: clip(label, 60),
     ...(blankR.length ? { blankR } : {}),
-    ...(reps && s.sides && hideSuggestedRepsEnabled(S) ? { adjustSide: openSide(s) } : {}),
+    ...(adjustSide ? { adjustSide } : {}),
     restAfter: Math.max(0, Math.min(3600, Math.round(num(restAfter) || 0))),
     // The superset unit's first entry: Next exercise moves on to the next set with another one.
     unit: Number.isInteger(unit) ? unit : entryIdx,
@@ -879,7 +880,7 @@ export function liveActionEvent (k, S, { timer = null, now = Date.now() } = {}) 
       if (!f || !at) return null
       const adj = adjustFor(S, A, cur.entryIdx, cur.setIdx, [f], 1)
       const v = stepped(adj, f, /Down$/.test(k) ? -1 : 1)
-      const adjustSide = S.wc?.hideSuggestedReps && openSide(row)
+      const adjustSide = openSide(row)
       const revealR = f === 'r' && adj.r?.step > 0 && adj.r.t[adj.r.i] === '' ? blankRepKeys(S, entry, row) : []
       return v == null ? null : { ...base, type: 'adjust', field: f, value: v, ...at,
         ...(adjustSide ? { adjustSide } : {}),
