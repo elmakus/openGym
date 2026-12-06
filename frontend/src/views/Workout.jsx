@@ -1808,15 +1808,15 @@ function ActiveWorkout() {
   // so switching it off again leaves the numbers this session should count at. Counting one
   // exercise again also ends "the whole workout" from the header ⋮ (lib/session-noprog.js).
   const setNoProg = (idx, on) => update(s => setEntryNoProg(s.active, idx, on))
-  // A deload or rehab routine keeps its own exercises out (RoutineEdit). That is the routine's
-  // setting, so its entries get the marker but no switch.
   const routineKeepsOut = e => !!e?.rid && S.routines.some(r => r.id === e.rid && r.excludeFromProgression === true)
+  // A deload-week prescription or an excluded routine owns its marker; neither is a manual switch.
+  const planKeepsOut = e => e?.plan?.kind === 'deloadweek' || routineKeepsOut(e)
   // The same for the whole session from the header ⋮ (Discord, asierlama: "exclude the current
   // workout" on an injury day): every exercise gets the marker, and one added later joins them.
-  // Absent when a deload or rehab routine already keeps every exercise out, since nothing is left
-  // for the switch to change. Off counts them all again, apart from those.
+  // Absent when every routine slot is already excluded. Off counts the exercises again except
+  // those kept out by their routine or their deload-week prescription.
   const noProgSwitchable = !A.entries.length || A.entries.some(e => !routineKeepsOut(e))
-  const toggleSessionNoProg = () => update(s => setSessionNoProg(s.active, !sessionNoProg(s.active), routineKeepsOut))
+  const toggleSessionNoProg = () => update(s => setSessionNoProg(s.active, !sessionNoProg(s.active), planKeepsOut))
   // Warm-ups added in the session, and the rest or note edited on the exercise's settings sheet
   // from inside it, belong to this session only: the routine is the plan, and finishing never
   // edits it (lib/session-routines.js). This is the explicit way to keep them — an item in the
@@ -1918,7 +1918,7 @@ function ActiveWorkout() {
     onStartTimed: (i, onFocusProgress) => startTimed(idx, i, onFocusProgress),
     onProgressionSettings: editing ? null : () => openProgressionSettings(idx),
     onRest: editing ? null : () => openExerciseRest(idx),
-    onNoProg: routineKeepsOut(A.entries[idx]) ? null : on => setNoProg(idx, on),
+    onNoProg: planKeepsOut(A.entries[idx]) ? null : on => setNoProg(idx, on),
     routineUpdate: routineUpdateFor(idx),
   })
   const selectFocusEntry = idx => update(s => { if (s.active) s.active.cur = idx })
@@ -2238,6 +2238,7 @@ function ActiveWorkout() {
         activeEntry.target = built.target
         activeEntry.plan = built.plan
         activeEntry.planned = built.planned
+        if (built.plan.kind === 'deloadweek') activeEntry.noProg = true
         if (built.carried) activeEntry.carried = true
         else delete activeEntry.carried
         activeEntry.sets = [...doneWarm, ...freshWarm.slice(doneWarm.length), ...doneWork, ...openWork]
