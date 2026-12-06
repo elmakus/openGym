@@ -1125,24 +1125,19 @@ describe('progression guidance', () => {
       .toContain('Linear progression · Every rep last time. 2.5 kg more.')
   })
 
-  it.each([null, { rirMin: 0, rirMax: 2 }])('shows the frozen ADP goal and limit reason (%j)', async goal => {
+  it('shows the ADP limit reason', async () => {
     await mount([exercise('plain-bench', [false], {
-      target: { mode: 'reps', sets: 1, reps: 10, rirMin: 1, rirMax: 4 },
-      planned: { sets: 1, reps: 10, policy: 'adp', adpGoal: goal },
+      target: { mode: 'reps', sets: 1, reps: 10 },
+      planned: { sets: 1, reps: 10, policy: 'adp' },
       plan: { policy: 'adp', kind: 'hold', why: ['No heavier weight is available.'] },
-    })], 0, { targetRirEnabled: goal == null })
-    // A single open row is the first work set: upper aim, not the whole range.
-    expect(container.textContent.includes('Target RIR 2')).toBe(goal != null)
-    expect(container.textContent).not.toContain('Target RIR 0–2')
-    expect(container.textContent).not.toContain('Target RIR 1–4')
+    })])
     expect(container.querySelector('.progline').textContent).toContain('No heavier weight is available.')
   })
-  it('shows a fractional slot target alongside the programme RPE aim', async () => {
+  it('shows the programme RPE aim', async () => {
     await mount([exercise('plain-bench', [false], {
-      planned: { sets: 1, reps: 10, rirMin: 1.25, rirMax: 9.9 },
+      planned: { sets: 1, reps: 10 },
       plan: { kind: 'programme', why: ['Week 1'], prog: { rpe: 7 } },
-    })], 0, { targetRirEnabled: true, effort: 'rpe' })
-    expect(container.textContent).toContain('Target RPE 0.1–8.75')
+    })], 0, { effort: 'rpe' })
     expect(container.querySelector('.progline').textContent).toContain('aim for RPE 7')
   })
 
@@ -1315,31 +1310,6 @@ describe('progression settings rebuild the rows like a session start', () => {
     expect(saved.planned).toEqual({ sets: 2, reps: 10, weight: 40 })
   })
 
-  it('editing or clearing only target RIR keeps all logged and manually entered rows', async () => {
-    const entry = exercise('plain-bench', [true, false], {
-      plan, target: { mode: 'reps', sets: 2, reps: 15, weight: 42.5 },
-      planned: { sets: 2, reps: 15, weight: 40 },
-      sets: [{ w: 42.5, r: 12, rir: 0, done: true }, { w: 45, r: 7, done: false }]
-    })
-    await mount([entry], 0, { targetRirEnabled: true })
-    const before = structuredClone(mocks.S.active.entries[0])
-    await pressProgression()
-    const [, opened, save] = mocks.exConfigSheet.mock.calls.at(-1)
-    await act(async () => { save({ ...opened, rirMin: 0, rirMax: 2 }, { targetRirOnly: true }) })
-    const after = mocks.S.active.entries[0]
-    expect(after.sets).toEqual(before.sets)
-    expect(after.plan).toEqual(before.plan)
-    expect(after.target).toEqual({ ...before.target, rirMin: 0, rirMax: 2 })
-    expect(after.planned).toEqual({ ...before.planned, rirMin: 0, rirMax: 2 })
-    await rerender()
-    expect(container.textContent).toContain('Target RIR 0–2')
-    await pressProgression()
-    const [, cfg, clear] = mocks.exConfigSheet.mock.calls.at(-1)
-    const { rirMin, rirMax, ...rest } = cfg
-    await act(async () => { clear(rest, { targetRirOnly: true }) })
-    expect(mocks.S.active.entries[0]).toEqual(before)
-  })
-
   it('carries last session\'s reps when the profile starts from the last session', async () => {
     const saved = await saveTen({ workouts: history, startFrom: 'last' })
     expect(saved.sets.map(s => s.r)).toEqual([15, 15])
@@ -1367,7 +1337,7 @@ describe('progression settings keep manual open work rows', () => {
   const ADP = { mode: 'reps', sets: 3, reps: 12, repsMin: 8, weight: 50, prog: 'adp' }
   const adpEntry = sets => exercise('0025', [], {
     target: ADP,
-    planned: { policy: 'adp', reps: 12, repsMin: 8, weight: 50, adpGoal: null, first: true },
+    planned: { policy: 'adp', reps: 12, repsMin: 8, weight: 50, first: true },
     plan: { policy: 'adp', kind: 'hold', weight: 50, why: ['Hold'] },
     sets,
   })
@@ -1404,7 +1374,7 @@ describe('progression settings keep manual open work rows', () => {
     } }
     await mount([exercise('0190', [], {
       target: { mode: 'reps', sets: 2, reps: 24, repsMin: 16, weight: 20, side: true, prog: 'adp' },
-      planned: { policy: 'adp', reps: 24, repsMin: 16, weight: 20, adpGoal: null, first: true },
+      planned: { policy: 'adp', reps: 24, repsMin: 16, weight: 20, first: true },
       plan: { policy: 'adp', kind: 'hold', weight: 20, why: ['Hold'] },
       sets: [
         { w: 20, r: 26, done: true, adpAnchor: true, sides: { L: { w: 20, r: 14, done: true }, R: { w: 20, r: 12, done: true } } },
@@ -3506,7 +3476,7 @@ describe('per-side effort completion', () => {
   it('replaces the selected limb rating without touching its partner', async () => {
     await mount([exercise('0190', [false], {
       target: { mode: 'reps', side: true, reps: 16, weight: 20, bodyweight: false, prog: 'adp' },
-      planned: { policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 } },
+      planned: { policy: 'adp' },
       sets: [{ w: 20, r: 16, done: false, sides: {
         L: { w: 20, r: 8, done: true, rir: 0 },
         R: { w: 20, r: 8, done: false, rir: 1 },

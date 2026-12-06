@@ -125,8 +125,7 @@ const slim = (e, ...keys) => { const o = { ...e }; for (const k of keys) delete 
 // A routine's row as the watch reads it: a missing key is null or no, so nulls and noes stay home
 // (the bridges leave nulls out anyway; counted here they cost a long routine its exercises).
 const leanRow = row => Object.fromEntries(Object.entries(row || {}).filter(([, v]) => v != null && v !== false))
-const nameOnly = r => ({ routineIds: r.routineIds || [], name: r.name || '', entries: [],
-  ...(typeof r.adpTargetRirEnabled === 'boolean' ? { adpTargetRirEnabled: r.adpTargetRirEnabled } : {}) })
+const nameOnly = r => ({ routineIds: r.routineIds || [], name: r.name || '', entries: [] })
 // A running workout's exercise as the watch reads it: the same lean rows (a set not done and not a
 // warm-up goes without `done: false`, `warmup: false`, `sec: null`), and the exercise without its
 // nulls and noes, without `mode` when it is reps and without `step` when it is the watch's own

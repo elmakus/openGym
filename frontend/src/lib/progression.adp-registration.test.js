@@ -6,13 +6,12 @@ import { buildSessionEntries } from './session-start.js'
 
 const BENCH = '0025'
 const BODYWEIGHT = '0001'
-const GOAL = { rirMin: 0, rirMax: 2 }
 const cfg = (patch = {}) => ({ id: BENCH, prog: 'adp', sets: 3, reps: 12, repsMin: 8, weight: 50, ...patch })
 const state = (extra = {}) => ({ unit: 'kg', exWeights: {}, routines: [], workouts: [], week: {}, dayPlan: {}, ...extra })
 const workout = (rows, patch = {}) => ({ d: '2026-01-01', entries: [{
   id: BENCH,
   target: { sets: 3, reps: 12, repsMin: 8, weight: 50 },
-  planned: { policy: 'adp', sets: 3, reps: 12, repsMin: 8, weight: 50, adpGoal: GOAL },
+  planned: { policy: 'adp', sets: 3, reps: 12, repsMin: 8, weight: 50 },
   sets: rows,
   ...patch,
 }] })
@@ -32,7 +31,7 @@ describe('ADP native policy registration', () => {
   })
 
   it('keeps working on a supported loaded first set', () => {
-    const S = state({ targetRirEnabled: true, workouts: [workout([
+    const S = state({ workouts: [workout([
       { w: 50, r: 12, rir: 2, done: true },
       { w: 50, r: 10, rir: 2, done: true },
       { w: 50, r: 9, rir: 2, done: true },
@@ -41,7 +40,7 @@ describe('ADP native policy registration', () => {
   })
 
   it('falls back to off, without an ADP plan, on unsupported exercises and set plans', () => {
-    const S = state({ targetRirEnabled: true, workouts: [workout([{ w: 50, r: 12, rir: 2, done: true }])] })
+    const S = state({ workouts: [workout([{ w: 50, r: 12, rir: 2, done: true }])] })
     const unsupported = [
       { ...cfg({ id: BODYWEIGHT, weight: 0 }) },
       { ...cfg(), backoff: true },
@@ -50,26 +49,10 @@ describe('ADP native policy registration', () => {
       { ...cfg(), bands: ['red'] },
     ]
     for (const c of unsupported) expect(nextPrescription(S, c, null)).toMatchObject({ policy: 'off', kind: 'off' })
-    const [entry] = buildSessionEntries(state({ targetRirEnabled: true }), {
+    const [entry] = buildSessionEntries(state(), {
       id: 'r', name: 'Bodyweight', prog: 'adp', ex: [{ id: BODYWEIGHT, sets: 3, reps: 12, weight: 0 }],
     })
     expect(entry.planned.policy).toBe('off')
-    expect(entry.planned).not.toHaveProperty('adpGoal')
   })
 
-  it('does not enable Target RIR or inject a default pair into the plan', () => {
-    const routine = {
-      id: 'r', name: 'ADP', prog: 'adp',
-      ex: [{ id: BENCH, sets: 3, reps: 12, repsMin: 8, weight: 50 }],
-    }
-    const simplified = buildSessionEntries(state({ targetRirEnabled: false }), routine)[0]
-    expect(simplified.planned).toMatchObject({ policy: 'adp', adpGoal: null })
-    expect(routine.ex[0]).not.toHaveProperty('rirMin')
-    expect(routine.ex[0]).not.toHaveProperty('rirMax')
-
-    const full = buildSessionEntries(state({ targetRirEnabled: true }), routine)[0]
-    expect(full.planned).toMatchObject({ policy: 'adp', adpGoal: GOAL })
-    expect(routine.ex[0]).not.toHaveProperty('rirMin')
-    expect(routine.ex[0]).not.toHaveProperty('rirMax')
-  })
 })

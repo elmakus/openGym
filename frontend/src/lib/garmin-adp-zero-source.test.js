@@ -21,7 +21,7 @@ describe('the Garmin watch sends zeroEntered only with actual zero evidence', ()
     expect(m[1].split(',').map(s => s.trim().replace(/"/g, ''))).toEqual(EV_KEYS)
     // Personal22's blankR keeps the released 19th place; ADP's fields are appended after it
     expect(EV_KEYS[19]).toBe('blankR')
-    expect(EV_KEYS.slice(20)).toEqual(['zeroEntered', 'unit', 'adpTargetRirEnabled'])
+    expect(EV_KEYS.slice(20)).toEqual(['zeroEntered', 'unit'])
     // the fields before it keep their places (PLACES and the pair encoding in Core.mc)
     expect(EV_KEYS.slice(0, 9)).toEqual(['id', 'type', 'at', 'wid', 'exId', 'entryIdx', 'setIdx', 'w', 'r'])
     expect(EV_KEYS[16]).toBe('restEnd')
@@ -143,7 +143,7 @@ it('reads released Personal22 and upstream packed outboxes at their old places, 
   const sparse = [...base, -19, true]
   expect(unpack(sparse)).toMatchObject({ blankR: true })
   const newer = [...base, -19, true, -20, true, -21, 'kg', -22, false]
-  expect(unpack(newer)).toMatchObject({ blankR: true, zeroEntered: true, unit: 'kg', adpTargetRirEnabled: false })
+  expect(unpack(newer)).toMatchObject({ blankR: true, zeroEntered: true, unit: 'kg' })
 })
 
 it('preserves the captured load when a newer snapshot changes the display unit', () => {

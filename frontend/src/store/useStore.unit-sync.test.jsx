@@ -125,9 +125,9 @@ describe('converting the unit while another device logs in the old one', () => {
 
 describe('ADP live recommendation during inventory sync', () => {
   it.each(['pull', 'conflict', 'profile'])('settles a newer rack through the real %s sync path', async path => {
-    const active = { id: 'run', d: TODAY, start: 5, adpTargetRirEnabled: true, entries: [{
+    const active = { id: 'run', d: TODAY, start: 5, entries: [{
       id: '0289', target: { reps: 12, repsMin: 8, inc: 2.5 }, planned: {
-        policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 }, reps: 12, repsMin: 8,
+        policy: 'adp', reps: 12, repsMin: 8,
       }, sets: [
         { sid: 'a', w: 50, r: 14, rir: 2, done: true, at: 10, adpAnchor: true },
         { sid: 'b', w: 55, r: 12, done: false, adpWeight: { before: 50, after: 55 } },
@@ -163,9 +163,9 @@ describe('ADP live recommendation during inventory sync', () => {
 
 
 it('ADP conflict with a simultaneous unit and rack change re-derives the unfinished load', async () => {
-  const active = { id: 'run', d: TODAY, start: 5, adpTargetRirEnabled: true, entries: [{
+  const active = { id: 'run', d: TODAY, start: 5, entries: [{
     id: '0289', target: { reps: 12, repsMin: 8, inc: 2.5 }, planned: {
-      policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 }, reps: 12, repsMin: 8,
+      policy: 'adp', reps: 12, repsMin: 8,
     }, sets: [
       { sid: 'a', w: 50, r: 14, rir: 2, done: true, at: 10, adpAnchor: true },
       { sid: 'b', w: 55, r: 12, done: false, adpWeight: { before: 50, after: 55 } },

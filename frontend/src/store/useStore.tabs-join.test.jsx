@@ -213,9 +213,9 @@ describe('two tabs of one browser keep each other\'s changes', () => {
 })
 
 it.each(['older', 'current', 'stale-recommendation'])('ADP settles a %s tab’s saved rack before displaying inherited recommendations', async version => {
-  const active = { id: 'run', d: '2026-12-04', start: 5, adpTargetRirEnabled: true, entries: [{
+  const active = { id: 'run', d: '2026-12-04', start: 5, entries: [{
     id: '0289', target: { reps: 12, repsMin: 8, inc: 2.5 }, planned: {
-      policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 }, reps: 12, repsMin: 8,
+      policy: 'adp', reps: 12, repsMin: 8,
     }, sets: [
       { sid: 'a', w: 50, r: 14, rir: 2, done: true, at: 10, adpAnchor: true },
       { sid: 'b', w: 55, r: 12, done: false, adpWeight: { before: 50, after: 55 } },

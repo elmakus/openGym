@@ -69,6 +69,31 @@ describe('exercise settings in a live workout', () => {
     expect(onSave).toHaveBeenCalledTimes(1)
   })
 
+  it('Done confirms the current live configuration even without an edit', () => {
+    const onSave = vi.fn()
+    exConfigSheet(ex, cfg, onSave, null, null, null, null, undefined, { keepOnClose: true, freestyle: 'edit' })
+    const view = render(useUI.getState().sheets.at(-1))
+    act(() => button(view.host, 'Done').click())
+    expect(onSave).toHaveBeenCalledTimes(1)
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining(cfg))
+  })
+
+  it('Done does not save a live change that was undone', () => {
+    const onSave = vi.fn()
+    const { restSec, ...defaultRest } = cfg
+    exConfigSheet(ex, defaultRest, onSave, null, null, null, null, undefined, { keepOnClose: true })
+    const sheet = useUI.getState().sheets.at(-1)
+    const view = render(sheet)
+    const chooseRest = label => {
+      act(() => restRow(view.host).click())
+      pick(render(useUI.getState().sheets.at(-1)).host, label)
+    }
+    chooseRest('No timer')
+    chooseRest('Default')
+    act(() => button(view.host, 'Done').click())
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
   it('elsewhere, closing without the button still leaves the slot as it was', () => {
     const onSave = vi.fn()
     exConfigSheet(ex, cfg, onSave)

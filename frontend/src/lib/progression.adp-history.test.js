@@ -11,9 +11,8 @@ const LIFT = EXDB.find(e => e.eq === 'barbell' && !isAssisted(e.id)).id
 const BELL = EXDB.find(e => e.eq === 'dumbbell' && !isAssisted(e.id) && !/\b(one|single)[- ]?(arm|hand)\b/i.test(e.n)).id
 const CABLE = EXDB.find(e => e.eq === 'cable' && !isAssisted(e.id)).id
 
-const GOAL = { rirMin: 0, rirMax: 2 }
 const adp = (patch = {}) => ({ id: LIFT, prog: 'adp', sets: 3, reps: 12, repsMin: 8, weight: 50, ...patch })
-const plan = (patch = {}) => ({ policy: 'adp', sets: 3, reps: 12, repsMin: 8, weight: 50, adpGoal: GOAL, ...patch })
+const plan = (patch = {}) => ({ policy: 'adp', sets: 3, reps: 12, repsMin: 8, weight: 50, ...patch })
 const target = (patch = {}) => ({ sets: 3, reps: 12, repsMin: 8, weight: 50, ...patch })
 const row = (w, r, patch = {}) => ({ w, r, done: true, rir: 2, ...patch })
 
@@ -24,7 +23,7 @@ function workout(d, entries, patch = {}) {
   return { d, entries, ...patch }
 }
 function state(workouts, patch = {}) {
-  return { unit: 'kg', targetRirEnabled: true, workouts, ...patch }
+  return { unit: 'kg', workouts, ...patch }
 }
 const routine = (id, patch = {}) => ({ id, ex: [adp(patch)] })
 
@@ -126,7 +125,7 @@ describe('ADP scoped history identity', () => {
   it('T39/AR-11: a scope change starts from the allowed actual load, both ways, without blocking an unchanged scope', () => {
     const cfg = adp()
     const rout = { id: 'R', ex: [cfg] }
-    const base = { unit: 'kg', targetRirEnabled: true, lastFrom: 'routine', workouts: [], routines: [rout] }
+    const base = { unit: 'kg', lastFrom: 'routine', workouts: [], routines: [rout] }
     const complete = (st, id) => {
       const built = buildSessionEntries(st, rout)[0]
       built.sets[0] = { ...built.sets[0], done: true, r: 12, rir: 2 }
@@ -147,7 +146,7 @@ describe('ADP scoped history identity', () => {
 
   it('keeps Compatible scope identity through the native builder and advances only after the first exposure', () => {
     const rout = { id: 'R', ex: [adp()] }
-    const base = { unit: 'kg', targetRirEnabled: true, lastFrom: 'any', workouts: [], routines: [rout] }
+    const base = { unit: 'kg', lastFrom: 'any', workouts: [], routines: [rout] }
     const complete = (st, id) => {
       const built = buildSessionEntries(st, rout)[0]
       built.sets[0] = { ...built.sets[0], done: true, r: 12, rir: 2 }
@@ -169,7 +168,6 @@ describe('ADP scoped history identity', () => {
     expect(nextAdpPrescription(S, adp({ sets: 5 }), null).weight).toBe(52.5)
     expect(nextAdpPrescription(S, adp({ reps: 15, repsMin: 10 }), null).weight).toBe(50)
     expect(nextAdpPrescription(S, adp({ reps: 15, repsMin: 10, weight: 65 }), null).weight).toBe(65)
-    expect(nextAdpPrescription(S, adp({ rirMin: 1, rirMax: 4 }), null).weight).toBe(50)
   })
 
   it('T44: computes in the pinned exercise unit and reads dumbbell meaning natively', () => {
@@ -184,7 +182,7 @@ describe('ADP scoped history identity', () => {
     expect(viewRow(S, LIFT, { w: storedWeight(S, LIFT, p.weight) }).w).toBe(105)
     expect(S.workouts[0].entries[0].sets[0].w).toBe(stored)
 
-    const bells = { unit: 'kg', targetRirEnabled: true, workouts: [workout('2026-01-01', [entry([row(40, 12)], {
+    const bells = { unit: 'kg', workouts: [workout('2026-01-01', [entry([row(40, 12)], {
       id: BELL,
       planned: plan({ weight: 40 }),
       target: target({ weight: 40, dbLoad: 'total' }),
@@ -195,8 +193,7 @@ describe('ADP scoped history identity', () => {
   })
 })
 
-describe('ADP effort and equipment identity', () => {
-  const old = (goal, patch = {}) => state([workout('2026-01-01', [entry([row(50, 12)], { planned: plan({ ...patch, adpGoal: goal }) })])])
+describe('ADP equipment identity', () => {
 
   it.each([[1.25, 14, 32.25], [1.25, 6, 27.25], [2.5, 14, 32.25]])(
     'keeps the %s kg steps relative to the actual 29.75 × %s', (inc, reps, expected) => {
@@ -204,29 +201,6 @@ describe('ADP effort and equipment identity', () => {
       const built = buildPlannedEntry(S, adp({ inc }), null)
       expect(built.sets.map(r => r.w)).toEqual([expected, expected, expected])
     })
-
-  it('T65: implicit and explicit 0–2 match; another target, mode or an unknown history does not', () => {
-    expect(nextAdpPrescription(old({ rirMin: 0, rirMax: 2 }), adp(), null).weight).toBe(52.5)
-    expect(nextAdpPrescription(old({ rirMin: 0, rirMax: 2 }), adp({ rirMin: 0, rirMax: 2 }), null).weight).toBe(52.5)
-    expect(nextAdpPrescription(old({ rirMin: 1, rirMax: 4 }), adp(), null).weight).toBe(50)
-    expect(nextAdpPrescription(old({ rirMin: 1, rirMax: 4 }), adp({ rirMin: 1, rirMax: 4 }), null).weight).toBe(50)
-    expect(nextAdpPrescription(old(null), adp(), null).weight).toBe(50)
-    const simple = old(null)
-    simple.targetRirEnabled = false
-    expect(nextAdpPrescription(simple, adp(), null).weight).toBe(52.5)
-    const simplified = old({ rirMin: 0, rirMax: 2 })
-    simplified.targetRirEnabled = false
-    expect(nextAdpPrescription(simplified, adp(), null).weight).toBe(50)
-    const unknown = old({ rirMin: 0, rirMax: 2 })
-    delete unknown.workouts[0].entries[0].planned.adpGoal
-    expect(nextAdpPrescription(unknown, adp(), null).weight).toBe(50)
-  })
-
-  it('T65: the recorded numeric rating still decides a matching full-mode exposure', () => {
-    const S = old({ rirMin: 0, rirMax: 2 })
-    S.workouts[0].entries[0].sets[0].rir = 0
-    expect(nextAdpPrescription(S, adp(), null).weight).toBe(50)
-  })
 
   it('chooses the legal upward step when the old load is below the current bar floor', () => {
     const cfg = adp({ id: '0025', weight: 15, inc: 2.5 })
@@ -380,12 +354,10 @@ describe('ADP history native boundaries', () => {
     expect(nextAdpPrescription(weightedS, weightedCfg, null)).toMatchObject({ weight: 25, kind: 'up' })
   })
 
-  it('does not carry an old raise across a target or mode transition', () => {
+  it('does not carry an old raise across a rep-range change', () => {
     const old = state([workout('2026-01-01', [entry([row(50, 14)])])])
     expect(nextAdpPrescription(old, adp(), null).weight).toBe(55)
     expect(nextAdpPrescription(old, adp({ reps: 15, repsMin: 10 }), null).weight).toBe(50)
-    old.targetRirEnabled = false
-    expect(nextAdpPrescription(old, adp(), null).weight).toBe(50)
   })
 
   it('leaves the shared native session records free of ADP entry handles', () => {
@@ -476,12 +448,12 @@ describe('ADP builder preserves a directional limit', () => {
 
 it.each(['routine', 'any'])('chooses the compatible load meaning in one repeated workout (%s)', lastFrom => {
   const cfg = { id: '0289', mode: 'reps', side: true, sets: 3, reps: 16, repsMin: 12, weight: 0, inc: 2.5, prog: 'adp' }
-  const good = { id: cfg.id, rid: 'routine001', target: cfg, planned: { ...cfg, policy: 'adp', adpGoal: { rirMin: 0, rirMax: 2 } },
+  const good = { id: cfg.id, rid: 'routine001', target: cfg, planned: { ...cfg, policy: 'adp' },
     sets: [{ w: 30, r: 16, rir: 2, done: true, sides: { L: { w: 30, r: 8, rir: 2, done: true }, R: { w: 30, r: 8, rir: 2, done: true } } }] }
   const bad = { ...good, target: { ...cfg, side: false }, sets: [{ w: 40, r: 8, rir: 2, done: true }] }
   const routine = { id: 'routine001', name: 'Legs', ex: [cfg] }
   const w = { id: 'history', d: '2026-01-01', routineIds: [routine.id], entries: [good] }
-  const S = { unit: 'kg', targetRirEnabled: true, lastFrom, workouts: [w], routines: [routine] }
+  const S = { unit: 'kg', lastFrom, workouts: [w], routines: [routine] }
   expect(nextAdpPrescription(S, cfg, routine)?.weight).toBe(32.5)
   w.entries = [bad, good]
   expect(nextAdpPrescription(S, cfg, routine)?.weight).toBe(32.5)

@@ -177,11 +177,11 @@ describe('history after a replace', () => {
     expect(work(db).map(s => [s.w, s.r])).toEqual([[35, 8], [35, 8], [35, 8]])
   })
 
-  it.each([false, true])('opens an ADP replacement and backup from their own compatible history (Target RIR: %s)', targetRirEnabled => {
+  it('opens an ADP replacement and backup from their own compatible history', () => {
     const db = { id: DB_BENCH, sets: 3, reps: 12, repsMin: 8, weight: 20 }
     const slot = { ...db, id: BENCH, weight: 50, subs: [DB_BENCH] }
     const routine = { id: 'A', prog: 'adp', ex: [slot] }
-    const st = { ...state(), lastFrom: 'compatible', targetRirEnabled, exWeights: { [DB_BENCH]: { w: 90 } },
+    const st = { ...state(), lastFrom: 'compatible', exWeights: { [DB_BENCH]: { w: 90 } },
       routines: [routine, { id: 'B', prog: 'adp', ex: [db] }] }
     train(st, 'B')
     const start = cfg => buildSessionEntries(st, { ...routine, ex: [cfg] })[0].sets[0].w

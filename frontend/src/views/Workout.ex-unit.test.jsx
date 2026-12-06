@@ -154,7 +154,7 @@ describe('ADP native list weight edits', () => {
   const loads = () => rows().map(r => r.w)
   const mountAdp = () => {
     mount([{ ...entry(BENCH, [work(50), work(50), work(50), work(50)], { reps: 12, repsMin: 8, inc: 2.5 }),
-      planned: { policy: 'adp', reps: 12, repsMin: 8, adpGoal: null } }])
+      planned: { policy: 'adp', reps: 12, repsMin: 8 } }])
   }
   const completeAnchor = r => act(() => useStore.getState().update(s => Object.assign(s.active.entries[0].sets[0], { done: true, r }), false))
   const startAdp = r => { mountAdp(); completeAnchor(r) }

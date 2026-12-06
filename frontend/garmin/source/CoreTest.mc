@@ -550,30 +550,6 @@ module CoreTest {
         return true;
     }
 
-    //! Started here from a ready session with ADP's Target RIR mode: the start carries it
-    //! unchanged (false too), queued and sent again; without it, the start says nothing.
-    (:test)
-    function startCarriesReadyAdpMode(logger as Test.Logger) as Boolean {
-        var s = Core.emptyState();
-        var on = Core.start(s, { "routineIds" => ["r"], "name" => "R", "entries" => [], "adpTargetRirEnabled" => true });
-        Test.assertEqual(on["adpTargetRirEnabled"], true);
-        var off = Core.start(s, { "routineIds" => ["r"], "name" => "R", "entries" => [], "adpTargetRirEnabled" => false });
-        Test.assert(off.hasKey("adpTargetRirEnabled"));
-        Test.assertEqual(off["adpTargetRirEnabled"], false);
-        var back = Core.unpack(Core.pack(off));
-        Test.assertEqual(back["adpTargetRirEnabled"], false);
-        var legacy = Core.start(s, { "routineIds" => ["r"], "name" => "R", "entries" => [] });
-        Test.assert(!legacy.hasKey("adpTargetRirEnabled"));
-        // the iPhone's number for a JSON yes (isTrue): a strict Boolean out
-        var num = Core.start(s, { "routineIds" => ["r"], "name" => "R", "entries" => [], "adpTargetRirEnabled" => 1 });
-        Test.assert(num["adpTargetRirEnabled"] instanceof Lang.Boolean);
-        Test.assertEqual(num["adpTargetRirEnabled"], true);
-        var no = Core.start(s, { "routineIds" => ["r"], "name" => "R", "entries" => [], "adpTargetRirEnabled" => 0 });
-        Test.assert(no.hasKey("adpTargetRirEnabled"));
-        Test.assertEqual(no["adpTargetRirEnabled"], false);
-        return true;
-    }
-
     //! After the last set of an exercise: the next one with a set to do, with a rest first.
     (:test)
     function nextGoesOn(logger as Test.Logger) as Boolean {

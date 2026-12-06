@@ -285,7 +285,6 @@ final class WidgetLogger {
                     else if (st.has("rDraftSid")) ev.put("sid", st.optString("rDraftSid"));
                     String unit = set.optString("unit", lg.optString("unit", ""));
                     if (!unit.isEmpty()) ev.put("unit", unit);
-                    if (set.has("effort")) ev.put("effort", set.getBoolean("effort"));
                     if (set.has("rir") && !set.isNull("rir")) {
                         double rir = set.optDouble("rir", Double.NaN);
                         if (!Double.isNaN(rir)) ev.put("rir", rir);

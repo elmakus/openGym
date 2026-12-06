@@ -31,7 +31,7 @@ beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   bindUI(useUI)
   useUI.setState({ sheets: [] })
-  useStore.setState(s => ({ S: { ...s.S, unit: 'kg', targetRirEnabled: true } }))
+  useStore.setState(s => ({ S: { ...s.S, unit: 'kg' } }))
   document.body.innerHTML = ''
 })
 afterEach(() => { act(() => { mounted.splice(0).forEach(([root, host]) => { root.unmount(); host.remove() }) }) })
@@ -51,16 +51,6 @@ describe('ADP in the exercise progression fields', () => {
     expect(rowNamed(host, 'Back-off sets')).toBeUndefined()
     save(host)
     expect(onSave.mock.calls[0][0]).toMatchObject({ prog: 'adp', reps: 5, repsMin: 3 })
-    expect(onSave.mock.calls[0][0]).not.toHaveProperty('rirMin')
-  })
-
-  it('reopens an ADP slot with both zero Target RIR bounds and saves them unchanged', () => {
-    const onSave = vi.fn()
-    const host = open(bench, { prog: 'adp', reps: 12, repsMin: 8, rirMin: 0, rirMax: 0 }, onSave)
-    expect(host.textContent).toContain('Target RIR')
-    expect(rowNamed(host, 'Target RIR').querySelector('[role="switch"]').getAttribute('aria-checked')).toBe('true')
-    save(host)
-    expect(onSave.mock.calls[0][0]).toMatchObject({ prog: 'adp', reps: 12, repsMin: 8, rirMin: 0, rirMax: 0 })
   })
 
   it('does not offer ADP where there is no external load', () => {

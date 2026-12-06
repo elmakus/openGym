@@ -7,7 +7,7 @@ import { stampAdpAnchor } from './progression.js'
 const state = (side = null) => {
   const actual = { w: 50, r: 12, done: false, adpReps: { manual: true } }
   return { unit: 'kg', active: { id: 'w', entries: [{
-    id: '0025', planned: { policy: 'adp', adpGoal: null, reps: 12, repsMin: 8 },
+    id: '0025', planned: { policy: 'adp', reps: 12, repsMin: 8 },
     sets: [side ? { sid: 'a', w: 50, r: 20, done: false, repEntered: { [side]: true }, sides: {
       L: side === 'L' ? actual : { w: 50, r: 8, done: true },
       R: side === 'R' ? actual : { w: 50, r: 8, done: true },

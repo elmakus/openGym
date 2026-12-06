@@ -37,7 +37,6 @@ import { mediaOf, normalizeMediaRef, cleanUrl, workoutMediaOf } from './lib/medi
 import { syncMedia } from './lib/media-sync.js'
 import LineChart from './components/LineChart.jsx'
 import Stepper from './components/Stepper.jsx'
-import { targetRirOf } from './lib/target-rir.ts'
 import DateField from './components/DateField.jsx'
 import { TypedWorkout } from './components/TypedWorkoutSheet.jsx'
 import { durationSheet } from './components/DurationWheel.jsx'
@@ -2709,8 +2708,6 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
   // Both climb a range: the flat Reps stepper gives way to "Reps from" / "Reps up to".
   const ranged = mode === 'reps' && climbsRange(activePolicy)
   const triple = mode === 'reps' && activePolicy === 'triple'
-  const rirGoal = targetRirOf(c)
-  const lastRir = useRef(null)
   // Keep whatever the other mode already had (sets, weight) and fill only what is missing.
   const setMode = m => setC(x => {
     // Intervals and sets count different things: crossing into or out of cardio starts from the
@@ -2723,20 +2720,12 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
       : next
   })
   // Back in the profile's unit, a number shown and left alone kept exactly as it was stored.
-  const saveAs = out => {
-    const saved = storedTarget(useStore.getState().S, ex.id, out, seedStored)
-    const before = JSON.parse(opened.current)
-    const withoutRir = ({ rirMin, rirMax, ...rest }) => rest
-    if (keepOnClose && dirty.current && JSON.stringify(withoutRir(before)) === JSON.stringify(withoutRir(c))) {
-      if (JSON.stringify(targetRirOf(before)) !== JSON.stringify(targetRirOf(saved))) onSave(saved, { targetRirOnly: true })
-      return
-    }
-    onSave(saved)
-  }
+  const saveAs = out => onSave(storedTarget(useStore.getState().S, ex.id, out, seedStored))
   const save = () => {
     if (progressionStepInvalid) return
     done.current = true
     close()
+    if (keepOnClose && dirty.current && JSON.stringify(c) === opened.current) return
     commitDraft()
   }
   const commitDraft = () => {
@@ -2827,7 +2816,6 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
       // The bands each set starts with (lib/bands.js), only on a band exercise and only when picked.
       const planBands = bandsOn ? setBandsOf({ bands: c.bands }) : []
       const out = { sets, mode: 'reps', reps, weight: Math.max(0, c.weight || 0), ...flags, ...(perSide ? { side: true } : {}), ...prog, ...withNote, ...withWarmups, ...withRest, ...withSetRests, ...withMeant, ...withSubs, ...(planBands.length ? { bands: planBands } : {}) }
-      Object.assign(out, useStore.getState().S.targetRirEnabled === true ? rirGoal : targetRirOf(JSON.parse(opened.current)))
       const tempo = normalizeTempo(c.tempo)
       if (tempo) out.tempo = tempo
       // The list is the prescription; sets and reps follow it, so everything that reads the
@@ -2974,26 +2962,6 @@ function ExConfig({ ex, existing, onSave, onDelete, onReplace, close, routine, i
     {c.intensifier?.type === 'restpause' && <div className="small dim" style={{ marginTop: -10, marginBottom: 18 }}>
       {t('Rest-pause always trains as one warm-up set at this rep count, then one rest-pause work set. "Sets" isn’t used here.')}
     </div>}
-    {live.targetRirEnabled === true && mode === 'reps' && <>
-      <div className="sect-b" style={{ marginBottom: 8 }}>
-        <Row icon="gauge" iconTint="var(--purple)" title={t('Target RIR')}>
-          <Switch aria-label={t('Target RIR')} checked={!!rirGoal}
-            onChange={on => {
-              if (!on) lastRir.current = rirGoal
-              setC(x => {
-                const { rirMin, rirMax, ...rest } = x
-                return on ? { ...rest, ...(lastRir.current || { rirMin: 0, rirMax: 2 }) } : rest
-              })
-            }} />
-        </Row>
-      </div>
-      {rirGoal && <div className="row cfgrow" style={{ marginBottom: 18 }}>
-        <Stepper label={t('From')} of={t('Target RIR')} value={rirGoal.rirMin} step={EFFORT.rir.step} min={0} max={rirGoal.rirMax} keepOnBlank
-          onChange={v => setC(x => ({ ...x, rirMin: Math.max(0, Math.min(x.rirMax, v)) }))} />
-        <Stepper label={t('To')} of={t('Target RIR')} value={rirGoal.rirMax} step={EFFORT.rir.step} min={rirGoal.rirMin} max={10} keepOnBlank
-          onChange={v => setC(x => ({ ...x, rirMax: Math.min(10, Math.max(x.rirMin, v)) }))} />
-      </div>}
-    </>}
     {/* Planned warm-ups: the session used to start at the work weight and you added every
         warm-up by hand, every time. Rest-pause is excluded because it builds its own warm-up
         row, and cardio because an interval plan has no load to ramp. */}
@@ -4145,10 +4113,8 @@ function dailyCheckinSheet(routineIds, opts) {
 }
 // `opts` from the Apple Watch (lib/watch-sync.js): a session started there keeps the watch's id,
 // so the sets ticked on it find it, and its start time, however late the phone hears of it.
-export function beginWorkout(routineIds, bw, { id = null, start = null, lead = null, lighter = null, adpTargetRirEnabled } = {}) {
-  const current = S()
-  const captured = typeof adpTargetRirEnabled === 'boolean'
-  const st = captured ? { ...current, targetRirEnabled: adpTargetRirEnabled } : current
+export function beginWorkout(routineIds, bw, { id = null, start = null, lead = null, lighter = null } = {}) {
+  const st = S()
   // The leftovers keep their own routine's `rid`, so the history reads them back per routine;
   // the session stays today's (routineIds), so the plan and the queue count today only.
   const first = leadEntries(st, lead)
@@ -4164,7 +4130,6 @@ export function beginWorkout(routineIds, bw, { id = null, start = null, lead = n
       routineIds: rids,
       name: routines.length ? deriveSessionName(routines.map(r => r.name)) : first.length ? deriveSessionName(lead.routines.map(r => r.name)) : t('Freestyle'),
       bw: bw || null, cur: 0, entries,
-      ...(captured ? { adpTargetRirEnabled } : {}),
       // Snapshot the layout at start so the header ⋮ can change it for this session only —
       // changing the saved default (Settings → Workout view) mid-session leaves it alone.
       workoutView: st.workoutView || 'cards',

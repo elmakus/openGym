@@ -173,7 +173,7 @@ describe('hidden reps in the mounted workout', () => {
   const step = () => act(() => reps().closest('.stp').querySelector('button').click())
   const configure = adp => act(() => useStore.getState().update(s => {
     Object.assign(s.wc, { hideSuggestedReps: true, hideSuggestedRepsWidgets: true, hideSuggestedRepsWatches: true })
-    if (adp) s.active.entries[0].planned = { policy: 'adp', reps: 10, repsMin: 6, adpGoal: null }
+    if (adp) s.active.entries[0].planned = { policy: 'adp', reps: 10, repsMin: 6 }
   }))
 
   it.each(['phone', 'live card'])('reveals the first repeated slot from the %s', surface => {
@@ -296,7 +296,7 @@ describe('ADP per-limb completion times on the mounted workout', () => {
   const load = sets => act(() => useStore.getState().update(s => {
     s.active.entries = [{
       id: '0190', target: { sets: sets.length, reps: 24, repsMin: 16, weight: 20, side: true },
-      planned: { policy: 'adp', reps: 24, repsMin: 16, weight: 20, adpGoal: null }, sets,
+      planned: { policy: 'adp', reps: 24, repsMin: 16, weight: 20 }, sets,
     }]
   }))
   const tick = (id, setIdx, side, at, extra = {}) => act(() => applyEvents([{
@@ -370,11 +370,10 @@ describe('ADP per-limb completion times on the mounted workout', () => {
   })
 })
 
-describe('ADP logging-time effort through the mounted workout', () => {
+describe('ADP watch and live edits through the mounted workout', () => {
   const configure = () => act(() => useStore.getState().update(s => {
-    s.targetRirEnabled = true
     s.effort = 'rir'
-    s.active.entries[0].planned = { policy: 'adp', reps: 8, repsMin: 6, adpGoal: { rirMin: 0, rirMax: 2 } }
+    s.active.entries[0].planned = { policy: 'adp', reps: 8, repsMin: 6 }
   }))
   const row = () => useStore.getState().S.active.entries[0].sets[0]
 
@@ -422,14 +421,6 @@ describe('ADP logging-time effort through the mounted workout', () => {
     expect(row()).toMatchObject({ done: true, at: now + 1000, r: 9 })
   })
 
-  it('records the in-app live action setting at the tap, not when delivered', () => {
-    configure()
-    const ev = liveActionEvent('log', useStore.getState().S)
-    act(() => useStore.getState().update(s => { s.effort = 'none' }))
-    act(() => applyLiveEvents([ev], useStore.getState))
-    expect(row()).toMatchObject({ done: true, adpEffort: true })
-  })
-
   it('does not turn an unproven modern live zero adjustment into explicit evidence', () => {
     configure()
     const sid = row().sid
@@ -443,18 +434,12 @@ describe('ADP logging-time effort through the mounted workout', () => {
     expect(row().adpZero).toBe(true)
   })
 
-  it('does not infer an offline watch setting from the enabled phone setting', () => {
-    configure()
-    act(() => applyEvents([{ id: 'adp-offline', type: 'setDone', wid: 'w-watch', exId: '0025', entryIdx: 0, setIdx: 0, w: 60, r: 8 }], useStore.getState))
-    expect(row().done).toBe(true)
-    expect(row()).not.toHaveProperty('adpEffort')
-  })
 })
 
 describe('ADP explicit zero in mounted watch replay', () => {
   it('accepts a proven zero, not a default zero, and clears it on a newer positive edit', () => {
     act(() => useStore.getState().update(s => {
-      s.active.entries[0].planned = { policy: 'adp', reps: 8, repsMin: 6, adpGoal: null }
+      s.active.entries[0].planned = { policy: 'adp', reps: 8, repsMin: 6 }
     }))
     const row = () => useStore.getState().S.active.entries[0].sets[0]
     const send = (id, extra) => act(() => applyEvents([{ id, type: 'setDone', wid: 'w-watch', exId: '0025', entryIdx: 0, setIdx: 0, w: 0, r: 8, ...extra }], useStore.getState))
@@ -470,7 +455,7 @@ describe('ADP explicit zero in mounted watch replay', () => {
 describe('ADP load evidence in the mounted set list', () => {
   it('records typed zero, not blank, and does not mark a different policy', () => {
     act(() => useStore.getState().update(s => {
-      s.active.entries[0].planned = { policy: 'adp', reps: 8, repsMin: 6, adpGoal: null }
+      s.active.entries[0].planned = { policy: 'adp', reps: 8, repsMin: 6 }
     }))
     const row = () => useStore.getState().S.active.entries[0].sets[0]
     const type = value => act(() => {
@@ -499,7 +484,7 @@ describe('ADP intended zero through the real store', () => {
     s.active.entries[0] = {
       id: '0841',
       target: { sets: 3, reps: 12, repsMin: 8, weight: 5, inc: 2.5 },
-      planned: { policy: 'adp', reps: 12, repsMin: 8, adpGoal: null },
+      planned: { policy: 'adp', reps: 12, repsMin: 8 },
       sets: [{ w: 5, r: 6, done: true, at: 1000 }, { w: 5, r: 12, done: false }, { w: 5, r: 12, done: false }],
     }
   }))
@@ -545,23 +530,22 @@ describe('ADP intended zero through the real store', () => {
     setup()
     act(() => useStore.getState().update(s => {
       s.active.entries[0].sets[1] = { w: 0, r: 12, done: false, sides: {
-        L: { w: 0, r: 6, done: true, adpZero: true, adpEffort: true },
+        L: { w: 0, r: 6, done: true, adpZero: true },
         R: { w: 0, r: 6, done: false, adpZero: true },
       } }
     }))
     const before = structuredClone(rows()[1])
     tick('widget', {})
-    expect(rows()[1].sides.L).toMatchObject({ w: 0, r: 6, done: true, adpZero: true, adpEffort: true })
+    expect(rows()[1].sides.L).toMatchObject({ w: 0, r: 6, done: true, adpZero: true })
     expect(rows()[1]).toEqual(before)
   })
-  it('a native replacement of a phone tick must not inherit its logging-time effort', () => {
+  it('a newer native tick updates the numbers and retains the logged failure', () => {
     setup()
     act(() => useStore.getState().update(s => {
-      Object.assign(s.active.entries[0].sets[0], { adpEffort: true, failure: true, at: 1000 })
+      Object.assign(s.active.entries[0].sets[0], { failure: true, at: 1000 })
     }))
     act(() => applyEvents([{ id: 'replace', type: 'setDone', wid: 'w-watch', exId: '0841', entryIdx: 0, setIdx: 0, w: 5, r: 8, at: 2000, unit: 'kg' }], useStore.getState))
-    expect(rows()[0]).toMatchObject({ done: true, w: 5, r: 8 })
-    expect(rows()[0]).not.toHaveProperty('adpEffort')
+    expect(rows()[0]).toMatchObject({ done: true, w: 5, r: 8, failure: true })
   })
 })
 
@@ -571,7 +555,7 @@ describe('ADP watch facts with a missing number', () => {
     s.active.entries[0] = {
       id: '0841',
       target: { sets: 2, reps: 12, repsMin: 8, weight: 5, inc: 2.5 },
-      planned: { policy: 'adp', reps: 12, repsMin: 8, adpGoal: null },
+      planned: { policy: 'adp', reps: 12, repsMin: 8 },
       sets: [{ w: 5, r: 12, done: false }, { w: 5, r: 12, done: false }],
     }
   }))
@@ -651,7 +635,7 @@ describe('ADP watch facts with a missing number', () => {
       s.active.entries[0] = {
         id: '0190',
         target: { sets: 1, reps: 16, repsMin: 12, weight: 20, inc: 2.5, side: true },
-        planned: { policy: 'adp', reps: 16, repsMin: 12, adpGoal: null },
+        planned: { policy: 'adp', reps: 16, repsMin: 12 },
         sets: [{ w: 20, r: 16, done: false, sides: { L: { w: 20, r: 8, done: false }, R: { w: 20, r: 8, done: false } } }],
       }
     }))
@@ -674,7 +658,7 @@ describe('ADP mounted delayed unit and shape', () => {
   const row = () => useStore.getState().S.active.entries[0].sets[0]
   const setup = () => act(() => useStore.getState().update(s => {
     s.unit = 'lb'
-    s.active.entries[0].planned = { policy: 'adp', reps: 8, repsMin: 6, adpGoal: null }
+    s.active.entries[0].planned = { policy: 'adp', reps: 8, repsMin: 6 }
   }))
   const send = extra => act(() => applyEvents([{ id: 'unit-test', type: 'setDone', wid: 'w-watch', exId: '0025', entryIdx: 0, setIdx: 0, w: 50, r: 8, ...extra }], useStore.getState))
   it('converts a delayed kg tick after the profile changed to lb', () => {
@@ -700,7 +684,7 @@ describe('ADP mounted delayed unit and shape', () => {
 
 it('does not let a newer unitless watch correction replace verified mounted ADP facts', () => {
   act(() => useStore.getState().update(s => {
-    s.active.entries[0].planned = { policy: 'adp', reps: 12, repsMin: 8, adpGoal: null }
+    s.active.entries[0].planned = { policy: 'adp', reps: 12, repsMin: 8 }
   }))
   const row = () => useStore.getState().S.active.entries[0].sets[0]
   const send = (id, fields) => act(() => applyEvents([{ id, type: 'setDone', wid: 'w-watch', exId: '0025', entryIdx: 0, setIdx: 0, ...fields }], useStore.getState))

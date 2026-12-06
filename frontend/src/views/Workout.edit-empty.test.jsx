@@ -73,7 +73,7 @@ afterEach(() => {
 it('saves a re-entered ADP zero as a fact only on a completed row', () => {
   const entry = done('0841', 0)
   entry.target.sets = 2
-  entry.planned = { ...entry.target, policy: 'adp', adpGoal: null }
+  entry.planned = { ...entry.target, policy: 'adp' }
   entry.sets.push({ w: 0, r: 5, done: false })
   renderEditor({ entries: [entry] })
   const fields = container.querySelectorAll('.stp.w input')

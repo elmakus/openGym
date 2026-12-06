@@ -88,10 +88,6 @@ describe('insertRowAt (undo of a removed set)', () => {
   })
 })
 
-it('does not copy logging-time ADP effort evidence to an unticked set', () => {
-  expect(copyRowAt([{ w: 60, r: 8, done: true, adpEffort: true }], 0)[1]).not.toHaveProperty('adpEffort')
-})
-
 it('does not copy factual zero evidence to a new ADP set', () => {
   expect(copyRowAt([{ w: 0, r: 8, done: true, adpZero: true }], 0)[1]).not.toHaveProperty('adpZero')
 })

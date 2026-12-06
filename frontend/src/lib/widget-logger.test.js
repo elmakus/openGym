@@ -297,12 +297,11 @@ describe('ADP native provenance in widget logging', () => {
     })
   })
 
-  it('applies a numeric RIR or RPE instead of a logging-time flag, preferring RIR', () => {
-    const st = store(S({ id: 'w1', entries: [entry('0017', [set({ sid: 'e1', adpEffort: true })], { planned: { policy: 'adp' } })] }))
+  it('applies a numeric rating, preferring RIR over RPE', () => {
+    const st = store(S({ id: 'w1', entries: [entry('0017', [set({ sid: 'e1' })], { planned: { policy: 'adp' } })] }))
     W.applyWidgetEvents([{ id: 'e1', type: 'setDone', wid: 'w1', exId: '0017', entryIdx: 0, setIdx: 0, sid: 'e1', w: 20, r: 8, rir: 1.5, rpe: 8, at: 1 }], () => st)
     expect(st.S.active.entries[0].sets[0]).toMatchObject({ done: true, rir: 1.5 })
     expect(st.S.active.entries[0].sets[0]).not.toHaveProperty('rpe')
-    expect(st.S.active.entries[0].sets[0]).not.toHaveProperty('adpEffort')
   })
 })
 
@@ -327,7 +326,7 @@ describe('ADP zero evidence in widget replay', () => {
 })
 
 it('rejects a combined widget tick even if one ADP limb was already logged', () => {
-  const before = { w: 20, r: 8, done: true, rir: 1, adpEffort: true }
+  const before = { w: 20, r: 8, done: true, rir: 1 }
   const row = { w: 20, r: 16, done: false, sides: { L: before, R: { w: 5, r: 8, done: false } } }
   const s = S({ id: 'w1', entries: [entry('0017', [row], { planned: { policy: 'adp' }, target: { side: true } })] })
   W.applyWidgetSet(s, { id: 's', type: 'setDone', wid: 'w1', exId: '0017', entryIdx: 0, setIdx: 0, w: 0, r: 16, zeroEntered: true })
@@ -368,13 +367,12 @@ it('a captured unknown zero does not borrow proof from a newer recommendation', 
   expect(s.active.entries[0].sets[0].adpZero).toBeUndefined()
 })
 
-it('records captured Effort and absence of rating rather than the current row rating', () => {
+it('keeps an existing actual rating when the widget sends only numbers', () => {
   const s = S({ id: 'w', entries: [entry('0017', [set({ sid: 'stable', rir: 2 })], { planned: { policy: 'adp' } })] }, { effort: 'rir' })
-  expect(W.buildLogger(s).sets[0].effort).toBe(true)
-  W.applyWidgetSet(s, { id: 'tick', wid: 'w', sid: 'stable', unit: 'kg', w: 30, r: 8, effort: false })
+  expect(W.buildLogger(s).sets[0].rir).toBe(2)
+  W.applyWidgetSet(s, { id: 'tick', wid: 'w', sid: 'stable', unit: 'kg', w: 30, r: 8 })
   const row = s.active.entries[0].sets[0]
-  expect(row.adpEffort).toBe(false)
-  expect(row).not.toHaveProperty('rir')
+  expect(row).toMatchObject({ w: 30, r: 8, done: true, rir: 2 })
 })
 
 it('does not display invented planned numbers for an ADP widget row missing its reps', () => {
@@ -382,7 +380,7 @@ it('does not display invented planned numbers for an ADP widget row missing its 
   expect(W.buildLogger(s)).toMatchObject({ sets: [], more: true })
 })
 
-it('ADP widget revision covers later carried rows and the logging-time Effort flag', () => {
+it('ADP widget revision covers later carried rows', () => {
   const rows = [set({ sid: 'a' }), set({ sid: 'b', w: 40 }), set({ sid: 'c', w: 35 })]
   const a = { id: 'w', cur: 0, entries: [entry('0017', rows, { planned: { policy: 'adp' } })] }
   const original = W.buildLogger(S(a, { effort: 'rir' }))
@@ -391,7 +389,6 @@ it('ADP widget revision covers later carried rows and the logging-time Effort fl
   const moved = W.buildLogger(S(a, { effort: 'rir' }))
   expect(moved.sets[0]).toEqual(original.sets[0])
   expect(moved.revision).not.toBe(original.revision)
-  expect(W.buildLogger(S(a, { effort: 'none' })).revision).not.toBe(moved.revision)
 })
 
 

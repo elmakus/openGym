@@ -115,7 +115,7 @@ describe('removing a set, and Undo', () => {
   })
 
   it.each([false, true])('uses the surviving SID for ADP Undo after a duplicate moves (owner removed: %s)', ownerRemoved => {
-    const planned = { policy: 'adp', reps: 12, repsMin: 8, adpGoal: null }
+    const planned = { policy: 'adp', reps: 12, repsMin: 8 }
     setActive([
       entry('0025', [row(50, true, { sid: 'anchor', at: 100 }), row(50, false, { sid: 'owner' })], { planned }),
       entry('0025', [row(60, true, { sid: 'other', at: 200 })], { planned }),
@@ -133,7 +133,7 @@ describe('removing a set, and Undo', () => {
 
   it('does not re-create a removed ADP anchor from the watch dispatcher, but Undo restores it', () => {
     _resetWatchSync()
-    const planned = { policy: 'adp', reps: 12, repsMin: 8, adpGoal: null }
+    const planned = { policy: 'adp', reps: 12, repsMin: 8 }
     setActive([entry('0025', [row(50, true, { sid: 'anchor', at: 100 }), row(50, false, { sid: 'open' })], { planned })])
     render()
     const unbind = bindWatchAppActions({

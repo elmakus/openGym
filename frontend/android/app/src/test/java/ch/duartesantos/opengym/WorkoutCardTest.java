@@ -62,11 +62,10 @@ public class WorkoutCardTest {
         JSONObject st = laid();
         JSONObject cur = st.getJSONObject("cur");
         cur.put("sid", "s1");
-        cur.put("adp", new JSONObject("{\"w\":80,\"r\":8,\"u\":\"kg\",\"e\":false}"));
+        cur.put("adp", new JSONObject("{\"w\":80,\"r\":8,\"u\":\"kg\"}"));
         WorkoutCard.Move m = WorkoutCard.logSet(st, "w1", "0:1", NOW);
         assertNotNull(m);
         assertEquals("s1", m.event.getString("sid"));
-        assertEquals(false, m.event.getBoolean("effort"));
         assertEquals(80, m.event.getJSONObject("adp").getDouble("w"), 0.0001);
         assertEquals(8, m.event.getJSONObject("adp").getInt("r"));
         assertEquals("kg", m.event.getJSONObject("adp").getString("u"));
@@ -77,7 +76,7 @@ public class WorkoutCardTest {
         JSONObject st = laid();
         JSONObject cur = st.getJSONObject("cur");
         cur.put("sid", "s1");
-        cur.put("adp", new JSONObject("{\"w\":80,\"r\":8,\"u\":\"kg\",\"e\":true}"));
+        cur.put("adp", new JSONObject("{\"w\":80,\"r\":8,\"u\":\"kg\"}"));
         cur.put("adj", new JSONObject("{\"w\":{\"v\":[0,80],\"t\":[\"0 kg\",\"80 kg\"],\"i\":1}}"));
         WorkoutCard.Move down = WorkoutCard.adjust(st, "w1", "0:1", "w", -1, NOW);
         assertNotNull(down);
@@ -97,7 +96,7 @@ public class WorkoutCardTest {
         JSONObject st = laid();
         JSONObject cur = st.getJSONObject("cur");
         cur.put("sid", "p1");
-        cur.put("adp", new JSONObject("{\"u\":\"kg\",\"e\":true,\"side\":\"R\","
+        cur.put("adp", new JSONObject("{\"u\":\"kg\",\"side\":\"R\","
                 + "\"L\":{\"w\":20,\"r\":4},\"R\":{\"w\":20,\"r\":4}}"));
         cur.put("adj", new JSONObject("{\"w\":{\"v\":[0,20],\"t\":[\"0 kg\",\"20 kg\"],\"i\":1}}"));
         WorkoutCard.Move m = WorkoutCard.adjust(st, "w1", "0:1", "w", -1, NOW);
@@ -318,7 +317,7 @@ public class WorkoutCardTest {
         JSONObject s = laid();
         JSONObject c = WorkoutCard.cur(s);
         c.put("sid", "lift").put("blankR", new JSONArray().put("set"));
-        c.put("adp", new JSONObject().put("w", 80).put("r", 8).put("u", "kg").put("e", true));
+        c.put("adp", new JSONObject().put("w", 80).put("r", 8).put("u", "kg"));
         c.getJSONObject("adj").put("r", new JSONObject().put("v", new JSONArray().put(8)).put("t", new JSONArray().put("")).put("i", 0).put("step", 1)
                 .put("forecast", new JSONObject().put("r", 14).put("w", 80).put("unit", "kg")));
         for (int dir : new int[]{-1, 1}) {
@@ -461,7 +460,7 @@ public class WorkoutCardTest {
         JSONObject st = laid();
         JSONObject cur = st.getJSONObject("cur");
         cur.put("sid", "p1");
-        cur.put("adp", new JSONObject().put("u", "kg").put("e", true).put("side", "R")
+        cur.put("adp", new JSONObject().put("u", "kg").put("side", "R")
                 .put("L", new JSONObject().put("w", 20).put("r", 4).put("d", true))
                 .put("R", new JSONObject().put("w", 15).put("r", 4)));
         cur.put("adj", new JSONObject().put("e", new JSONObject().put("f", "rpe")

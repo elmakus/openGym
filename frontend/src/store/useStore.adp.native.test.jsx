@@ -8,8 +8,6 @@ vi.mock('../lib/api.js', () => ({ api: vi.fn() }))
 import { DEF, useStore } from './useStore.js'
 import { addedWorkRow, cascadeWeight, copyRowAt, insertRowAt, removeRowAt } from '../lib/history.js'
 import { makeSideSet, setSideField, toggleSide, WEIGHT_ORIGIN_MANUAL } from '../lib/workout-model.js'
-import { plannedOf } from '../lib/progression.js'
-import { plannedConfigOf } from '../lib/session-start.js'
 import { addWatchSet } from '../lib/watch-sync.js'
 import { applyLiveEvents, liveActionEvent } from '../lib/live-activity.js'
 import { applyAdapt } from '../lib/coach-adapt.js'
@@ -50,7 +48,7 @@ const complete = (i, fields = {}) => update(s => {
 
 beforeEach(() => {
   localStorage.clear()
-  useStore.setState({ S: { ...structuredClone(DEF), workouts: [], active: null, targetRirEnabled: true } })
+  useStore.setState({ S: { ...structuredClone(DEF), workouts: [], active: null } })
 })
 
 describe('ADP through the native manual cascade', () => {
@@ -179,7 +177,7 @@ describe('ADP through native add, copy and remove', () => {
   it('removes the anchor, corrects from the replacement, and restores it on undo', () => {
     start([entry()])
     complete(0, { r: 14, rir: 2 })
-    complete(1, { r: 6, rir: 0 })
+    complete(1, { r: 4, rir: 0 })
     const removed = { row: structuredClone(rows()[0]), i: 0 }
     update(s => { s.active.entries[0].sets = removeRowAt(s.active.entries[0].sets, 0) })
     expect(anchors()).toEqual([0])
@@ -246,47 +244,10 @@ describe('ADP through native add, copy and remove', () => {
 })
 
 describe('ADP exposure and overrides across a plan rebuild', () => {
-  it('keeps the frozen goal when the global mode changes and the plan is rebuilt', () => {
-    start([entry({ target: { reps: 12, repsMin: 8, rirMin: 1, rirMax: 4 },
-      planned: { policy: 'adp', first: true, reps: 12, repsMin: 8, rirMin: 1, rirMax: 4 } })])
-    expect(active().entries[0].planned.adpGoal).toEqual({ rirMin: 1, rirMax: 4 })
-    complete(0, { r: 8, rir: 0 })
-    expect(weights()).toEqual([50, 42.5, 42.5])
-    update(s => { s.targetRirEnabled = false })
-    // A full plan rebuild replaces `planned`; the exposure's own goal must survive it.
-    update(s => {
-      const e = s.active.entries[0]
-      const rebuilt = plannedOf({ ...plannedConfigOf(e), rirMin: 1, rirMax: 4 })
-      rebuilt.policy = 'adp'
-      rebuilt.first = true
-      e.planned = rebuilt
-    })
-    expect(active().entries[0].planned.adpGoal).toEqual({ rirMin: 1, rirMax: 4 })
-    expect(weights()).toEqual([50, 42.5, 42.5])
-  })
-
-  it('does not capture an enabled global mode in a workout started without it', () => {
-    update(s => { s.targetRirEnabled = false })
-    start([entry({ planned: { policy: 'adp', first: true, reps: 12, repsMin: 8 } })])
-    expect(active().entries[0].planned.adpGoal).toBeNull()
-    complete(0, { r: 6, rir: 0 })
-    expect(weights()).toEqual([50, 45, 45])
-    update(s => { s.targetRirEnabled = true })
-    update(s => {
-      const e = s.active.entries[0]
-      const rebuilt = plannedOf({ ...plannedConfigOf(e), rirMin: 0, rirMax: 2 })
-      rebuilt.policy = 'adp'
-      rebuilt.first = true
-      e.planned = rebuilt
-    })
-    expect(active().entries[0].planned.adpGoal).toBeNull()
-    expect(weights()).toEqual([50, 45, 45])
-  })
-
   it('restores untouched open rows and drops live metadata when the policy leaves ADP', () => {
-    start([entry({ planned: { policy: 'adp', reps: 12, repsMin: 8, rirMin: 1, rirMax: 4 },
+    start([entry({ planned: { policy: 'adp', reps: 12, repsMin: 8 },
       sets: [row(), row(), row({ w: 52.5, weightOrigin: WEIGHT_ORIGIN_MANUAL }), row()] })])
-    complete(0, { r: 8, rir: 0 })
+    complete(0, { r: 4, rir: 0 })
     complete(1, { r: 12, rir: 2 })
     expect(weights()).toEqual([50, 42.5, 52.5, 42.5])
     update(s => { s.active.entries[0].planned.policy = 'double' })
@@ -294,7 +255,6 @@ describe('ADP exposure and overrides across a plan rebuild', () => {
     // inherited row returns to the plan.
     expect(weights()).toEqual([50, 42.5, 52.5, 50])
     const e = active().entries[0]
-    expect(e.planned).not.toHaveProperty('adpGoal')
     expect(e.sets.every(r => !Object.hasOwn(r, 'adpWeight') && !Object.hasOwn(r, 'adpAnchor'))).toBe(true)
   })
 

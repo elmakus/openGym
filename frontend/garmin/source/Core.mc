@@ -246,14 +246,13 @@ module Core {
     // a watch with 92 KB about twice the memory, and a workout logged with the phone away can leave
     // dozens there). hr { avg, max } is kept as [avg, max]. Unpacked again only to be sent.
     // (protocol 2's fields last, so an outbox stored by an older app reads the same)
-    const EV_KEYS = ["id", "type", "at", "wid", "exId", "entryIdx", "setIdx", "w", "r", "sec", "side", "hr", "rir", "rpe", "routineIds", "sid", "restEnd", "endsAt", "off", "blankR", "zeroEntered", "unit", "adpTargetRirEnabled"];
+    const EV_KEYS = ["id", "type", "at", "wid", "exId", "entryIdx", "setIdx", "w", "r", "sec", "side", "hr", "rir", "rpe", "routineIds", "sid", "restEnd", "endsAt", "off", "blankR", "zeroEntered", "unit"];
 
-    //! The first 9 values by their place; from the 10th on (`sec`, `side`, `hr` ... `adpTargetRirEnabled`), those
-    //! an event has, each after its place as a negative number (-9 .. -22). A set without most
-    //! of them stays short: 9 places plus its restEnd, not 23 (memory, Forerunner 55). An outbox
+    //! The first 9 values by their place; from the 10th on (`sec`, `side`, `hr` ... `unit`), those
+    //! an event has, each after its place as a negative number (-9 .. -21). A set without most
+    //! of them stays short: 9 places plus its restEnd, not 22 (memory, Forerunner 55). An outbox
     //! stored by an older app has a value or null at the 10th place, never a negative number: read by place.
-    //! `blankR` keeps the released slot 19; ADP's `zeroEntered`, `unit` and the ready-session mode
-    //! come after it, so a Personal22 outbox's pairs still name the same fields.
+    //! `blankR` keeps the released slot 19; `zeroEntered` and `unit` follow it.
     const PLACES = 9;
 
     //! The watches with 128 KB or less ((:small)) keep every value by its place, as before: their
@@ -1436,14 +1435,7 @@ module Core {
         s["sk"] = [];
         s["pos"] = 0;
         s["rest"] = null; s["rh"] = null; s["ra"] = 0;
-        var ev = { "id" => newId(), "type" => "start", "routineIds" => arrOf(session["routineIds"]), "wid" => wid, "at" => at };
-        // ADP's Target RIR mode comes only from the exact ready session started (sol-offline-contract):
-        // a strict Boolean out (the phone takes no other type), false kept, anything else left out.
-        // The iPhone hands a JSON yes over as the number 1 (isTrue), as for every other yes.
-        var adp = session["adpTargetRirEnabled"];
-        if (isTrue(adp)) { ev["adpTargetRirEnabled"] = true; }
-        else if (isOff(adp)) { ev["adpTargetRirEnabled"] = false; }
-        return ev;
+        return { "id" => newId(), "type" => "start", "routineIds" => arrOf(session["routineIds"]), "wid" => wid, "at" => at };
     }
 
     //! The session finished here, or discarded here (the phone drops it unsaved). Returns the event.
