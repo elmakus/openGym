@@ -10,7 +10,6 @@ import { curveFor, forecastStart, loadMode, priorBodyweight } from './reps-forec
 import { nuzzoFraction } from './nuzzo.ts'
 import { MUSCLES, primaryGroupsOf } from './muscles.js'
 import { setBandsOf } from './bands.js'
-import { EXACT_STORE } from './units.js'
 
 interface Point { at: number; d: string; index: number }
 type Gap = 'missingBodyweight' | 'incomparable'
@@ -31,11 +30,8 @@ function endpoints(points: Point[]) {
 }
 
 export function trendRatio(change: number) {
-  const ratio = change / 100
-  // Half-tenths include both the display ties and ±2%. Each endpoint can divide and average twice.
-  const boundary = Math.round(change * 20) / 2000
-  const roundoff = 4 * Number.EPSILON * Math.max(1, 1 + ratio)
-  return Math.abs(ratio - boundary) <= roundoff ? boundary : ratio
+  // Remove arithmetic noise only when classifying or displaying the final change.
+  return Number((change / 100).toFixed(12))
 }
 export function trendStatus(change: number) {
   const ratio = trendRatio(change)
@@ -70,10 +66,7 @@ function trendLoad(ex: Exercise, mode: NonNullable<ReturnType<typeof loadMode>>,
   if (mode === 'external') return weight
   const mass = bodyweight()
   if (mass === null) return 'missingBodyweight'
-  if (mode === 'weighted-body') return mass + weight
-  const net = mass - weight
-  // Remove subtraction noise at stored load precision without rounding a positive load to zero.
-  return Number(net.toFixed(EXACT_STORE)) || net
+  return mode === 'assisted' ? mass - weight : mass + weight
 }
 
 function firstObservation(entry: Entry, ex: Exercise, bodyweight: () => number | null) {
@@ -156,31 +149,21 @@ export function strengthTrends(S: State, months: number, today: Date) {
       if (mass === undefined) mass = massFor(w)
       return mass
     }
-    // Pick once per session, in logged order. Prefer a measurable occurrence to a missing load.
-    const picked = new Map<string, { chain: Chain; value: number | Gap }>()
-    const incompatible = new Set<Chain>()
+    const seen = new Set<string>()
     for (const e of w.entries || []) {
       if (!e?.id || entryExcluded(w, e)) continue
       const ex = exerciseOf(e.id)
       const id = ex?.id // Drawing aliases resolve to the same catalogue exercise.
-      if (!id || typeof picked.get(id)?.value === 'number') continue
+      if (!id || seen.has(id)) continue
       const sample = firstObservation(e, ex, bodyweight)
       if (!sample) continue
+      seen.add(id)
       const { mode, side, value } = sample
-      const chain = chains.get(id)
-      if (chain && (mode !== chain.mode || side !== chain.side)) {
-        incompatible.add(chain)
-        continue
+      const chain: Chain = chains.get(id) ?? {
+        id, catalogue: ex, muscles: primaryGroupsOf(ex), mode, side, points: [], reasons: new Set(),
       }
-      if (typeof value === 'number' || !picked.has(id)) picked.set(id, {
-        chain: chain || { id, catalogue: ex, muscles: primaryGroupsOf(ex), mode, side, points: [], reasons: new Set() },
-        value,
-      })
-    }
-    // A rejected occurrence is a gap only if no comparable occurrence replaced it in that session.
-    for (const chain of incompatible) if (!picked.has(chain.id)) chain.reasons.add('incomparable')
-    for (const [id, { chain, value }] of picked) {
-      if (typeof value === 'number') chain.points.push({ at, d, index: value })
+      if (mode !== chain.mode || side !== chain.side) chain.reasons.add('incomparable')
+      else if (typeof value === 'number') chain.points.push({ at, d, index: value })
       else chain.reasons.add(value)
       chains.set(id, chain)
     }

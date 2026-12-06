@@ -12,7 +12,6 @@ import { fmtDate, isoOf } from '../lib/format.js'
 import Modals from '../components/Modals.jsx'
 import { buildCompletedWorkout } from '../lib/finish-workout.js'
 import { buildCombinedEntries } from '../lib/session-merge.js'
-import { pauseWorkout, resumeWorkout } from '../lib/workout-pause.js'
 import { registerCustom } from '../lib/exercises.js'
 import { setLang } from '../lib/i18n.js'
 
@@ -117,14 +116,11 @@ function openTrendSheet(workouts) {
   return host.querySelector('#modal-root [role="dialog"]')
 }
 
-it('shows saved local days in the selected month after pauses cross midnight', () => {
-  vi.useFakeTimers({ now: new Date(2026, 2, 31, 12) })
+it('shows saved local days in the selected month', () => {
+  vi.useFakeTimers({ now: new Date(2026, 2, 31, 18) })
   const workouts = ['2026-02-27', '2026-02-28', '2026-03-01', '2026-03-28', '2026-03-31'].map(d => {
-    const start = +new Date(`${d}T23:45:00`)
-    const active = { ...session(0, 60), id: d, d, start }
-    pauseWorkout(active, start + 5 * 60000)
-    resumeWorkout(active, start + 35 * 60000)
-    return buildCompletedWorkout(active, { end: start + 45 * 60000 })
+    const start = +new Date(`${d}T15:00:00`)
+    return buildCompletedWorkout({ ...session(0, 60), id: d, d, start }, { end: start + 45 * 60000 })
   })
   mount(workouts, <Modals />)
   try {

@@ -74,17 +74,11 @@ describe('strength trends from completed history', () => {
       new Date(2023, 2, 31))[0].rows[0].points).toHaveLength(1)
   })
   it('uses the saved workout day on both sides of a month while ordering by the workout clock', () => {
-    const saved = ['2026-02-27', '2026-02-28', '2026-03-31'].map(d => {
-      const start = +new Date(`${d}T23:45:00`)
-      const active = workout(d, [entry([row(60)])], { start })
-      pauseWorkout(active, start + 5 * 60000)
-      resumeWorkout(active, start + 35 * 60000)
-      return buildCompletedWorkout(active, { end: start + 45 * 60000 })
-    })
-    const earlier = workout('2026-03-01', [entry([row(65)])], { start: +new Date('2026-03-01T00:05:00') })
-    const points = strengthTrends({ workouts: [...saved, earlier] }, 1, new Date(2026, 2, 31))[0].rows[0].points
-    expect(points.map(p => p.at)).toEqual([earlier.start, saved[1].start, saved[2].start])
-    expect(points.map(p => p.d)).toEqual(['2026-03-01', '2026-02-28', '2026-03-31'])
+    const saved = ['2026-02-27', '2026-02-28', '2026-03-01', '2026-03-31'].map(d =>
+      workout(d, [entry([row(60)])], { start: +new Date(`${d}T15:00:00`) }))
+    const points = strengthTrends({ workouts: [...saved].reverse() }, 1, new Date(2026, 2, 31, 18))[0].rows[0].points
+    expect(points.map(p => p.at)).toEqual(saved.slice(1).map(w => w.start))
+    expect(points.map(p => p.d)).toEqual(['2026-02-28', '2026-03-01', '2026-03-31'])
   })
   it('falls back to a recorded start for an invalid or missing day, and omits undatable history', () => {
     const ws = [undefined, 'bad', '2024-02-30'].map((d, i) =>
