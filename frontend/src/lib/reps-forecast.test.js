@@ -206,27 +206,42 @@ describe('estimated reps from comparable history', () => {
     settings.brands.g = 'Alpha'
     expect(forecast(S)).toBe(13) // 10 and 12; the known Beta is not comparable
   })
-  it('does not substitute a later-only saved occurrence for the first of a repeated routine exercise', () => {
+  it('uses only the identifiable first of a repeated routine exercise', () => {
     const slot = { id: '0861', sets: 1, reps: 8, weight: 60 }
     const routine = { id: 'r', prog: 'off', ex: [slot, slot] }
-    const S = state([], [], { routines: [routine] })
+    const S = state([], [], { routines: [routine], startFrom: 'plan' })
     const build = () => buildCombinedEntries(S, ['r']).entries
-    const saved = (d, index, reps) => {
+    const saved = (d, counts) => {
       const entries = build()
-      Object.assign(entries[index].sets[0], { r: reps, done: true })
+      counts.forEach((r, i) => {
+        if (r != null) Object.assign(entries[i].sets[0], { r, done: true })
+      })
       return buildCompletedWorkout({ ...session(d), entries, routineIds: ['r'] }, { end: now - d * day + 1000 })
     }
     S.active.entries = [build()[0]]
-    S.workouts = [1, 2].map(d => saved(d, 1, 18))
+    S.workouts = [1, 2].map(d => saved(d, [null, 18]))
     expect(S.workouts[0].entries.map(e => e.planned.first)).toEqual([false])
     expect.soft(forecast(S)).toBeNull()
     expect.soft(forecast({ ...S, routines: [] })).toBeNull()
-    S.workouts = [1, 2].map(d => saved(d, 0, 12))
+    S.workouts = [1, 2].map(d => saved(d, [12]))
     expect(forecast(S)).toBe(14)
+    S.active.routineIds = ['r']
+    for (const [counts, expected] of [[[12], 14], [[12, 18], 14], [[null, 18], null]]) {
+      S.workouts = [2, 1].map(d => saved(d, counts))
+      S.active.entries = build()
+      const before = structuredClone(S)
+      expect.soft([forecast(S), estimatedRepsForRow(S, 1, 0)]).toEqual([expected, null])
+      expect(S).toEqual(before)
+    }
+    expect(canReplayRepForecast(S, 0, 0, ['set'], 60)).toBe(true)
+    expect(canReplayRepForecast(S, 0, 0, ['set'], 65)).toBe(false)
+    expect(canReplayRepForecast(S, 1, 0, ['set'], 60)).toBe(false)
+    S.active.entries[1].planned.first = true
+    expect(canReplayRepForecast(S, 0, 0, ['set'], 60)).toBe(false)
     // Both twins are later when a different exercise leads. Finish can omit either twin.
     routine.ex = [{ ...slot, id: '0025' }, slot, slot]
     S.active.entries = [build()[1]]
-    S.workouts = [1, 2].map(d => saved(d, 2, 18))
+    S.workouts = [1, 2].map(d => saved(d, [null, null, 18]))
     expect(forecast(S)).toBeNull()
   })
   it('recognizes a unique routine slot when combining routines changes the whole-session first marker', () => {

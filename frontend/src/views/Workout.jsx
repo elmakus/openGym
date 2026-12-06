@@ -2250,14 +2250,14 @@ function ActiveWorkout() {
         const fresh = built.sets
         // A per-side set with one side ticked is logged work too, not a row to rebuild.
         const logged = x => x.done || x.sides?.L?.done || x.sides?.R?.done
-        // A load or reps typed on an open row is the lifter's exception to the plan (AR-07).
+        // A manual load or entered rep count is the lifter's exception to the plan (AR-07).
         // Keep the identity and metadata of a manual row; rebuild only its inherited fields.
-        const manualFields = row => row?.weightOrigin === WEIGHT_ORIGIN_MANUAL || row?.adpReps?.manual
-        const manualOn = (old, row) => {
+        const manualFields = (row, entered) => row?.weightOrigin === WEIGHT_ORIGIN_MANUAL || row?.adpReps?.manual || entered
+        const manualOn = (old, row, entered) => {
           const out = { ...old }
           const fields = [
             ...(old.weightOrigin === WEIGHT_ORIGIN_MANUAL ? [] : ['w', 'weightOrigin', 'adpWeight', 'adpZero']),
-            ...(old.adpReps?.manual ? [] : ['r', 'adpReps']),
+            ...(entered || old.adpReps?.manual ? [] : ['r', 'adpReps']),
           ]
           for (const key of fields) {
             if (Object.hasOwn(row, key)) out[key] = row[key]
@@ -2277,9 +2277,13 @@ function ActiveWorkout() {
         const openWork = freshWork.slice(doneWork.length).map((row, i) => {
           const old = oldOpen[i]
           if (!keepManual || !old || isSideSet(old) !== isSideSet(row)) return row
-          if (!isSideSet(row)) return manualFields(old) ? manualOn(old, row) : row
-          if (!manualFields(old.sides.L) && !manualFields(old.sides.R)) return row
-          const sides = { L: manualOn(old.sides.L, row.sides.L), R: manualOn(old.sides.R, row.sides.R) }
+          const entered = old.repEntered
+          if (!isSideSet(row)) return manualFields(old, entered?.set) ? manualOn(old, row, entered?.set) : row
+          if (!manualFields(old.sides.L, entered?.L) && !manualFields(old.sides.R, entered?.R)) return row
+          const sides = {
+            L: manualOn(old.sides.L, row.sides.L, entered?.L),
+            R: manualOn(old.sides.R, row.sides.R, entered?.R),
+          }
           return syncSideAggregate({ ...old, sides })
         })
         activeEntry.target = built.target

@@ -81,9 +81,14 @@ function effectiveLoad(S: State, workout: Workout, value: SetRow, mode: string) 
   return load > 0 ? load : null
 }
 
-function occurrencePosition(S: State, w: Workout, entry: Entry, rid: string | null) {
+function firstStamp(entry: Entry) {
   const plan = entry.planned
-  const first = plan && typeof plan === 'object' && 'first' in plan ? plan.first : undefined
+  if (!plan || typeof plan !== 'object' || !('first' in plan)) return undefined
+  return typeof plan.first === 'boolean' ? plan.first : undefined
+}
+
+function occurrencePosition(S: State, w: Workout, entry: Entry, rid: string | null) {
+  const first = firstStamp(entry)
   if (first === true) return 'first'
   const slots = S.routines?.find(r => r.id === rid)?.ex?.filter(slot => slot.id === entry.id)
   // Finish can omit either twin. A saved "later" (or missing stamp) cannot tell them apart.
@@ -115,8 +120,11 @@ function currentForecastRow(S: State, entryIndex: number, rowIndex: number, side
   if (load === null) return null
 
   const rid = entryRoutineId(active, entry)
-  if (entriesForExercise(active, entry.id).filter((e: Entry) => entryRoutineId(active, e) === rid).length !== 1) return null
-  return { active, entry, ex, value, ordinal, mode, at, load, rid }
+  let peers = entriesForExercise(active, entry.id).filter((e: Entry) => entryRoutineId(active, e) === rid)
+  const repeated = peers.length > 1
+  if (repeated && rid != null) peers = peers.filter(firstStamp)
+  if (peers.length !== 1 || peers[0] !== entry) return null
+  return { active, entry, ex, value, ordinal, mode, at, load, rid, repeated }
 }
 
 // History selected the count at the tap. Only the current row and captured load matter on replay.
@@ -136,6 +144,7 @@ export function estimatedRepsForRow(S: State, entryIndex: number, rowIndex: numb
   let selected = rid != null
   let position = occurrencePosition(S, active, entry, rid)
   if (position === 'ambiguous') return null
+  const knownFirst = rid != null && position === 'first'
   const curve = curveFor(ex)
   const meaning = isBellEx(ex) ? entryDbLoad(entry) : 'as'
   const shape = JSON.stringify(workShape(entry, ordinal, side))
@@ -148,7 +157,9 @@ export function estimatedRepsForRow(S: State, entryIndex: number, rowIndex: numb
   const here = isGymSplit(S, id) ? null : contextOf(S, id)
   let samplePlace = here
   for (const { w, original } of sessions) {
-    const candidates = entriesForExercise(w, id).filter((e: Entry) => !selected || entryRoutineId(original, e) === rid)
+    let candidates = entriesForExercise(w, id).filter((e: Entry) => !selected || entryRoutineId(original, e) === rid)
+    // Finish can omit the first twin. A repeat today still needs a first stamp on a lone saved entry.
+    if (knownFirst && (current.repeated || candidates.length > 1)) candidates = candidates.filter(firstStamp)
     if (candidates.length !== 1) continue
     const old = candidates[0]
     if (entryExcluded(w, old)) continue

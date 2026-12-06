@@ -13,6 +13,7 @@ import { menuItemsOf } from '../lib/menu-items.js'
 import { buildSessionEntries } from '../lib/session-start.js'
 import { buildCombinedEntries } from '../lib/session-merge.js'
 import { buildCompletedWorkout } from '../lib/finish-workout.js'
+import { applyLiveEvents, liveActionEvent } from '../lib/live-activity.js'
 
 vi.mock('../lib/sound.js', () => ({ prepareAudio: vi.fn(), beep: vi.fn(), vibrate: vi.fn(), alertBuzz: vi.fn(), unlock: vi.fn(), restOver: vi.fn() }))
 vi.mock('../lib/api.js', () => ({ api: vi.fn(() => Promise.resolve({})) }))
@@ -89,6 +90,18 @@ async function save(cfg) {
 
 const rows = () => useStore.getState().S.active.entries[0].sets
 
+async function mountHidden(id, { prog, ...slot }) {
+  const st = { unit: 'kg', routines: [{ id: 'r', prog, ex: [{ id, ...slot }] }], workouts: [],
+    wc: { ...DEF.wc, hideSuggestedReps: true, hideSuggestedRepsWidgets: true } }
+  await mount(null, buildCombinedEntries(st, ['r']).entries[0], false, st)
+}
+
+function widgetStep(key) {
+  const event = liveActionEvent(key, useStore.getState().S, { workoutScreen: false })
+  act(() => { applyLiveEvents([event], useStore.getState) })
+  return event
+}
+
 async function undoAnchor() {
   await act(async () => {
     useStore.getState().update(s => { s.active.entries[0].sets[0].done = false })
@@ -126,6 +139,40 @@ function nextState(finished, scope, goal = GOAL) {
 }
 
 describe('a settings save with live ADP', () => {
+  it.each([false, true])('keeps the revealed fallback through a set-count edit (manual weight: %s)', async manualWeight => {
+    await mountHidden('0025', { ...ADP, inc: 2.5 })
+    const anchorReps = r => act(() => useStore.getState().update(s => {
+      Object.assign(s.active.entries[0].sets[0], { done: true, r, at: s.active.start })
+    }))
+    anchorReps(10)
+    const sid = rows()[1].sid
+    if (manualWeight) widgetStep('wUp')
+    const reveal = widgetStep('rUp')
+    expect(reveal).toMatchObject({ sid, value: 10, revealR: ['set'] })
+    expect(reveal.forecast).toBeUndefined()
+    anchorReps(6)
+    const field = () => container.querySelector('input[aria-label="Set 2: Reps"]').value
+    expect(field()).toBe('10')
+    const saved = await save({ ...useStore.getState().S.active.entries[0].target, sets: 4 })
+    expect(saved.sets[1]).toMatchObject({ sid, repEntered: { set: true }, done: false })
+    expect(saved.sets.map(r => [r.w, r.r])).toEqual([[50, 6], [manualWeight ? 52.5 : 45, 10], [45, 8], [45, 8]])
+    expect(field()).toBe('10')
+  })
+
+  it('keeps only the revealed limb when its partner and both loads are rebuilt', async () => {
+    await mountHidden('0190', SIDE)
+    const toggleLeft = () => act(() => container.querySelector('[aria-label="Set 1 (Left) done"]').click())
+    toggleLeft()
+    expect(widgetStep('rUp')).toMatchObject({ value: 12, revealR: ['R'] })
+    toggleLeft()
+    const sid = rows()[0].sid
+    const saved = await save({ ...useStore.getState().S.active.entries[0].target, weight: 25, reps: 20 })
+    expect(saved.sets[0]).toMatchObject({ sid, r: 22, repEntered: { R: true }, sides: {
+      L: { w: 25, r: 10, done: false }, R: { w: 25, r: 12, done: false },
+    } })
+    expect([...container.querySelectorAll('input[aria-label*="Reps"]')].slice(0, 2).map(x => x.value)).toEqual(['', '12'])
+  })
+
   it('keeps the manual row while inherited rows take the anchor correction', async () => {
     const typed = manual()
     await mount([anchor(), typed, { w: 50, r: 12, done: false }])

@@ -12,6 +12,9 @@ import { useUI } from '../store/useUI.js'
 import { applyEvents, bindWatchAppActions, ensureWatchSet, _resetWatchSync } from '../lib/watch-sync.js'
 import { applyLiveEvents, liveActionEvent } from '../lib/live-activity.js'
 import { applyWidgetEvents } from '../lib/widget-logger.js'
+import { buildCombinedEntries } from '../lib/session-merge.js'
+import { buildCompletedWorkout } from '../lib/finish-workout.js'
+import { ensureSetIds } from '../lib/workout-model.js'
 
 vi.mock('../lib/sound.js', () => ({ prepareAudio: vi.fn(), beep: vi.fn(), chime: vi.fn(), vibrate: vi.fn(), alertBuzz: vi.fn(), unlock: vi.fn() }))
 vi.mock('../lib/api.js', () => ({ api: vi.fn(() => Promise.resolve({})), beacon: vi.fn(), appBase: () => '/' }))
@@ -162,7 +165,7 @@ describe('sets of every kind from the watch', () => {
   })
 })
 
-describe('undoing a hidden blank in the mounted workout', () => {
+describe('hidden reps in the mounted workout', () => {
   const state = () => useStore.getState().S
   const row = () => state().active.entries[0].sets[0]
   const reps = () => container.querySelector('input[aria-label="Set 1: Reps"]')
@@ -172,6 +175,37 @@ describe('undoing a hidden blank in the mounted workout', () => {
     Object.assign(s.wc, { hideSuggestedReps: true, hideSuggestedRepsWidgets: true, hideSuggestedRepsWatches: true })
     if (adp) s.active.entries[0].planned = { policy: 'adp', reps: 10, repsMin: 6, adpGoal: null }
   }))
+
+  it.each(['phone', 'live card'])('reveals the first repeated slot from the %s', surface => {
+    configure(false)
+    act(() => useStore.getState().update(s => {
+      const slot = { id: '0861', sets: 1, reps: 8, weight: 60 }
+      s.routines = [{ id: 'r', prog: 'off', ex: [slot, slot] }]
+      s.startFrom = 'plan'
+      const start = (id, at) => {
+        const { entries, routineIds } = buildCombinedEntries(s, ['r'])
+        return { id, start: at, d: new Date(at).toISOString().slice(0, 10), entries, routineIds }
+      }
+      for (const d of [2, 1]) {
+        const past = start('past-' + d, s.active.start - d * 86400000)
+        Object.assign(past.entries[0].sets[0], { done: true, r: 12 })
+        s.workouts.push(buildCompletedWorkout(past, { end: past.start + 60000 }))
+      }
+      Object.assign(s.active, start(s.active.id, s.active.start))
+      ensureSetIds(s.active)
+    }))
+    expect(reps().value).toBe('')
+    if (surface === 'phone') step()
+    else {
+      const event = liveActionEvent('rUp', state(), { workoutScreen: false })
+      expect(event).toMatchObject({ sid: row().sid, forecast: { r: 14, w: 60, unit: 'kg' } })
+      act(() => useStore.getState().update(s => { s.workouts = [] }))
+      act(() => applyLiveEvents([event], useStore.getState))
+    }
+    expect(reps().value).toBe('14')
+    expect(row()).toMatchObject({ w: 60, r: 14, done: false, repEntered: { set: true } })
+    expect(state().active.entries[1].sets[0]).toMatchObject({ r: 8, done: false })
+  })
 
   it.each(['phone', 'widget', 'watch', 'live'])('restores an untouched blank after a %s completion', surface => {
     configure(surface !== 'phone')
