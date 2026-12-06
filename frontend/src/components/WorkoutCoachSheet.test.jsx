@@ -109,6 +109,45 @@ describe('Ask the Coach mid-workout', () => {
     expect(api.resolvePending).toHaveBeenCalledWith({ id: 'p1', accepted: ['a1'], rejected: ['a0'] })
   })
 
+  it('rejects a rendered structural proposal for a replaced occurrence but keeps its independent rest change', () => {
+    mocks.S.active.structureUnlocked = true
+    mocks.S.active.entries[1].sets.forEach((r, i) => { r.sid = 'old' + i })
+    const proposal = adapt()
+    render(<AdaptProposal p={proposal} />)
+    expect(host.textContent).toContain('Apply 2 changes')
+
+    mocks.S = structuredClone(mocks.S)
+    mocks.S.active.entries[1] = {
+      ...mocks.S.active.entries[1],
+      sets: [0, 1, 2].map(i => ({ sid: 'new' + i, w: 14, r: 10, done: false })),
+    }
+    render(<AdaptProposal p={proposal} />)
+    act(() => { [...host.querySelectorAll('button')].find(b => b.textContent.includes('Apply')).click() })
+    expect(mocks.S.active.entries[1].sets.map(r => r.sid)).toEqual(['new0', 'new1', 'new2'])
+    expect(mocks.S.active.entries[0].target.restSec).toBe(120)
+    expect(api.resolvePending).toHaveBeenCalledWith({ id: 'p1', accepted: ['a1'], rejected: ['a0'] })
+  })
+
+  it('keeps the original target across ordinary rerenders and captures a newly displayed proposal', () => {
+    mocks.S.active.structureUnlocked = true
+    mocks.S.active.entries[1].sets.forEach((r, i) => { r.sid = 'old' + i })
+    const proposal = adapt()
+    render(<AdaptProposal p={proposal} />)
+    mocks.S = structuredClone(mocks.S)
+    mocks.S.active.entries[0].target.restSec = 95
+    render(<AdaptProposal p={proposal} />)
+    expect(host.textContent).toContain('Apply 2 changes')
+
+    mocks.S = structuredClone(mocks.S)
+    mocks.S.active.entries[1].sets = [0, 1, 2].map(i => ({ sid: 'new' + i, w: 14, r: 10, done: false }))
+    render(<AdaptProposal p={proposal} />)
+    expect(host.textContent).toContain('Apply 1 change')
+    render(<AdaptProposal p={adapt({ id: 'p2' })} />)
+    expect(host.textContent).toContain('Apply 2 changes')
+    act(() => { [...host.querySelectorAll('button')].find(b => b.textContent.includes('Apply 2 changes')).click() })
+    expect(mocks.S.active.entries[1].sets.map(r => r.sid)).toEqual(['new0'])
+  })
+
   it('says so when the Coach sees nothing to change', () => {
     mocks.last = { id: 'j1', kind: 'adapt', outcome: 'nochange', reading: 'Looks fine, carry on.' }
     render(<WorkoutCoachSheet entryIdx={1} close={() => {}} />)

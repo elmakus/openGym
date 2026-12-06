@@ -48,11 +48,24 @@ const changesStructure = c => ['swap', 'sets', 'add', 'skip', 'move'].includes(c
 
 /** The proposal as tickable cards: in the sheet during the workout, and in the Coach's chat. */
 export function AdaptProposal({ p, onDone }) {
+  return <AdaptProposalBody key={p.id} p={p} onDone={onDone} />
+}
+
+function structuralTargetCurrent(opened, active, c) {
+  // An Add without an anchor follows the current exercise, even in an empty freestyle.
+  return !Number.isInteger(c.entry) || sameWorkoutTarget(opened, active, resolveEntry(opened, c))
+}
+
+function AdaptProposalBody({ p, onDone }) {
   const S = useStore(s => s.S)
   const update = useStore(s => s.update)
   const toast = useUI(s => s.toast)
+  // Retain the displayed proposal's target, rather than the latest render's occurrence.
+  const [opened] = useState(() => S.active)
   const live = adaptFor(S, p)
-  const marked = useMemo(() => markAdaptStale(S, p), [S, p])
+  const marked = useMemo(() => markAdaptStale(S, p).map(c =>
+    changesStructure(c) && !structuralTargetCurrent(opened, S.active, c) ? { ...c, stale: true } : c
+  ), [S, p, opened])
   const [accepted, setAccepted] = useState(() => new Set(marked.filter(c => !c.stale).map(c => c.id)))
   const toggle = id => setAccepted(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const locked = c => changesStructure(c) && structureLocked(S.active)
@@ -61,13 +74,12 @@ export function AdaptProposal({ p, onDone }) {
   const finish = () => { try { onDone?.() } catch { /* the sheet may be gone */ } }
   const apply = () => {
     const active = currentWorkout(useStore.getState)
-    if (!sameWorkoutTarget(S.active, active)) return
+    if (!sameWorkoutTarget(opened, active)) return
     const changes = markAdaptStale(useStore.getState().S, p).filter(c => {
       if (c.stale || !ids.includes(c.id)) return false
       if (!changesStructure(c)) return true
       if (structureLocked(active)) return false
-      // An Add without an anchor follows the current exercise, even in an empty freestyle.
-      return !Number.isInteger(c.entry) || sameWorkoutTarget(S.active, active, resolveEntry(S.active, c))
+      return structuralTargetCurrent(opened, active, c)
     })
     if (!changes.length) return
     const ui = useUI.getState()
