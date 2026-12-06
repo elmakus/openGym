@@ -1,18 +1,15 @@
 import type { State, Entry, Workout, SetRow } from '../types/model.ts'
-import { entryExcluded, entryRoutineId, workoutAt, workoutDay } from './history.js'
+import { entryExcluded, workoutAt, workoutDay } from './history.js'
 import { isoOf } from './format.js'
-import { canonicalExId, exerciseOf, isBuiltinEx, isOneLimb } from './exercises.js'
+import { exerciseOf, isBuiltinEx, isOneLimb } from './exercises.js'
 import { bodyLoadOf, recordedAdpBw } from './bw-load.js'
 import { readingAt } from './weigh-ins.js'
 import { entryAs, entryDbLoad, isBellEx } from './dumbbells.js'
-import { entryContext, isGymSplit, matchesContext } from './gym-split.js'
 import { hasCompletedWork, isSideSet, isWarmupRow, modeForSet, setType } from './workout-model.js'
 import { curveFor, forecastStart, loadMode, priorBodyweight } from './reps-forecast.ts'
 import { nuzzoFraction } from './nuzzo.ts'
 import { MUSCLES, primaryGroupsOf } from './muscles.js'
-import { isBackoff } from './backoff.js'
-import { isPyramid, pyramidTargetAt } from './pyramid.js'
-import { setBandsOf, usesBands } from './bands.js'
+import { setBandsOf } from './bands.js'
 import { EXACT_STORE } from './units.js'
 
 interface Point { at: number; d: string; index: number }
@@ -50,12 +47,10 @@ function workoutForMassLookup(w: Workout): Workout {
   if (!Number.isFinite(w.start)) return w
   const start = forecastStart(w)
   let cutoff = start
-  // A saved start correction retains old ticks, even when it only moved the time of day.
+  // Moving a workout to a later date retains its old ticks.
   const dayStart = Date.parse(`${w.d}T00:00:00`) || 0
-  const edited = w._f?.start
-  const earliest = typeof edited === 'number' && Number.isFinite(edited) ? Math.max(dayStart, edited) : dayStart
   const tick = (at?: number) =>
-    typeof at === 'number' && Number.isFinite(at) && at > 0 && at >= earliest ? at : undefined
+    typeof at === 'number' && Number.isFinite(at) && at > 0 && at >= dayStart ? at : undefined
   for (const e of w.entries || []) {
     for (const row of e?.sets || []) {
       const limbs = isSideSet(row) ? [row.sides!.L, row.sides!.R] : [row]
@@ -69,72 +64,37 @@ function workoutForMassLookup(w: Workout): Workout {
 
 interface Exercise { eq?: string; n?: string }
 
-function assistedLoad(mass: number, help: number) {
-  // Subtract integer units only on a grid that round-trips BOTH saved numbers, including finer imports.
-  for (let scale = 10 ** EXACT_STORE; Number.isSafeInteger(scale); scale *= 10) {
-    const body = Math.round(mass * scale), assistance = Math.round(help * scale)
-    if (!Number.isSafeInteger(body) || !Number.isSafeInteger(assistance)) break
-    if (body / scale === mass && assistance / scale === help) return (body - assistance) / scale
-  }
-  return mass - help
-}
-
 function trendLoad(ex: Exercise, mode: NonNullable<ReturnType<typeof loadMode>>, weight: SetRow['w'], bodyweight: () => number | null) {
   if (mode === 'bodyweight') return bodyLoadOf(ex)?.share === 1 ? bodyweight() ?? 'missingBodyweight' : null
   if (typeof weight !== 'number' || !Number.isFinite(weight) || weight < 0) return null
   if (mode === 'external') return weight
   const mass = bodyweight()
   if (mass === null) return 'missingBodyweight'
-  return mode === 'assisted' ? assistedLoad(mass, weight) : mass + weight
+  if (mode === 'weighted-body') return mass + weight
+  const net = mass - weight
+  // Remove subtraction noise at stored load precision without rounding a positive load to zero.
+  return Number(net.toFixed(EXACT_STORE)) || net
 }
 
-function firstObservation(S: State, bodyweight: () => number | null, entry: Entry, ex: Exercise, at: number, samePlace: boolean) {
-  const explicitBell = entryDbLoad(entry) !== 'as'
-  const conflictingBell = explicitBell && !isBellEx(ex)
-  const eq = conflictingBell ? undefined : ex.eq
-  const e = explicitBell && !conflictingBell ? entryAs(entry, 'each') as Entry : entry
+function firstObservation(entry: Entry, ex: Exercise, bodyweight: () => number | null) {
+  if (entryDbLoad(entry) !== 'as' && !isBellEx(ex)) return
+  const e = entryAs(entry, 'each') as Entry
   const needsPair = e.target?.side || (isBuiltinEx(ex) && isOneLimb(ex))
-  const laterSwitch = (S.edited?.[`bandEx.${e.id}`] ?? 0) > at
-  const bandSetup = usesBands(laterSwitch ? {} : S, e.id, e.target) || setBandsOf(e.target).length > 0
-  const weight = e.target?.weight
-  const weightedSetup = explicitBell || (typeof weight === 'number' && Number.isFinite(weight) && weight > 0)
-  const pyramid = isPyramid(e.target) ? e.target?.pyramid : undefined
-  const prefix: (string | boolean | number)[][] = []
-  const backoff = isBackoff(e.target)
-  let work = 0
+  const bandTarget = setBandsOf(e.target).length > 0
+  const ordinary = (v: SetRow) => !isWarmupRow(v) && setType(v) === 'straight' && !v.cluster && modeForSet(v, e.target) === 'reps'
   let fallback
   for (const row of e.sets || []) {
-    if (isWarmupRow(row)) continue
-    work++
+    if (!hasCompletedWork(row) || !ordinary(row)) continue
     const side = isSideSet(row)
-    // Every work row occupies a pyramid position, even an unchecked drop or rest-pause.
-    if (pyramid) prefix.push([pyramidTargetAt(pyramid, work - 1), side])
     const limbs = side ? [row.sides!.L, row.sides!.R] : [row]
-    const type = setType(row), rowMode = modeForSet(row, e.target)
-    if (type !== 'straight' || row.cluster || rowMode !== 'reps') {
-      // A side row's summary can carry the special type of an unfinished limb.
-      for (const [i, v] of limbs.entries()) {
-        if (v.done !== true) continue
-        const kind = v.cluster ? 'cluster' : setType(v)
-        if (rowMode !== 'reps' || (kind !== 'straight' && typeof v.r === 'number' && v.r > 0)) {
-          prefix.push([rowMode, kind, side ? i : 'both'])
-        }
-      }
-      continue
-    }
-    if (!hasCompletedWork(row)) continue
-    if (!samePlace) return 'otherPlace'
-    // Chips and plan defaults do not record a band selection. A bare scalar in that context is ambiguous.
-    const bands = setBandsOf(row).length > 0 || (side && limbs.some(v => setBandsOf(v).length > 0))
-    const ambiguous = bandSetup && !(weightedSetup && limbs.every(v => typeof v.w === 'number' && v.w > 0))
-    const mode = conflictingBell || ambiguous ? null : loadMode(e, ex, limbs[0]!)
-    const loadShape = [bands ? 'bands' : mode, explicitBell, side || !!e.target?.side, backoff ? work : null]
+    const bands = bandTarget || setBandsOf(row).length > 0 || (side && limbs.some(v => setBandsOf(v).length > 0))
+    const mode = ex.eq && !bands ? loadMode(e, ex, limbs[0]!) : null
+    const shape = { mode, side: side || !!e.target?.side } as const
     const indexFor = (v: SetRow) => {
-      if (!mode || bands || (!side && (row.sides || needsPair))) return null
+      if (!mode || (!side && (row.sides || needsPair))) return null
       if (v.done !== true || typeof v.r !== 'number' || v.r <= 0 || row.adpUnverified === true || v.adpUnverified === true ||
         (v.w === 0 && v.adpZero !== true && e.planned?.policy === 'adp') ||
-        setType(v) !== 'straight' || v.cluster || isWarmupRow(v) || modeForSet(v, e.target) !== 'reps' ||
-        loadMode(e, ex, v) !== mode) return null
+        (side && (!ordinary(v) || loadMode(e, ex, v) !== mode))) return null
       const fraction = nuzzoFraction(v.r + 2, curveFor(ex))
       if (!fraction) return null
       const load = trendLoad(ex, mode, v.w, bodyweight)
@@ -143,18 +103,16 @@ function firstObservation(S: State, bodyweight: () => number | null, entry: Entr
     }
     const first = indexFor(limbs[0]!)
     const second = side ? indexFor(limbs[1]!) : first
-    if (typeof first === 'number' && typeof second === 'number') return { eq, prefix, loadShape, value: (first + second) / 2 }
+    if (typeof first === 'number' && typeof second === 'number') return { ...shape, value: (first + second) / 2 }
     const gap: Gap = first === 'missingBodyweight' && first === second ? 'missingBodyweight' : 'incomparable'
-    fallback ??= { eq, prefix: prefix.slice(), loadShape, value: gap }
+    fallback ??= { ...shape, value: gap }
   }
   return fallback
 }
 
 interface Chain {
-  key: string; id: string; name: string; catalogue?: Exercise; eq?: string
-  place: ReturnType<typeof entryContext>; gym: string | null
-  muscles: string[]; shape: string; points: Point[]; reasons: Set<Gap>
-  knownBrand: string; rid: string | null
+  id: string; catalogue: Exercise; muscles: string[]
+  mode: ReturnType<typeof loadMode>; side: boolean; points: Point[]; reasons: Set<Gap>
 }
 
 /** All values are in the profile's stored unit, including exercises pinned to another display unit. */
@@ -199,50 +157,32 @@ export function strengthTrends(S: State, months: number, today: Date) {
       return mass
     }
     // Pick once per session, in logged order. Prefer a measurable occurrence to a missing load.
-    const picked = new Map<string, { chain: Chain; value: number | Gap; brand: string }>()
-    const observedChains = new Set<Chain>()
+    const picked = new Map<string, { chain: Chain; value: number | Gap }>()
+    const incompatible = new Set<Chain>()
     for (const e of w.entries || []) {
       if (!e?.id || entryExcluded(w, e)) continue
-      // Finish snapshots customs only. The reused ID must not feed catalogue defaults into loadMode either.
-      const current = exerciseOf(e.id)
-      const archived = e.muscleSnapshot && Object.keys(e.muscleSnapshot).length > 0 && isBuiltinEx(current)
-      const catalogue = archived ? undefined : current
-      const observed = archived ? { ...e, id: '' } : e
-      const ex = catalogue || { ...observed, ...e.muscleSnapshot }
-      const canonical = canonicalExId(e.id)
-      // A custom may shadow the destination while an old drawing still names the built-in.
-      const id = canonical !== e.id && exerciseOf(canonical) !== ex ? e.id : canonical
-      const key = isBuiltinEx(ex) ? 'catalogue:' + canonical : 'logged:' + id
-      if (typeof picked.get(key)?.value === 'number') continue
-      const chain = chains.get(key)
-      const rid = entryRoutineId(w, e)
-      const place = entryContext(w, e)
-      const brand = place.brand
-      const sameGym = place.gym === chain?.place.gym
-      const samePlace = !chain || ((!brand || !chain.knownBrand || brand.toLocaleLowerCase() === chain.knownBrand.toLocaleLowerCase()) &&
-        (sameGym || (!archived && isGymSplit(S, id))) &&
-        (matchesContext(place, chain.place) || (sameGym && !place.brand && !chain.place.brand)))
-      const sample = firstObservation(S, bodyweight, observed, ex, at, samePlace)
+      const ex = exerciseOf(e.id)
+      const id = ex?.id // Drawing aliases resolve to the same catalogue exercise.
+      if (!id || typeof picked.get(id)?.value === 'number') continue
+      const sample = firstObservation(e, ex, bodyweight)
       if (!sample) continue
-      if (chain) observedChains.add(chain)
-      if (sample === 'otherPlace' || (chain && chain.rid !== rid)) continue
-      const shape = JSON.stringify([sample.eq, ...sample.loadShape, sample.prefix])
-      if (chain && shape !== chain.shape) continue
-      const value = sample.value
-      if (typeof value === 'number' || !picked.has(key)) picked.set(key, {
-        chain: chain || { key, id, catalogue, name: ex.n || id, eq: sample.eq, place, gym: w.gym?.name || place.gym,
-          muscles: primaryGroupsOf(ex), shape, points: [], reasons: new Set(), knownBrand: '', rid },
-        value, brand,
+      const { mode, side, value } = sample
+      const chain = chains.get(id)
+      if (chain && (mode !== chain.mode || side !== chain.side)) {
+        incompatible.add(chain)
+        continue
+      }
+      if (typeof value === 'number' || !picked.has(id)) picked.set(id, {
+        chain: chain || { id, catalogue: ex, muscles: primaryGroupsOf(ex), mode, side, points: [], reasons: new Set() },
+        value,
       })
     }
     // A rejected occurrence is a gap only if no comparable occurrence replaced it in that session.
-    for (const chain of observedChains) if (!picked.has(chain.key)) chain.reasons.add('incomparable')
-    for (const [key, { chain, value, brand }] of picked) {
+    for (const chain of incompatible) if (!picked.has(chain.id)) chain.reasons.add('incomparable')
+    for (const [id, { chain, value }] of picked) {
       if (typeof value === 'number') chain.points.push({ at, d, index: value })
       else chain.reasons.add(value)
-      // A missing label can match known evidence, but cannot bridge two conflicting labels.
-      chain.knownBrand ||= brand
-      chains.set(key, chain)
+      chains.set(id, chain)
     }
   }
   const exercises = [...chains.values()].map(chain => {

@@ -609,10 +609,10 @@ function StrengthTrendsCard({ S }) {
   const details = group => useUI.getState().openSheet(close => <>
     <h2>{group.muscle ? t(MUSCLE_NAME[group.muscle]) : t('Other')}</h2>
     <p className="small dim">{description}</p>
-    {group.rows.map(e => <div className="card" key={e.key}>
-      <h3>{e.catalogue ? exerciseNameText(e.catalogue) : e.name}</h3>
+    {group.rows.map(e => <div className="card" key={e.id}>
+      <h3>{exerciseNameText(e.catalogue)}</h3>
       <p>{result(e.change)}</p>
-      <div>{t('Equipment')}: {[e.eq && t(e.eq), e.gym, e.knownBrand].filter(Boolean).join(' · ') || '–'}</div>
+      <div>{t('Equipment')}: {e.catalogue.eq ? t(e.catalogue.eq) : '–'}</div>
       <div>{e.change === null
         ? `${t('Compatible workouts')}: ${t('{0} of {1}', e.points.length, 4)}`
         : `${t('Sessions')}: ${e.points.length}`}</div>

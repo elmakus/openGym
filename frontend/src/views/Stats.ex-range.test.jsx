@@ -11,8 +11,9 @@ import { useUI } from '../store/useUI.js'
 import { fmtDate, isoOf } from '../lib/format.js'
 import Modals from '../components/Modals.jsx'
 import { buildCompletedWorkout } from '../lib/finish-workout.js'
+import { buildCombinedEntries } from '../lib/session-merge.js'
 import { pauseWorkout, resumeWorkout } from '../lib/workout-pause.js'
-import { exerciseMuscleSnapshot } from '../lib/muscles.js'
+import { registerCustom } from '../lib/exercises.js'
 import { setLang } from '../lib/i18n.js'
 
 const mocks = vi.hoisted(() => ({ charts: [], S: null }))
@@ -38,10 +39,17 @@ const session = (ago, w) => {
   }
 }
 let root, host
-afterEach(() => { act(() => root.unmount()); useUI.getState().closeAll(); host.remove(); mocks.charts = [] })
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  act(() => root.unmount())
+  useUI.getState().closeAll()
+  host.remove()
+  mocks.charts = []
+  if (vi.isFakeTimers()) vi.runOnlyPendingTimers()
+  vi.useRealTimers()
+})
 
 function mount(workouts, extra = null, unit = 'kg') {
+  if (extra) vi.useFakeTimers() // Finish the sheet's delayed scroll restore before happy-dom goes away.
   mocks.S = { body: 'male', effort: 'none', unit, targetW: null, bodyweight: [], routines: [], exWeights: {}, workouts }
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -54,9 +62,15 @@ const exCard = () => [...host.querySelectorAll('.card')].find(c => c.querySelect
 const press = (scope, label) => act(() => [...scope.querySelectorAll('.seg button')].find(b => b.textContent === label).click())
 
 it('remembers the strength trends period and opens actual comparable dates and equipment', () => {
-  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 6, 7) })
-  const workouts = [session(130, 60), session(120, 60), session(10, 65), session(3, 65)]
-  workouts.forEach(w => { w.gym = { id: 'x', name: 'Test gym' } })
+  vi.useFakeTimers({ now: new Date(2026, 11, 6, 7) })
+  const slot = { id: '0289', sets: 1, reps: 5 }
+  const routines = [{ id: 'A', prog: 'off', ex: [slot] }, { id: 'B', prog: 'off', ex: [{ ...slot, dbLoad: 'each' }] }]
+  const workouts = [session(130, 60), session(120, 60), session(10, 65), session(3, 65)].map((w, i) => {
+    const gym = i < 2 ? { id: 'n', name: 'North' } : { id: 's', name: 'South' }
+    const { entries, routineIds } = buildCombinedEntries({ unit: 'lb', routines, workouts: [] }, [i < 2 ? 'A' : 'B'])
+    Object.assign(entries[0].sets[0], w.entries[0].sets[0])
+    return buildCompletedWorkout({ ...w, gym, entries, routineIds }, { end: w.end, brandFor: () => i < 2 ? 'Alpha' : 'Beta' })
+  })
   mount(workouts, <Modals />, 'lb')
   expect(workouts.map(w => w.d)).toEqual(['2026-07-29', '2026-08-08', '2026-11-26', '2026-12-03'])
   const card = () => host.querySelector('[data-card="strength-trends"]')
@@ -85,7 +99,8 @@ it('remembers the strength trends period and opens actual comparable dates and e
     expect(card().textContent).toContain('Insufficient data')
     const all = openChest().textContent
     expect(all).toContain('Rising · +8.3%')
-    expect(all).toContain('Test gym')
+    expect(all).toMatch(/Equipment: dumbbell/i)
+    expect(all).not.toMatch(/North|South|Alpha|Beta/)
     expect(all).toContain('Sessions: 4')
     expect(all).toContain('29 Jul 2026, 8 Aug 2026 → 26 Nov 2026, 3 Dec 2026')
     expect(all).toContain('Compares the estimated load you can lift in lb')
@@ -102,21 +117,8 @@ function openTrendSheet(workouts) {
   return host.querySelector('#modal-root [role="dialog"]')
 }
 
-it('shows the matched historical brand when the newest session has no label', () => {
-  const workouts = ['Other machine', 'CYBEX', 'Cybex', 'Cybex', ''].map((brand, i) => {
-    const w = session(5 - i, i < 3 ? 60 : 65)
-    return buildCompletedWorkout({ ...w, gym: { id: 'N', name: 'North' } }, { end: w.end, brandFor: () => brand })
-  })
-  const sheet = openTrendSheet(workouts)
-  expect(sheet.textContent).toContain('Sessions: 4')
-  expect(sheet.textContent).toContain('Rising · +8.3%')
-  expect(sheet.textContent).toContain('North · Cybex')
-  expect(sheet.textContent).not.toContain('Other machine')
-  expect(workouts.at(-1).entries[0]).not.toHaveProperty('brand')
-})
-
 it('shows saved local days in the selected month after pauses cross midnight', () => {
-  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 2, 31, 12) })
+  vi.useFakeTimers({ now: new Date(2026, 2, 31, 12) })
   const workouts = ['2026-02-27', '2026-02-28', '2026-03-01', '2026-03-28', '2026-03-31'].map(d => {
     const start = +new Date(`${d}T23:45:00`)
     const active = { ...session(0, 60), id: d, d, start }
@@ -192,8 +194,8 @@ it('classifies the muscle using the unrounded mean of +1.96% and +2.01%', () => 
 })
 
 it('shows opposite assisted half-tenths and their unsigned group zero', () => {
-  const workouts = chestHistory([['0015', 10, 150, 150], ['0017', 10, 150, 150.002]])
-  const sheet = openTrendSheet(workouts.map((w, i) => ({ ...w, bw: i < 2 ? 150.08 : 150.081 })))
+  const workouts = chestHistory([['0015', 10, 50, 50], ['0017', 10, 50, 51]])
+  const sheet = openTrendSheet(workouts.map((w, i) => ({ ...w, bw: i < 2 ? 90 : 90.5 })))
   expect([...sheet.querySelectorAll('.card p')].map(p => p.textContent)).toEqual(['Stable · +1.3%', 'Stable · -1.3%'])
   expect(host.querySelector('[data-card="strength-trends"]').textContent).toContain('Stable · 0.0%')
 })
@@ -210,25 +212,13 @@ it('shows an exact -2% for the muscle and its exercises in the selected language
   } finally { await setLang('en') }
 })
 
-it('keeps the spelling of an archived custom exercise in the strength detail sheet', () => {
+it('keeps the spelling of a live custom exercise in the strength detail sheet', () => {
   const w = session(1, 20)
-  w.entries[0].id = 'archived-curl'
-  const saved = buildCompletedWorkout(w, { end: w.end,
-    snapshotFor: () => exerciseMuscleSnapshot({ n: 'am Turm DB', primaries: ['biceps'] }) })
-  const sheet = openTrendSheet([saved])
-  expect(sheet.querySelector('h3').textContent).toBe('am Turm DB')
-})
-
-it('renders two distinct detail rows when an archived custom and a bench share an id and muscle', () => {
-  const w = session(2, 30)
-  const saved = buildCompletedWorkout(w, { end: w.end,
-    snapshotFor: () => exerciseMuscleSnapshot({ n: 'Archive press', primaries: ['chest'] }) })
-  const errors = vi.spyOn(console, 'error')
+  w.entries[0].id = 'my-curl'
+  registerCustom([{ id: 'my-curl', n: 'am Turm DB', eq: 'dumbbell', primaries: ['biceps'] }])
   try {
-    const sheet = openTrendSheet([saved, session(1, 60)])
-    expect([...sheet.querySelectorAll('h3')].map(h => h.textContent)).toEqual(['Barbell Bench Press', 'Archive press'])
-    expect(errors.mock.calls.some(([message]) => String(message).includes('same key'))).toBe(false)
-  } finally { errors.mockRestore() }
+    expect(openTrendSheet([w]).querySelector('h3').textContent).toBe('am Turm DB')
+  } finally { registerCustom([]) }
 })
 
 describe('Stats: exercise progress date range', () => {

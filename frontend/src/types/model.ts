@@ -60,7 +60,6 @@ export interface Entry {
   /** What the session prescribed; older workouts have none. */
   target?: RoutineSlot
   planned?: { policy?: string; [key: string]: unknown }
-  muscleSnapshot?: Record<string, unknown>
   note?: string
   [key: string]: unknown
 }
@@ -72,8 +71,6 @@ export interface Workout {
   d: ISODate
   start?: Millis
   end?: Millis
-  /** Last edits of individual saved fields (sync-merge.js stampChange). */
-  _f?: Record<string, Millis>
   /** Accumulated pause duration of the running clock. */
   pausedMs?: number
   editingWorkoutId?: string
@@ -88,7 +85,6 @@ export interface Workout {
   routineId?: string | null
   note?: string
   entries: Entry[]
-  gym?: { id?: string; name?: string } | null
   /** Volume as Finish stores it. */
   vol?: number
   [key: string]: unknown
@@ -125,8 +121,6 @@ export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6
 /** The profile document (store/useStore.js DEF overlaid with what was saved). */
 export interface State {
   unit?: WeightUnit
-  /** Native edit stamps, including per-exercise switches such as bandEx. */
-  edited?: Record<string, Millis>
   /** First day of the week: 1 (Monday, the default) or 0 (Sunday). */
   weekStart?: number
   workouts: Workout[]
