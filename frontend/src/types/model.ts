@@ -54,7 +54,7 @@ export interface Entry {
   id: string
   sets: SetRow[]
   /** What the session prescribed; older workouts have none. */
-  target?: RoutineSlot
+  target?: Partial<RoutineSlot> | null
   note?: string
   [key: string]: unknown
 }

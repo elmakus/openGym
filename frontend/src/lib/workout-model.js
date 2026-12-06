@@ -458,7 +458,9 @@ function inferredMode(source) {
   return null
 }
 
-/** Resolve one row's mode: explicit row, parent target, then legacy result fields. */
+/** Resolve one row's mode: explicit row, parent target, then legacy result fields.
+ * @param {object | null} [target]
+ */
 export function modeForSet(set, target = {}) {
   return explicitMode(set) || inferredMode(target) || inferredMode(set) || 'reps'
 }
