@@ -126,24 +126,12 @@ describe('the Coach chat', () => {
     expect(container.querySelector('.pcard-rt-h b').textContent).toContain('Full body B')
   })
 
-  it('hides the prescribed effort in a plan proposal and does not import it behind the switch', async () => {
-    const b = bundle(everyDay)
-    Object.assign(b.routines[0].ex[0], { rirMin: 0, rirMax: 2 })
-    const S = { ...state(), targetRirEnabled: false, effort: 'rpe' }
-    await mount({ id: 'p1', kind: 'create', bundle: b }, null, { S })
-    expect(container.querySelector('.pcard-ex-l').textContent).not.toContain('RPE 8–10')
-    await click(byText(/Import this plan/))
-    expect(S.routines).toHaveLength(0)
-    expect(resolvePending).not.toHaveBeenCalled()
-    expect(mocks.toast).toHaveBeenCalledWith(expect.stringContaining('Target RIR: Off'))
-  })
-
-  it('shows the proposed RPE range when Target RIR is on', async () => {
+  it('shows the ordinary prescription on a plan card with legacy effort targets', async () => {
     const b = bundle(everyDay)
     Object.assign(b.routines[0].ex[0], { rirMin: 0, rirMax: 2 })
     const S = { ...state(), targetRirEnabled: true, effort: 'rpe' }
     await mount({ id: 'p1', kind: 'create', bundle: b }, null, { S })
-    expect(container.querySelector('.pcard-ex-l').textContent).toContain('RPE 8–10')
+    expect(container.querySelector('.pcard-ex-l').textContent).toBe('3 × 10')
   })
 
   it('imports the plan through the store, records it in the thread, and leaves today startable', async () => {
@@ -218,33 +206,6 @@ describe('the Coach chat', () => {
     expect(mocks.S.routines.map(r => r.name)).toEqual(['Legs'])
     expect(mocks.S.coach.chat.at(-1).kind).toBe('applied')
     expect(mocks.S.coach.log.at(-1).decisions.map(d => d.status)).toEqual(['accepted', 'rejected'])
-  })
-
-  it('does not display or apply a stale Target RIR review while the switch is off', async () => {
-    const S = state()
-    S.targetRirEnabled = false
-    S.routines = [{ id: 'r1', name: 'Full body A', ex: [{ id: '0001', sets: 3, reps: 10, mode: 'reps' }] }]
-    await mount({ id: 'r1', kind: 'review', summary: 's', changes: [
-      { id: 'a', type: 'target-rir', target: { routineId: 'r1', exId: '0001' }, before: null, after: { rirMin: 0, rirMax: 2 }, why: 'target' }
-    ] }, null, { S })
-    expect(container.querySelector('.pcard-chg.stale')).not.toBeNull()
-    expect(container.querySelector('.pcard-chg-v')).toBeNull()
-    expect(container.querySelectorAll('[role="checkbox"]')).toHaveLength(0)
-    expect(S.routines[0].ex[0]).not.toHaveProperty('rirMin')
-  })
-
-  it('previews and applies a target RIR change from a review', async () => {
-    const S = state()
-    S.targetRirEnabled = true
-    S.routines = [{ id: 'r1', name: 'Full body A', ex: [{ id: '0001', sets: 3, reps: 10, mode: 'reps' }] }]
-    await mount({ id: 'r1', kind: 'review', summary: 's', changes: [
-      { id: 'a', type: 'target-rir', target: { routineId: 'r1', exId: '0001' }, before: null, after: { rirMin: 0, rirMax: 2 }, why: 'top sets at RIR 0' }
-    ] }, null, { S })
-    expect(container.textContent).toContain('Target RIR')
-    expect(container.textContent).toContain('RIR 0–2')
-    await click(byText(/Apply 1 change/))
-    expect(S.routines[0].ex[0]).toMatchObject({ rirMin: 0, rirMax: 2 })
-    expect(S.coach.log.at(-1).decisions[0]).toMatchObject({ type: 'target-rir', status: 'accepted' })
   })
 
   it('keeps an applied review in the thread as a card that opens the whole proposal', async () => {

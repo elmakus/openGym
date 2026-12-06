@@ -14,10 +14,9 @@
 
 import { offlineBuild } from './build-caps.js'
 import { EXIDX, canonicalExId } from './exercises.js'
-import { modeOf, isBw, isPerSide, cleanupSg, effortOf } from './history.js'
+import { modeOf, isBw, isPerSide, cleanupSg } from './history.js'
 import { uid, todayISO, DAYN } from './format.js'
 import { mergePlan } from './plan-share.js'
-import { targetRirOf, targetRirLabel } from './target-rir.ts'
 import { deleteRoutine } from './routines.js'
 import { POLICIES, POLICY_NAME, POLICY_DESC } from './progression.js'
 import { newProgramme, programmeById, saveProgramme, normalizeProgramme } from './programmes.js'
@@ -115,7 +114,6 @@ export function canonicalPlan(S) {
           speed: mode === 'cardio' ? (e.speed || 0) : 0,
           weight: mode === 'cardio' ? 0 : (e.weight || 0),
           prog: e.prog || '', inc: e.inc || 0, repsMin: e.repsMin || 0, repsMax: e.repsMax || 0,
-          ...(mode === 'reps' ? targetRirOf(e) : null),
           bodyweight: isBw(e), side: isPerSide(e),
           sg: e.sg || ''
         }
@@ -134,8 +132,7 @@ export function hashPlan(plan) {
   const canon = JSON.stringify({
     routines: (plan?.routines || []).map(r => [r.id, r.name, r.prog, (r.ex || []).map(e =>
       [e.id, e.mode, e.sets, e.reps, e.sec, e.min, e.speed, e.weight, e.prog, e.inc,
-        e.repsMin, e.repsMax, e.bodyweight, e.side, e.sg,
-        ...(e.rirMin != null && e.rirMax != null ? [e.rirMin, e.rirMax] : [])].join(':')
+        e.repsMin, e.repsMax, e.bodyweight, e.side, e.sg].join(':')
     )]),
     // `plan` is a canonicalPlan output, so each day is already an array. `{1:['r1']}` → "1=r1",
     // byte-identical to the pre-upgrade fingerprint; `{3:['r2','r3']}` → "3=r2+r3". Weekday
@@ -156,10 +153,6 @@ export const planHash = S => hashPlan(canonicalPlan(S))
 
 const findRoutine = (S, id) => (S.routines || []).find(r => r.id === id) || null
 const findEx = (routine, id) => (routine?.ex || []).find(e => e.id === id) || null
-// Both ends or nothing, exactly as the exercise settings and the server read it.
-const sameTargetRir = (a, b) => a === null || b === null
-  ? a === b
-  : !!b && a.rirMin === b.rirMin && a.rirMax === b.rirMax
 
 // The Coach reads a routine's name cut at 80 characters (NAME_MAX in api/coach/core/payload.js),
 // and the server copies that cut name into a rename's `before`. Compared whole, a longer name
@@ -177,7 +170,6 @@ export function currentValue(S, change) {
     case 'reps': return e?.reps ?? null
     case 'repsMin': return e?.repsMin ?? null
     case 'repsMax': return e?.repsMax ?? null
-    case 'target-rir': return e && modeOf(e) === 'reps' ? targetRirOf(e) : null
     case 'sec': return e?.sec ?? null
     case 'inc': return e?.inc ?? null
     case 'exercise-prog': return e?.prog ?? null
@@ -213,15 +205,6 @@ export function markStale(proposal, S) {
       const join = v => [].concat(v ?? []).join('+')
       if (c.before != null && join(currentValue(S, c)) !== join(c.before)) stale = true
     }
-    else if (c.type === 'target-rir') {
-      // null is a value here ("no target"): the generic check below skips a null `before`, so a
-      // target someone added by hand would otherwise slip through. A duplicate slot has no
-      // single answer, and the switch must still be on to apply what it hides.
-      const slots = (r?.ex || []).filter(e => e.id === c.target?.exId)
-      const slot = slots.length === 1 ? slots[0] : null
-      if (S.targetRirEnabled !== true || !slot || modeOf(slot) !== 'reps'
-        || !sameTargetRir(targetRirOf(slot), c.before)) stale = true
-    }
     else {
       const cur = currentValue(S, c)
       // `before` is what the Coach saw. If the live plan disagrees, someone has already
@@ -245,10 +228,6 @@ export function validateProposal(p) {
     // gets scheduled, and "start today's session" opens a workout with nothing in it.
     for (const r of p.bundle.routines) {
       if (!Array.isArray(r.ex) || !r.ex.length) throw new Error(t('That proposal can’t be read.'))
-      for (const e of r.ex) {
-        if (e.rirMin === undefined && e.rirMax === undefined) continue
-        if (modeOf(e) !== 'reps' || !targetRirOf(e)) throw new Error(t('That proposal can’t be read.'))
-      }
     }
     return true
   }
@@ -364,7 +343,6 @@ export function lightBundle(b) {
         id: e.id, sets: e.sets, mode: e.mode || 'reps',
         ...(e.reps != null ? { reps: e.reps } : {}), ...(e.sec != null ? { sec: e.sec } : {}),
         ...(e.min != null ? { min: e.min } : {}), ...(e.weight ? { weight: e.weight } : {}),
-        ...(modeOf(e) === 'reps' ? targetRirOf(e) : null),
         ...(e.why ? { why: String(e.why).slice(0, 200) } : {}),
         // The cue and the backups the routine kept (#1003), so an old proposal still shows them.
         ...(e.note ? { note: String(e.note).slice(0, 300) } : {}),
@@ -462,12 +440,8 @@ export function profileLines(p) {
  */
 export function applyCreatedPlan(s, proposal, { schedule } = {}) {
   validateProposal(proposal)
-  const bundle = proposal.bundle
-  // The switch may have changed since the proposal was made. Do not import a hidden target.
-  if (s.targetRirEnabled !== true && bundle.routines.some(r => r.ex.some(e => targetRirOf(e)))) {
-    throw new Error(t('Target RIR') + ': ' + t('Off'))
-  }
   pushSnapshot(s, proposal.id, t('Before the Coach’s plan'))
+  const bundle = proposal.bundle
   // The Coach's `why` texts are for the review screen; they have no place in the routine data.
   // A link is never the Coach's to write: validatePlan already drops one from the model's plan,
   // and this drops it again on the way into mergePlan, which would otherwise carry a `url` on a
@@ -554,31 +528,13 @@ const CHANGE_APPLY = {
     // not the prescription. Carrying `side: true` from a lunge onto a leg press would make the
     // app halve a rep count that was never per-side, so an explicit flag is dropped and the new
     // exercise goes back to whatever the catalogue says about it.
-    // The effort goal was prescribed for the old exercise, not its replacement.
-    const { bodyweight, side, rirMin, rirMax, ...keep } = old
+    const { bodyweight, side, ...keep } = old
     r.ex[i] = { ...keep, id: canonicalExId(a.id), ...(a.sets ? { sets: a.sets } : {}), ...(a.reps ? { reps: a.reps } : {}), ...(a.weight > 0 ? { weight: a.weight } : {}) }
   },
   sets: (s, c) => { need(findExIn(s, c)).sets = c.after },
   reps: (s, c) => { need(findExIn(s, c)).reps = c.after },
   repsMin: (s, c) => { need(findExIn(s, c)).repsMin = c.after },
   repsMax: (s, c) => { need(findExIn(s, c)).repsMax = c.after },
-  'target-rir': (s, c) => {
-    // Rechecked against the plan as it stands, not the proposal's status: an old card or a
-    // hand-edited answer must not overwrite an edit made since. Throwing leaves the store's
-    // draft to be discarded whole, like every other failed apply.
-    if (s.targetRirEnabled !== true) throw new Error('target RIR is off')
-    const r = need(findRoutine(s, c.target?.routineId))
-    const slots = r.ex.filter(e => e.id === c.target?.exId)
-    if (slots.length !== 1) throw new Error('missing or ambiguous exercise')
-    const e = slots[0]
-    if (modeOf(e) !== 'reps') throw new Error('target RIR needs a reps exercise')
-    if (!sameTargetRir(targetRirOf(e), c.before)) throw new Error('stale target RIR')
-    if (c.after === null) { delete e.rirMin; delete e.rirMax; return }
-    const goal = targetRirOf(c.after)
-    if (!goal) throw new Error('bad target RIR')
-    e.rirMin = goal.rirMin
-    e.rirMax = goal.rirMax
-  },
   sec: (s, c) => { need(findExIn(s, c)).sec = c.after },
   cardio: (s, c) => {
     const e = need(findExIn(s, c))
@@ -771,7 +727,6 @@ export function changeTitle(c, S) {
     case 'reps': return t('{0}: reps', ex)
     case 'repsMin': return t('{0}: rep-range floor', ex)
     case 'repsMax': return t('{0}: rep-range ceiling', ex)
-    case 'target-rir': return t('{0}: {1}', ex, t('Target RIR'))
     case 'sec': return t('{0}: hold time', ex)
     case 'cardio': return t('{0}: duration & pace', ex)
     case 'inc': return t('{0}: load step', ex)
@@ -807,10 +762,6 @@ export function changeValues(c, S) {
     return String(v)
   }
   if (c.type === 'warmup') return { before: warmupWord(c.before), after: warmupWord(c.after?.mode, c.after?.rows) }
-  if (c.type === 'target-rir') {
-    const label = v => targetRirLabel(v, effortOf(S)) || '–'
-    return { before: label(c.before), after: label(c.after) }
-  }
   if (c.type === 'programme') {
     const weeks = c.after?.weeks || []
     return { before: c.before ? tn('{0} week', '{0} weeks', c.before.weeks || 0) : '–', after: tn('{0} week', '{0} weeks', weeks.length) + (weeks.some(w => w.deload) ? ' · ' + t('deload included') : '') }
