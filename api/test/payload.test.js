@@ -48,21 +48,19 @@ test('the same profile always gets the same handle, and two profiles never share
 });
 
 test('review payload carries the plan, the window, effort and aggregates', () => {
-  const p = payload.build(sampleState(), { handle: handleFor('u1'), kind: 'review', note: 'shoulder pinches' });
+  const S = sampleState();
+  S.workouts[0].entries[0].sets[1] = { w: 20, r: 9, done: true, rir: 0 };
+  const p = payload.build(S, { handle: handleFor('u1'), kind: 'review', note: 'shoulder pinches' });
   assert.equal(p.task, 'review');
   assert.equal(p.plan.routines.length, 1);
   assert.equal(p.plan.routines[0].ex[0].name, '3/4 sit-up', 'exercise names are resolved for the model');
   assert.equal(p.window.workouts.length, 1);
   assert.equal(p.window.workouts[0].entries[0].sets[0].rpe, 9.5, 'effort survives into the payload');
+  assert.equal(p.window.workouts[0].entries[0].sets[1].rir, 0);
   assert.equal(p.userNote, 'shoulder pinches');
   assert.equal(p.meta.effortScale, 'rpe');
-  assert.equal(p.meta.targetRir, false, 'the Target RIR switch is off until the plan enables it');
   assert.ok(p.aggregates.adherence.plannedPerWeek === 3);
   assert.ok(Array.isArray(p.library) && p.library.length > 0);
-  for (const kind of ['review', 'create', 'ask']) {
-    assert.equal(payload.build(sampleState({ targetRirEnabled: true }), { handle: handleFor('u1'), kind }).meta.targetRir, true, kind);
-    assert.equal(payload.build(sampleState(), { handle: handleFor('u1'), kind }).meta.targetRir, false, kind);
-  }
 });
 
 test('ADP is a policy the Coach can read and propose', () => {
@@ -76,44 +74,31 @@ test('ADP is a policy the Coach can read and propose', () => {
   }
 });
 
-test('Target RIR stays within the plan-changing Coach tasks', () => {
-  for (const enabled of [false, true]) {
-    const S = sampleState({ targetRirEnabled: enabled });
-    Object.assign(S.routines[0].ex[0], { rirMin: 1, rirMax: 3 });
-    S.coach.log = [{ kind: 'review', decisions: [
-      { status: 'rejected', type: 'target-rir', why: 'Leave 2 to 4 reps in reserve' },
-      { status: 'rejected', type: 'sets', why: 'Keep volume' }
-    ] }];
-    for (const kind of ['adapt', 'debrief', 'review', 'create', 'ask']) {
-      const p = payload.build(S, { handle: handleFor('u1'), kind });
-      const slot = p.plan.routines[0].ex[0];
-      assert.equal(slot.rirMin, ['adapt', 'debrief'].includes(kind) ? undefined : 1, kind);
-      assert.equal(slot.rirMax, ['adapt', 'debrief'].includes(kind) ? undefined : 3, kind);
-      assert.deepEqual(p.previouslyDeclined.map(d => d.type), ['adapt', 'debrief'].includes(kind) ? ['sets'] : ['target-rir', 'sets'], kind);
-    }
-    assert.equal(S.routines[0].ex[0].rirMin, 1);
+test('each Coach task carries declined review decisions', () => {
+  const S = sampleState();
+  S.coach.log = [{ kind: 'review', decisions: [{ status: 'rejected', type: 'sets', why: 'Keep volume' }] }];
+  for (const kind of ['adapt', 'debrief', 'review', 'create', 'ask']) {
+    const p = payload.build(S, { handle: handleFor('u1'), kind });
+    assert.deepEqual(p.previouslyDeclined, [{ type: 'sets', why: 'Keep volume' }], kind);
   }
 });
 
-test('non-plan Coach tasks preserve native exercise modes without adding RIR targets', () => {
-  const S = sampleState({ targetRirEnabled: true });
+test('each Coach task preserves distance and recognizes cardio from minutes or speed', () => {
+  const S = sampleState();
   S.routines[0].ex = [
     { id: '0001', mode: 'distance', sets: 3, m: 40, weight: 20 },
-    { id: '0025', sets: 1, min: 10 }
+    { id: '0025', sets: 1, min: 10 },
+    { id: '0043', sets: 1, speed: 6 }
   ];
-  for (const kind of ['adapt', 'debrief']) {
+  for (const kind of ['adapt', 'debrief', 'review', 'create', 'ask']) {
     const slots = payload.build(S, { handle: handleFor('u1'), kind }).plan.routines[0].ex;
     assert.equal(slots[0].mode, 'distance');
     assert.equal(slots[0].m, 40);
     assert.equal(slots[0].reps, undefined);
     assert.equal(slots[1].mode, 'cardio');
     assert.equal(slots[1].min, 10);
-  }
-  for (const kind of ['review', 'create', 'ask']) {
-    const slots = payload.build(S, { handle: handleFor('u1'), kind }).plan.routines[0].ex;
-    assert.equal(slots[0].mode, 'distance');
-    assert.equal(slots[1].mode, 'cardio');
-    assert.equal(slots[0].rirMin, undefined);
+    assert.equal(slots[2].mode, 'cardio');
+    assert.equal(slots[2].speed, 6);
   }
 });
 
@@ -497,13 +482,11 @@ test('the plan the Coach reads carries each exercise note and its backups (#1003
   assert.equal('subs' in p.routines[0].ex[1], false);
 });
 
-test('distance plan targets keep their metres without a rep effort goal', () => {
+test('distance plan targets keep metres instead of reps', () => {
   const S = sampleState();
-  Object.assign(S.routines[0].ex[0], { mode: 'distance', m: 40, rirMin: 0, rirMax: 2 });
+  Object.assign(S.routines[0].ex[0], { mode: 'distance', m: 40 });
   const e = payload.cleanPlan(S).routines[0].ex[0];
   assert.equal(e.mode, 'distance');
   assert.equal(e.m, 40);
   assert.equal(e.reps, undefined);
-  assert.equal(e.rirMin, undefined);
-  assert.equal(e.rirMax, undefined);
 });

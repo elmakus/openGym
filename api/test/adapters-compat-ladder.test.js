@@ -338,7 +338,7 @@ test('a strict gateway that refuses the stream flag generically loses the stream
   assert.equal(f.calls[2].body.stream, undefined, 'the next job goes straight to the unstreamed request');
 });
 
-test('a strict-compatible review carries a complete flat Target RIR change', async () => {
+test('a review through a strict-compatible gateway returns a set change', async () => {
   const { runPipeline } = await import('../coach/core/pipeline.js');
   const calls = [];
   const fetch = async (url, init) => {
@@ -349,19 +349,17 @@ test('a strict-compatible review carries a complete flat Target RIR change', asy
       return reply(400, { error: { message: "For 'object' type, 'additionalProperties' must be explicitly set to false" } });
     const item = schema.properties.changes.items;
     assert.equal(item.additionalProperties, false);
-    for (const [key, type] of [['rirMin', 'number'], ['rirMax', 'number'], ['rirClear', 'boolean']])
-      assert.equal(item.properties[key].type, type);
     const content = JSON.stringify({ coach_contract: 1, summary: 's', changes: [
-      { id: 'c1', type: 'target-rir', target: { routineId: 'push', exId: '0001' }, rirMin: 0, rirMax: 2, why: 'requested' }
+      { id: 'c1', type: 'sets', target: { routineId: 'push', exId: '0001' }, after: 4, why: 'requested' }
     ] });
     return reply(200, { choices: [{ message: { content }, finish_reason: 'stop' }] });
   };
-  const payload = { coach_contract: 1, meta: { targetRir: true }, library: [], plan: {
+  const payload = { coach_contract: 1, library: [], plan: {
     routines: [{ id: 'push', name: 'Push', ex: [{ id: '0001', sets: 3, reps: 8 }] }], week: {}
   } };
   const result = await runPipeline({ adapter: compatible, cfg: at(), kind: 'review', payload,
     model: 'gpt-6.1-sol', invokeOpts: { fetch, stream: false } });
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(calls.length, 2);
-  assert.deepEqual(result.result.changes[0].after, { rirMin: 0, rirMax: 2 });
+  assert.equal(result.result.changes[0].after, 4);
 });

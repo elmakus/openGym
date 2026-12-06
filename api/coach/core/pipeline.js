@@ -85,7 +85,7 @@ export async function attemptOnce({ adapter, cfg, kind, payload, model, timeoutM
     ? changesOntoPlan(payload.refine?.previous, parsed.value) || parsed.value
     : parsed.value;
   const checked = kind === 'review'
-    ? validateReview(parsed.value, payload.plan, { customIds, customNames, equipment, offered, noDumbbells, machines, targetRir: payload.meta?.targetRir === true })
+    ? validateReview(parsed.value, payload.plan, { customIds, customNames, equipment, offered, noDumbbells, machines })
     : kind === 'debrief'
       ? validateDebrief(parsed.value)
       : kind === 'ask'
@@ -95,11 +95,7 @@ export async function attemptOnce({ adapter, cfg, kind, payload, model, timeoutM
       : validatePlan(answer, {
       customIds, customNames, equipment, offered, noDumbbells, machines,
       workingWeights: payload.history?.workingWeights,
-      daysPerWeek: payload.coachProfile?.daysPerWeek,
-      // A revision keeps an existing Target RIR it did not touch, but a new or changed one
-      // still needs the same switch review reads from meta.
-      previous: payload.refine?.previous,
-      targetRir: payload.meta?.targetRir === true
+      daysPerWeek: payload.coachProfile?.daysPerWeek
     });
 
   if (!checked.ok) return { ok: false, repairable: !repair, errors: checked.errors, raw: r.text, errorClass: 'unusable' };
