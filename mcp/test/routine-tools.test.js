@@ -53,21 +53,14 @@ describe('rep range, policy, supersets and bands in the routine schema (#1257, #
     expect(z.object(createRoutineTool.schema).safeParse({ name: 'X', policy: 'time', exercises: [{ exercise: 'squat' }] }).success).toBe(false)
   })
   test('ADP is a rep-range routine and slot policy', () => {
-    const exercises = [{ exercise: 'bench press', reps_min: 8, reps: 12, policy: 'adp', rir_min: 0, rir_max: 0 }]
-    expect(z.object(createRoutineTool.schema).parse({ name: 'ADP', policy: 'adp', exercises })).toMatchObject({ policy: 'adp', exercises })
-    expect(z.object(updateRoutineTool.schema).parse({ routine_id: 'r1', exercises })).toMatchObject({ exercises })
+    const slot = { exercise: 'bench press', reps_min: 8, reps: 12, policy: 'adp' }
+    const exercises = [{ ...slot, rir_min: 0, rir_max: 0 }]
+    expect(z.object(createRoutineTool.schema).parse({ name: 'ADP', policy: 'adp', exercises })).toEqual({ name: 'ADP', policy: 'adp', exercises: [slot] })
+    expect(z.object(updateRoutineTool.schema).parse({ routine_id: 'r1', exercises })).toEqual({ routine_id: 'r1', exercises: [slot] })
   })
   test('update_routine with only a policy is a change', async () => {
     // No api configured: anything past the "nothing to change" guard fails on the missing token.
     await expect(updateRoutineTool.handler({ routine_id: 'r1', policy: 'double' }, { env: {} })).rejects.toThrow()
     expect(await updateRoutineTool.handler({ routine_id: 'r1' }, { env: {} })).toMatchObject({ saved: false })
   })
-})
-
-test('routine schemas preserve zero and explicit null for target RIR', () => {
-  const exercises = [{ exercise: 'squat', rir_min: 0, rir_max: 2 }]
-  expect(z.object(createRoutineTool.schema).parse({ name: 'RIR', exercises })).toMatchObject({ exercises })
-  const clear = [{ exercise: 'squat', rir_min: null, rir_max: null }]
-  expect(z.object(updateRoutineTool.schema).parse({ routine_id: 'r1', exercises: clear })).toMatchObject({ exercises: clear })
-  expect(z.object(createRoutineTool.schema).safeParse({ name: 'RIR', exercises: [{ exercise: 'squat', rir_min: -1, rir_max: 2 }] }).success).toBe(false)
 })

@@ -606,29 +606,16 @@ test('an unstamped push keeps the Coach lines another device added, and an Undo 
   assert.deepEqual(next.coach.snapshots.map(x => x.proposalId), ['p1']);   // p2 was undone
 });
 
-test('Target RIR preference and routine range go through the native PUT stamping path', () => {
+test('an unstamped ADP rep edit uses normal unknown-field preservation even with a legacy clear marker', () => {
   const cur = stored();
-  cur.routines[0].ex = [{ id: '0025', sets: 3, rirMin: 0, rirMax: 2 }];
-  const next = clone(cur);
-  next.targetRirEnabled = true;
-  next.routines[0].ex[0].rirMax = 4;
-  stampPut(cur, next, { overRead: true, stamped: false, now: NOW });
-  assert.equal(next.targetRirEnabled, true);
-  assert.ok(next.edited.targetRirEnabled >= NOW);
-  assert.deepEqual(next.routines[0].ex[0], { id: '0025', sets: 3, rirMin: 0, rirMax: 4 });
-  assert.ok(next.routines[0]._f.ex >= NOW);
-});
-test('T45: ADP policy and both zero Target RIR bounds survive the native PUT stamping path', () => {
-  const cur = stored();
+  const slot = { id: '0025', mode: 'reps', sets: 3, reps: 12, repsMin: 8, prog: 'adp' };
   cur.routines[0].prog = 'adp';
-  cur.routines[0].ex = [{ id: '0025', mode: 'reps', sets: 3, reps: 12, repsMin: 8, prog: 'adp', rirMin: 0, rirMax: 0 }];
+  cur.routines[0].ex = [{ ...slot, rirMin: 0, rirMax: 0 }];
   const next = clone(cur);
-  next.routines[0].ex[0].reps = 10;
+  next.routines[0].ex = [{ ...slot, reps: 10, rirClear: true }];
   stampPut(cur, next, { overRead: true, stamped: false, now: NOW });
   assert.equal(next.routines[0].prog, 'adp');
-  assert.deepEqual(next.routines[0].ex[0], {
-    id: '0025', mode: 'reps', sets: 3, reps: 10, repsMin: 8, prog: 'adp', rirMin: 0, rirMax: 0,
-  });
+  assert.deepEqual(next.routines[0].ex[0], { ...cur.routines[0].ex[0], reps: 10, rirClear: true });
   assert.ok(next.routines[0]._f.ex >= NOW);
 });
 
