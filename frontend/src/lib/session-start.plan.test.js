@@ -395,6 +395,27 @@ describe('compatible workouts', () => {
     cfgOf(st, 'R').weight = 45
     expect(loads(start(st, ['R'])[0])).toEqual([82.5, 82.5, 82.5])
   })
+  it.each([
+    ['missing weight', { planned: {} }],
+    ['invalid weight', { planned: { weight: -5 } }],
+    ['another routine', { rid: 'C' }],
+    ['another load meaning', { target: { side: true } }],
+    ['a timed hold', { target: { mode: 'time' } }],
+  ])('does not infer a load edit from %s', (_case, patch) => {
+    const st = compatible([routine('R'), routine('B', { weight: 60 })])
+    train(st, ['B'], { w: 80, r: 12 })
+    train(st, ['R'], { w: 70, r: 0 })
+    Object.assign(st.workouts.at(-1).entries[0], patch)
+    cfgOf(st, 'R').weight = 60
+    expect(loads(start(st, ['R'])[0])).toEqual([82.5, 82.5, 82.5])
+  })
+  it('does not treat a compatible peer’s starting weight or a missing stamp as an edit', () => {
+    const st = compatible([routine('R'), routine('B', { weight: 60 })])
+    train(st, ['B'], { w: 80, r: 12 })
+    expect(loads(start(st, ['R'])[0])).toEqual([82.5, 82.5, 82.5])
+    delete st.workouts[0].entries[0].planned.weight
+    expect(loads(start(st, ['B'])[0])).toEqual([82.5, 82.5, 82.5])
+  })
   it('leaves a borrowed linear plan to the native reset, including the Any workout alternative', () => {
     const st = compatible([routine('A', { prog: 'linear', sets: 1, reps: 5, repsMin: undefined }), routine('B', { prog: 'linear', sets: 3, reps: 5, repsMin: undefined })])
     train(st, ['A'], { w: 90, r: 5 })

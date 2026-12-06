@@ -386,17 +386,19 @@ function adpBaseline(sessions, cfg) {
   return cfgWeight != null ? { policy: 'adp', kind: 'first', weight: cfgWeight } : null
 }
 
-// A routine's stamped starting load is evidence of a plan edit, even across a rep-range change.
-function lastRoutinePlan(S, cfg, routine) {
-  // For a repeated lift, keep the existing position-scoped baseline rather than guessing the slot.
-  if (routine.ex?.filter(c => c?.id === cfg.id).length > 1) return null
+// The routine stamped its load at Start, whether or not any work that day could advance ADP.
+function lastRoutinePlan(S, cfg, routine, last) {
+  if (!routine?.id) return last.planned
+  // For a repeated lift, keep the position-scoped baseline only if it belongs to this routine.
+  if (routine.ex?.filter(c => c?.id === cfg.id).length > 1) return last.rid === routine.id ? last.planned : null
   const workouts = S.workouts || []
   for (let i = workouts.length - 1; i >= 0; i--) {
     const w = workouts[i]
-    const own = (w.entries || []).find(e => e?.id === cfg.id && e.planned && entryRoutineId(w, e) === routine.id
-      && !entryExcluded(w, e) && !adpOverridden(e) && adpLoadMatches({ ...e.target, id: e.id }, cfg)
-      && adpCompletedAnchor(S, w, e))
-    if (own) return own.planned
+    const own = (w.entries || []).filter(e => e?.id === cfg.id && entryRoutineId(w, e) === routine.id)
+    if (own.length > 1) return null
+    if (!own.length) continue
+    const historical = { ...own[0].target, id: cfg.id }
+    if (modeOf(historical) === 'reps' && !isPyramid(historical) && adpLoadMatches(historical, cfg)) return own[0].planned
   }
   return null
 }
@@ -420,10 +422,9 @@ export function nextAdpPrescription(S, cfg, routine, planned = null) {
   const sessions = sessionsFor(history, cfg.id, viewCfg, routine?.id, { withEntry: true })
     .filter(s => s.mode === 'reps')
   const cfgWeight = Number.isFinite(Number(viewCfg.weight)) && Number(viewCfg.weight) > 0 ? Number(viewCfg.weight) : null
-  if (cfgWeight != null) {
-    const own = sessions.length && routine?.id && lastRoutinePlan(native, viewCfg, routine)
-    const previous = own || sessions.at(-1)?.planned
-    if (Number(previous?.weight) !== cfgWeight) return { policy: 'adp', kind: 'first', weight: cfgWeight }
+  if (cfgWeight != null && sessions.length) {
+    const previous = lastRoutinePlan(native, viewCfg, routine, sessions.at(-1))?.weight
+    if (Number.isFinite(previous) && previous >= 0 && previous !== cfgWeight) return { policy: 'adp', kind: 'first', weight: cfgWeight }
   }
   for (let i = sessions.length - 1; i >= 0; i--) {
     const session = sessions[i]
