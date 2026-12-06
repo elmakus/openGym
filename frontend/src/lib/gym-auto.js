@@ -11,6 +11,7 @@ import { hasCompletedWork, isSideSet, isWarmupRow, stampAdpZero, syncSideAggrega
 import { buildPlannedEntry, plannedConfigOf } from './session-start.js'
 import { barFloor, liveReramp } from './history.js'
 import { dropGrid } from './plates.js'
+import { snapDown } from './warmup-snap.js'
 import { isAssisted } from './exercises.js'
 import { exView, inEntryUnit } from './ex-unit.js'
 import { loadGymConfig, gymPermissions, currentPosition, equipAt } from './gym-reminder.js'
@@ -25,6 +26,15 @@ function rebuildAdpOpening(S, e) {
   const cfg = { ...plannedConfigOf(e), id: e.id, weight: e.planned.weight, prog: 'adp' }
   const routine = S.routines?.find(r => r.id === e.rid)
   const { plan, target } = buildPlannedEntry(S, cfg, routine, { first: e.planned.first })
+  const grid = dropGrid(S, cfg)
+  // The builder rounds up/hold on this gym's inventory, but a first load may still be off its plates.
+  if (plan.kind === 'first' && typeof grid === 'function') {
+    const weight = snapDown(plan.weight, grid)
+    if (Number.isFinite(weight) && weight > 0) {
+      plan.weight = weight
+      target.weight = weight
+    }
+  }
   const inherit = row => {
     if (row.weightOrigin === WEIGHT_ORIGIN_MANUAL || row.adpWeight) return row
     if (row.w !== e.target.weight || row.w === target.weight) return row
@@ -36,7 +46,7 @@ function rebuildAdpOpening(S, e) {
     const L = inherit(row.sides.L), R = inherit(row.sides.R)
     return L === row.sides.L && R === row.sides.R ? row : syncSideAggregate({ ...row, sides: { L, R } })
   })
-  e.sets = liveReramp(rows, dropGrid(S, cfg), barFloor(S, e.id), isAssisted(cfg))
+  e.sets = liveReramp(rows, grid, barFloor(S, e.id), isAssisted(cfg))
   e.target.weight = target.weight
   e.plan = plan
 }
