@@ -1660,8 +1660,11 @@ export const useStore = create((set, get) => {
     // usual wait), localStorage everywhere (persist writes it on every change). What hands a change
     // over from somewhere that keeps its own copy until told (the watch's and the Live Activity's
     // queues) waits for this before it lets go of it.
+    localCopySaved: () => !storeLag,
     saveNow() {
-      return MOBILE ? nativePersist(true) : Promise.resolve()
+      if (MOBILE) return nativePersist(true)
+      if (storeLag) persist(get().S, false, false)
+      return Promise.resolve(!storeLag)
     },
     update(mut, push = true) {
       const prev = get().S

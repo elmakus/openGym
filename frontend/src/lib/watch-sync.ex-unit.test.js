@@ -369,14 +369,15 @@ describe('ADP deferred occurrence order through history editing', () => {
     expect(S.workouts[0].entries[0].sets[0]).toMatchObject({ r: 9, at: 50, done: true })
   })
 
-  it('mirrors the newer saved limb on stale delivery without undoing manual edits to its partner or tempo', () => {
+  it.each(['change reps', 'remove duration'])('mirrors the newer saved limb on stale delivery without undoing manual edits to its partner or tempo (%s)', edit => {
     const entry = exposure('pair', 18, true)
     entry.target.side = true
     const L = { w: 25, r: 8, done: true, at: 20 }, R = { w: 20, r: 10, done: true, at: 30, sec: 4 }
     Object.assign(entry.sets[0], { w: 25, at: 30, tempo: '3-1-2', sides: { L, R } })
     const S = stateFor([entry])
     const row = editCompletedSession(S, 'order').entries[0].sets[0]
-    row.sides.R.r = 11
+    if (edit === 'change reps') row.sides.R.r = 11
+    else delete row.sides.R.sec
     delete row.tempo
     const log = (state, side, w, r, at) => patchSetIn(state, { wid: 'order', sid: 'pair', exId: BENCH, side },
       { done: true, w, r, at, unit: 'kg', rir: 0 })
@@ -384,7 +385,8 @@ describe('ADP deferred occurrence order through history editing', () => {
     expect(log(S, 'L', 40, 14, 40)).toBe(false)
     expect(log(S, 'R', 22.5, 6, 50)).toBe(true)
     const kept = saveWorkoutEdit(S, 90).entries[0].sets[0]
-    expect(kept.sides).toEqual({ L: { ...L, w: 27.5, r: 7, at: 80, rir: 0 }, R: { ...R, r: 11 } })
+    const right = edit === 'change reps' ? { ...R, r: 11 } : { w: 20, r: 10, done: true, at: 30 }
+    expect(kept.sides).toEqual({ L: { ...L, w: 27.5, r: 7, at: 80, rir: 0 }, R: right })
     expect(kept).not.toHaveProperty('tempo')
   })
 

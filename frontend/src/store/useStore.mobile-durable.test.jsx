@@ -56,6 +56,53 @@ async function localPhone() {
   return S
 }
 
+const loggedReps = S => S.workouts[0].entries[0].sets[0].r
+const repsOnDisk = () => [loggedReps(JSON.parse(localStorage.getItem('gym_state_v1'))), loggedReps(readFile('opengym-state.json'))]
+const loggedTick = { id: 'late', type: 'setDone', wid: 'w1', exId: '0025', sid: 'logged', entryIdx: 0, setIdx: 0,
+  w: 60, r: 7, unit: 'kg', at: 6000 }
+
+async function phoneWithLoggedSet() {
+  await localPhone()
+  const store = await freshStore()
+  await store.getState().boot()
+  store.getState().update(s => {
+    s.workouts[0].entries = [{ id: '0025', sets: [{ sid: 'logged', w: 60, r: 10, done: true }] }]
+  })
+  await store.getState().saveNow()
+  localStorage.setItem('gym_watch_applied', JSON.stringify(['previous']))
+  return store
+}
+
+function recordingWrist() {
+  let queue = []
+  const wrist = {
+    snapshots: [], queueAcks: [], patches: 0,
+    deliver() { queue = [loggedTick] },
+    async connect(store) {
+      const watch = await import('../lib/watch-sync.js')
+      const { Capacitor } = await import('@capacitor/core')
+      vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android')
+      watch._setWatchPluginForTest({
+        status: async () => ({ paired: true, installed: true, garmin: true }),
+        addListener: async () => ({ remove() {} }),
+        drain: async () => ({ events: queue }),
+        ack: async ({ ids }) => { wrist.queueAcks.push({ ids, copies: repsOnDisk() }); queue = [] },
+        sendSnapshot: async ({ json, garmin }) => {
+          wrist.snapshots.push({ full: JSON.parse(json).acked, wrist: JSON.parse(garmin).acked, copies: repsOnDisk() })
+          return { sent: true }
+        },
+      })
+      const off = watch.bindWatchAppActions({ patchSet: (where, fields, opts) => {
+        wrist.patches++
+        store.getState().update(s => watch.patchSetIn(s, where, fields, null, opts))
+      } })
+      const stop = await watch.startWatchSync({ useStore: store, useUI: { subscribe: () => () => {}, getState: () => ({ timer: null }) } })
+      return { drain: watch.drainWatchEvents, close: () => { stop(); off(); watch._resetWatchSync() } }
+    },
+  }
+  return wrist
+}
+
 afterEach(async () => {
   vi.restoreAllMocks()
   window.dispatchEvent(new Event('pagehide'))
@@ -155,37 +202,8 @@ describe('a phone with no server', { timeout: 30000 }, () => {
   })
 
   it('the first wrist snapshot acknowledging a saved set waits for the native mirror', async () => {
-    await localPhone()
-    const useStore = await freshStore()
-    const { bindWatchAppActions, drainWatchEvents, patchSetIn, startWatchSync, _setWatchPluginForTest } = await import('../lib/watch-sync.js')
+    const store = await phoneWithLoggedSet()
     const { Filesystem } = await import('@capacitor/filesystem')
-    const { Capacitor } = await import('@capacitor/core')
-    vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android')
-    await useStore.getState().boot()
-    useStore.getState().update(s => {
-      s.workouts[0].entries = [{ id: '0025', sets: [{ sid: 'logged', w: 60, r: 10, done: true }] }]
-    })
-    await useStore.getState().saveNow()
-    const event = { id: 'late', type: 'setDone', wid: 'w1', exId: '0025', sid: 'logged', entryIdx: 0, setIdx: 0,
-      at: Date.now(), w: 60, unit: 'kg', r: 7 }
-    const reps = s => s.workouts[0].entries[0].sets[0].r
-    const copies = () => [reps(JSON.parse(localStorage.getItem('gym_state_v1'))), reps(readFile('opengym-state.json'))]
-    const snapshot = [], queueAck = []
-    let queue = [event]
-    localStorage.setItem('gym_watch_applied', JSON.stringify(['previous']))
-    _setWatchPluginForTest({
-      status: async () => ({ paired: true, installed: true, garmin: true }),
-      addListener: async () => ({ remove() {} }),
-      drain: async () => ({ events: queue }),
-      ack: async ({ ids }) => { queueAck.push({ ids, copies: copies() }); queue = [] },
-      sendSnapshot: async ({ json, garmin }) => {
-        snapshot.push({ full: JSON.parse(json).acked, wrist: JSON.parse(garmin).acked, copies: copies() })
-        return { sent: true }
-      },
-    })
-    const unbind = bindWatchAppActions({ patchSet: (where, fields, opts) => useStore.getState().update(s => {
-      patchSetIn(s, where, fields, null, opts)
-    }) })
     const entered = Promise.withResolvers(), release = Promise.withResolvers()
     const rename = Filesystem.rename
     vi.spyOn(Filesystem, 'rename').mockImplementation(async args => {
@@ -194,23 +212,25 @@ describe('a phone with no server', { timeout: 30000 }, () => {
       return rename(args)
     })
     vi.useFakeTimers()
-    const stop = await startWatchSync({ useStore, useUI: { subscribe: () => () => {}, getState: () => ({ timer: null }) } })
+    const wrist = recordingWrist()
+    wrist.deliver()
+    const link = await wrist.connect(store)
     try {
       await entered.promise
       await vi.advanceTimersByTimeAsync(1000)
-      expect(snapshot[0]).toEqual({ full: ['previous'], wrist: ['previous'], copies: [7, 10] })
-      expect(queueAck).toEqual([])
+      expect(wrist.snapshots[0]).toEqual({ full: ['previous'], wrist: ['previous'], copies: [7, 10] })
+      expect(wrist.queueAcks).toEqual([])
       release.resolve()
-      await drainWatchEvents()
+      await link.drain()
       await vi.advanceTimersByTimeAsync(1000)
-      expect(queueAck[0]).toEqual({ ids: [event.id], copies: [7, 7] })
-      expect(snapshot.find(s => s.full.includes(event.id) || s.wrist.includes(event.id))).toEqual({
-        full: ['previous', event.id], wrist: ['previous', event.id], copies: [7, 7],
+      expect(wrist.queueAcks[0]).toEqual({ ids: [loggedTick.id], copies: [7, 7] })
+      expect(wrist.snapshots.find(s => s.full.includes(loggedTick.id) || s.wrist.includes(loggedTick.id))).toEqual({
+        full: ['previous', loggedTick.id], wrist: ['previous', loggedTick.id], copies: [7, 7],
       })
     } finally {
       release.resolve()
-      await drainWatchEvents()
-      stop(); unbind(); vi.useRealTimers()
+      await link.drain()
+      link.close(); vi.useRealTimers()
     }
   })
 
@@ -256,6 +276,56 @@ describe('a phone with no server', { timeout: 30000 }, () => {
     expect(ack).toHaveBeenCalledWith({ ids: [event.id] })
     expect(readFile('opengym-state.json').workouts[0].entries[0].sets[0].r).toBe(7)
     expect(patches).toBe(1)
+  })
+
+  it.each([true, false])('a tick held only in memory is acknowledged with its durable result (reopen: %s)', async reopen => {
+    let store = await phoneWithLoggedSet()
+    const { Filesystem } = await import('@capacitor/filesystem')
+    const write = Filesystem.writeFile, setItem = localStorage.setItem.bind(localStorage)
+    vi.useFakeTimers()
+    const wrist = recordingWrist()
+    let link = await wrist.connect(store)
+    const webWrite = vi.spyOn(localStorage, 'setItem')
+    try {
+      await link.drain()
+      webWrite.mockImplementation((key, value) => {
+        if (key === 'gym_state_v1') throw new DOMException('quota', 'QuotaExceededError')
+        setItem(key, value)
+      })
+      const diskFull = vi.spyOn(Filesystem, 'writeFile').mockImplementation(async args => {
+        if (['opengym-state.next.json', 'opengym-state.json'].includes(args.path)) throw Error('disk full')
+        return write(args)
+      })
+      wrist.deliver()
+      await link.drain()
+      await link.drain()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(loggedReps(store.getState().S)).toBe(7)
+      expect(wrist.patches).toBe(1)
+      expect(wrist.queueAcks).toEqual([])
+      expect(wrist.snapshots).toContainEqual({ full: ['previous'], wrist: ['previous'], copies: [10, 10] })
+      expect(readFile('opengym-state.next.json')).toBeNull()
+      diskFull.mockRestore()
+      if (reopen) {
+        link.close()
+        webWrite.mockRestore()
+        store = await freshStore()
+        await store.getState().boot()
+        expect(loggedReps(store.getState().S)).toBe(10)
+        link = await wrist.connect(store)
+      }
+      await link.drain()
+      await vi.advanceTimersByTimeAsync(1000)
+      const durable = [reopen ? 7 : 10, 7]
+      expect(wrist.queueAcks).toEqual([{ ids: [loggedTick.id], copies: durable }])
+      expect(wrist.snapshots.find(s => s.full.includes(loggedTick.id) || s.wrist.includes(loggedTick.id))).toEqual({
+        full: ['previous', loggedTick.id], wrist: ['previous', loggedTick.id], copies: durable,
+      })
+      wrist.deliver()
+      await link.drain()
+      expect(wrist.patches).toBe(reopen ? 2 : 1)
+      expect(repsOnDisk()).toEqual(durable)
+    } finally { webWrite.mockRestore(); link.close(); vi.useRealTimers() }
   })
 
   it('going to the background (Capacitor\'s pause) writes a change still waiting', async () => {

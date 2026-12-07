@@ -54,7 +54,13 @@ export function wristRowForEdit(row, original, saved, side) {
   const { adpAnchor: _derived, ...fact } = row
   const { adpAnchor: _original, ...opened } = original
   if (sameData(fact, opened)) return saved
-  if (!side || !isSideSet(row) || !isSideSet(original) || !isSideSet(saved) || !sameData(row.sides[side], original.sides[side])) return null
+  if (!side || !isSideSet(row) || !isSideSet(original) || !isSideSet(saved)) return null
+  const before = original.sides[side], draft = row.sides[side]
+  if (!sameData(draft, before)) {
+    // Editing the partner projects an empty limb into the form; a manual zero or effort edit changes that projection.
+    if (before.w != null && before.r != null) return null
+    if (!sameData(draft, syncSideAggregate(original).sides[side])) return null
+  }
 
   // The saved limb already passed the wrist's stale/Undo checks. Keep the partner and manual
   // row edits, but take current shared facts (e.g. heart rate and tick time) where untouched.

@@ -53,6 +53,33 @@ beforeEach(() => {
 afterEach(() => { localStorage.clear() })
 
 describe('a full storage never lets the marker run ahead of the saved copy', () => {
+  it('the web watch link retries the refused state write before acknowledging', async () => {
+    const { useStore } = await openApp()
+    useStore.setState({ user: null })
+    useStore.getState().update(s => {
+      s.workouts = [{ ...w('w1'), entries: [{ id: '0025', sets: [{ sid: 'row', w: 60, r: 10, done: true }] }] }]
+    })
+    const watch = await import('../lib/watch-sync.js')
+    const event = { id: 'late', type: 'setDone', wid: 'w1', exId: '0025', sid: 'row', w: 60, r: 7, at: 50 }
+    const storedReps = () => JSON.parse(localStorage.getItem('gym_state_v1')).workouts[0].entries[0].sets[0].r
+    const ack = vi.fn(storedReps)
+    const patchSet = vi.fn((where, fields, opts) => useStore.getState().update(s => watch.patchSetIn(s, where, fields, null, opts)))
+    full = true
+    watch._setWatchPluginForTest({ drain: async () => ({ events: [event] }), ack }, useStore.getState)
+    const off = watch.bindWatchAppActions({ patchSet })
+    try {
+      await watch.drainWatchEvents()
+      expect(storedReps()).toBe(10)
+      expect(ack).not.toHaveBeenCalled()
+      expect(watch.ackedIds()).toEqual([])
+      full = false
+      await watch.drainWatchEvents()
+      expect(ack.mock.results[0].value).toBe(7)
+      expect(watch.ackedIds()).toEqual([event.id])
+      expect(patchSet).toHaveBeenCalledTimes(1)
+    } finally { off(); watch._resetWatchSync() }
+  })
+
   it('a restart after a pull that could not be saved merges, and the other device\'s workouts stay', async () => {
     let m = await openApp()
     const DEF = m.DEF

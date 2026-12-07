@@ -253,12 +253,14 @@ test('current token: an exact removed SID stays removed when its side shape chan
   for (const bilateral of [false, true]) {
     const removed = { id: 'curl', removed: true, sets: [{ sid: 'deleted', ...(bilateral && { sides: { L: open, R: open } }) }] };
     const cur = { workouts: [{ id: 'w', entries: [], adpDeferred: [removed] }] };
-    const next = clone(cur);
     const attempted = { sid: 'deleted', ...fact, ...(!bilateral && { sides: { L: open, R: fact } }) };
-    next.workouts[0].entries.push({ id: 'curl', sets: [attempted, { sid: 'fresh', ...fact }] });
-    stampPut(cur, next, { overRead: true, now: NOW });
-    assert.deepEqual(next.workouts[0].entries, [{ id: 'curl', sets: [{ sid: 'fresh', ...fact }] }]);
-    assert.deepEqual(next.workouts[0].adpDeferred, [removed]);
+    for (const copies of [[attempted], [attempted, clone(attempted)]]) {
+      const next = clone(cur);
+      next.workouts[0].entries.push({ id: 'curl', sets: [...copies, { sid: 'fresh', ...fact }] });
+      stampPut(cur, next, { overRead: true, now: NOW });
+      assert.deepEqual(next.workouts[0].entries, [{ id: 'curl', sets: [{ sid: 'fresh', ...fact }] }]);
+      assert.deepEqual(next.workouts[0].adpDeferred, [removed]);
+    }
   }
 });
 
@@ -290,6 +292,29 @@ for (const visible of [false, true]) test(`current token: R completion respects 
   }
 });
 
+test('current token: a later R completion survives an older tick, including with a fresh L correction', () => {
+  const left = { w: 20, r: 8, done: true, at: NOW };
+  const undone = { w: null, r: null, done: false, eat: NOW + 20 };
+  const fresh = { w: 27.5, r: 7, done: true, at: NOW + 30, rir: 0 };
+  const stale = { w: 22.5, r: 5, done: true, at: NOW + 10, rir: 3 };
+  const curl = { id: 'curl', planned: { policy: 'adp' }, sets: [{ sid: 'pair', done: false, sides: { L: left, R: undone } }] };
+  const put = (cur, L, R) => {
+    const next = clone(cur);
+    next.workouts[0].entries[0].sets = [{ sid: 'pair', sides: { L: clone(L), R: clone(R) }, w: Math.max(L.w, R.w),
+      r: L.r + R.r, done: true, at: R.at, rir: R.rir, adpAnchor: true, note: `sent ${R.r}` }];
+    return stampPut(cur, next, { overRead: true, now: NOW + 60 });
+  };
+  const accepted = put({ workouts: [{ id: 'w', entries: [curl] }] }, left, fresh);
+  assert.deepEqual(accepted.workouts[0].entries[0].sets[0].sides.R, fresh);
+  for (const L of [left, { ...left, r: 11, at: NOW + 50 }]) {
+    const kept = put(accepted, L, stale).workouts[0].entries[0].sets[0];
+    assert.deepEqual(kept, { sid: 'pair', sides: { L, R: fresh }, w: 27.5, r: L.r + 7, done: true,
+      at: Math.max(L.at, fresh.at), rir: 0, adpAnchor: true, note: 'sent 5' });
+  }
+  const corrected = { ...stale, at: NOW + 26, eat: NOW + 50 };
+  assert.deepEqual(put(accepted, left, corrected).workouts[0].entries[0].sets[0].sides.R, corrected);
+});
+
 test('current token: a stale R tick alongside a fresh L tick recovers only L', () => {
   const open = { w: null, r: null, done: false };
   const undone = { ...open, eat: NOW + 20 };
@@ -312,8 +337,8 @@ test('current token: a stale R tick alongside a fresh L tick recovers only L', (
 });
 
 test('current token: an R edit preserves the untouched L evidence and native fields', () => {
-  const left = { w: 0, r: 8, done: true, eat: NOW + 20, adpZero: true, nativeFuture: { n: 1 } };
-  const right = { w: 0, r: 7, done: true, adpZero: true, rir: 0, eat: NOW };
+  const left = { w: 0, r: 8, done: true, at: NOW + 40, eat: NOW + 20, adpZero: true, nativeFuture: { n: 1 } };
+  const right = { w: 0, r: 7, done: true, at: NOW, adpZero: true, rir: 0, eat: NOW };
   const row = { sid: 'pair', w: 0, r: 15, done: true, adpZero: true, sides: { L: left, R: right } };
   const cur = { workouts: [{ id: 'w', entries: [{ id: 'curl', planned: { policy: 'adp' }, sets: [row] }] }] };
   const next = clone(cur);
