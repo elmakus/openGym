@@ -2,7 +2,22 @@
 
 A non-commercial fork of [DuarteSantos8/openGym](https://github.com/DuarteSantos8/openGym). This file describes differences and potential extensions, not the complete feature list of upstream openGym. See [README](README.md), [upstream roadmap](ROADMAP.md), [upstream changelog](CHANGELOG.md), and [license](LICENSE) / [media notices](NOTICE.md).
 
-## Available
+## Local candidate (not released)
+
+The integrated simplification candidate is based on the existing Personal fork. Its code and local integration checks have passed the final technical review. It has not been published, signed, installed or deployed. Full Android SDK compilation and native Garmin Vivoactive 6 verification remain pending.
+
+| Feature | Candidate behavior |
+| --- | --- |
+| ADP and Compatible workouts | Use the first actual ordinary working set, compatible prescription range/policy and planned context, legal current equipment steps, and a 4% correction per rep outside the range (raw correction capped at 20%). Reaching the maximum exactly increases the next session only. Preserve manually entered and completed facts, including zero versus missing values and independent sides. For equal intended and actual side loads, use the weaker side after both sides are completed. |
+| Estimated reps to failure | The first adjustment of a hidden eligible reps field reveals an editable estimate. Use two or three comparable prior sessions within 42 days, across routines and gyms, with the fixed assumed two-rep reserve; preserve ordinary fallback when comparable evidence is insufficient. No actual effort monitoring or new setting. |
+| Strength trends | Informational exercise and muscle-group trends from comparable logged performance, using the approved model and time-period selection. They do not alter prescriptions or progression. |
+| Hide suggested reps and deload | One profile setting across the supported phone, Android widget/notification and Garmin logging surfaces. Actual native deload entries show prescribed reps and are excluded from ADP and forecasts without changing the preference. Native deload controls remain available. |
+| Lock workout structure | Planned live workouts start locked. Deliberate per-session unlock/relock permits manual structural changes. Actual logging, Undo, timers and automatic progression remain available. Ordinary history editing and native freestyle/backfill behavior are retained. |
+| Simplified scope | Remove the fork's separate Target RIR/progression variants and unsupported-platform extensions, while preserving native effort logging, native applications and factual history. Current matched client/API, safe forward upgrades and coordinated rollback remain supported. No dedicated old-client or downgrade adapter and no rewrite of historical workouts. |
+
+The supported candidate scope is Android, Garmin Vivoactive 6, web and the matching server. The prior released-feature inventory below continues to describe the published version, not the unreleased candidate.
+
+## Available (released versions)
 
 | Feature | Description |
 | --- | --- |
