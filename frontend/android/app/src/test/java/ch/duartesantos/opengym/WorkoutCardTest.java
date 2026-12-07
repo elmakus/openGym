@@ -194,6 +194,19 @@ public class WorkoutCardTest {
     }
 
     @Test
+    public void structuralTapsQueueTheDrawnRowsIdEvenAfterItMoves() throws Exception {
+        JSONObject st = state();
+        st.getJSONObject("cur").put("sid", "bench").put("entryIdx", 3);
+        for (String kind : new String[]{"addSet", "warm"}) {
+            JSONObject event = WorkoutCard.queueOnly(st, "w1", kind, "0:1", "bench", NOW).event;
+            assertEquals("bench", event.getString("sid"));
+            assertEquals("x0", event.getString("exId"));
+            // An older button at the same position must not borrow the new row's id.
+            assertNull(WorkoutCard.queueOnly(st, "w1", kind, "3:1", "", NOW));
+        }
+    }
+
+    @Test
     public void aButtonDrawnForAReplacedRowAtTheSamePositionDoesNothing() throws Exception {
         JSONObject st = state();
         st.getJSONObject("cur").put("sid", "new-row");

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ensureSetIds } from './workout-model.js'
 
 // The live widget's payloads and buttons (lib/live-tiles.js, lib/live-adjust.js, the v1.4.5 part
 // of lib/live-activity.js): every text finite and short, the Live Activity inside 4 KB whatever
@@ -414,6 +415,7 @@ describe('the Live Activity with the glance', () => {
 describe('the buttons, from any surface', () => {
   const mk = () => {
     let state = { S: S({ id: 'w', start: 1, cur: 0, entries: [entry('0025', [set({ w: 80, r: 8 }), set()]), entry('0043', [set()])] }) }
+    ensureSetIds(state.S.active)
     const st = () => ({ ...state, update: fn => { const d = structuredClone(state.S); fn(d); state = { ...state, S: d } } })
     return { st, get S () { return state.S } }
   }
@@ -475,6 +477,44 @@ describe('the buttons, from any surface', () => {
     LA.applyLiveEvents([undelivered, undelivered], box.st)
     expect(sets()).toHaveLength(4)
   })
+  it('adds once to the occurrence shown on the card, even after another copy takes its position', () => {
+    const box = mk()
+    box.st().update(s => { s.active.entries[0].sets.forEach(row => { row.done = true }) })
+    const add = LA.liveActionEvent('addSet', box.S)
+    box.st().update(s => {
+      s.active.entries.splice(1, 0, entry('0043', [set()]))
+      ensureSetIds(s.active)
+    })
+    expect(LA.applyLiveEvents([add], box.st)).toEqual([]) // still valid: wait for the workout screen
+    const calls = handlersFor(box)
+    expect(LA.applyLiveEvents([add, add], box.st)).toEqual([add.id, add.id])
+    expect(calls).toEqual([['addSet', 2]])
+  })
+  it('consumes an Add for a replaced occurrence without waiting for the screen or retrying it', () => {
+    const box = mk()
+    const add = LA.liveActionEvent('addSet', box.S)
+    box.st().update(s => {
+      s.active.entries[0] = entry('0025', [set(), set(), set()])
+      ensureSetIds(s.active)
+    })
+    expect(LA.applyLiveEvents([add], box.st)).toEqual([add.id])
+    const calls = handlersFor(box)
+    expect(LA.applyLiveEvents([add], box.st)).toEqual([add.id])
+    expect(calls).toEqual([])
+  })
+  it('a queued Warm without a SID does not turn the deleted row’s neighbour into a warm-up', () => {
+    const box = mk()
+    const warm = LA.liveActionEvent('warm', box.S)
+    delete warm.sid
+    box.st().update(s => {
+      s.active.entries[0].sets.shift()
+      s.active.entries[0].sets.push(set())
+      ensureSetIds(s.active)
+    })
+    const before = structuredClone(box.S.active)
+    expect(LA.applyLiveEvents([warm, warm], box.st)).toEqual([warm.id, warm.id])
+    expect(box.S.active).toEqual(before)
+  })
   it('keeps an actual rep adjustment when hiding is enabled later', () => {
     const box = mk()
     expect(LA.applyAdjust(box.S, 0, 0, 'r', 13)).toBe(true)
@@ -522,10 +562,11 @@ describe('the buttons, from any surface', () => {
   it('goes back an exercise, adds a set, and makes a set a warm-up', () => {
     const box = mk()
     const calls = handlersFor(box)
+    const warm = LA.liveActionEvent('warm', box.S)
     box.st().update(s => { s.active.cur = 1 })
-    LA.applyLiveEvents([{ id: 'v1', type: 'prev', wid: 'w', fromEntryIdx: 1 }, { id: 'v2', type: 'addSet', wid: 'w', exId: '0043', entryIdx: 1 }], box.st)
+    LA.applyLiveEvents([{ id: 'v1', type: 'prev', wid: 'w', fromEntryIdx: 1 }, LA.liveActionEvent('addSet', box.S)], box.st)
     expect(calls).toEqual([['next', 0], ['addSet', 1]])
-    LA.applyLiveEvents([{ id: 'v3', type: 'warm', wid: 'w', exId: '0025', entryIdx: 0, setIdx: 0 }], box.st)
+    LA.applyLiveEvents([warm], box.st)
     expect(box.S.active.entries[0].sets.some(x => x.phase === 'warmup' || x.warmup === true)).toBe(true)
   })
   it('makes no event for a button that means nothing now', () => {

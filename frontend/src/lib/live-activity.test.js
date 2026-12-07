@@ -263,7 +263,7 @@ describe('startLiveActivitySync', () => {
     ack: async () => {},
     addListener: async () => ({ remove () {} }),
   })
-  const active = () => ({ id: 'w1', name: 'Push', cur: 0, entries: [entry('0025', [set(), set()])] })
+  const active = () => ({ id: 'w1', name: 'Push', cur: 0, entries: [entry('0025', [set({ sid: 'first' }), set({ sid: 'second' })])] })
   beforeEach(() => { vi.useFakeTimers(); localStorage.clear(); L._resetLiveActivity(); state = S(active()); timer = null; storeSubs = []; uiSubs = []; calls = [] })
   afterEach(() => { vi.useRealTimers(); L._resetLiveActivity() })
 
@@ -414,7 +414,7 @@ describe('startLiveActivitySync', () => {
       storeSubs.forEach(fn => fn({ S: state }, { S: prev }))
     } })
     await vi.advanceTimersByTimeAsync(0)
-    queue = [{ id: 'add-1', type: 'addSet', wid: 'w1', exId: '0025', entryIdx: 0, at: 5 }]
+    queue = [{ id: 'add-1', type: 'addSet', wid: 'w1', exId: '0025', entryIdx: 0, sid: 'first', at: 5 }]
     hear()
     // Promises only: not one millisecond of timer time passes.
     for (let i = 0; i < 20; i++) await Promise.resolve()
@@ -446,7 +446,7 @@ describe('startLiveActivitySync', () => {
     // An ordinary change is on its way out (its timer fired) when the tap lands in its drain.
     const prev = state; state = { ...state, active: { ...state.active, name: 'Pull' } }
     storeSubs.forEach(fn => fn({ S: state }, { S: prev }))
-    queue = [{ id: 'add-2', type: 'addSet', wid: 'w1', exId: '0025', entryIdx: 0, at: 5 }]
+    queue = [{ id: 'add-2', type: 'addSet', wid: 'w1', exId: '0025', entryIdx: 0, sid: 'first', at: 5 }]
     await vi.advanceTimersByTimeAsync(300)
     for (let i = 0; i < 20; i++) await Promise.resolve()
     expect(calls).toHaveLength(2)
@@ -483,7 +483,7 @@ describe('startLiveActivitySync', () => {
     hear()
     for (let i = 0; i < 20; i++) await Promise.resolve()
     expect(letGo).toBeTypeOf('function')
-    queue = [...queue, { id: 'add-1', type: 'addSet', wid: 'w1', exId: '0025', entryIdx: 0, at: 6 }]
+    queue = [...queue, { id: 'add-1', type: 'addSet', wid: 'w1', exId: '0025', entryIdx: 0, sid: 'second', at: 6 }]
     hear()
     letGo()
     // Promises only: the second tap is not left for the 300 ms the first one's change set.
@@ -518,7 +518,7 @@ describe('startLiveActivitySync', () => {
     expect(calls).toHaveLength(1)
     const unbind = L.bindLiveActions(screen())
     await vi.advanceTimersByTimeAsync(0)
-    queue = [{ id: 'add-1', type: 'addSet', wid: 'w1', exId: '0025', entryIdx: 0, at: 5 }]
+    queue = [{ id: 'add-1', type: 'addSet', wid: 'w1', exId: '0025', entryIdx: 0, sid: 'first', at: 5 }]
     hear()
     for (let i = 0; i < 40; i++) await Promise.resolve()
     expect(calls.map(c => c[0])).toEqual(['update', 'stale', 'update'])

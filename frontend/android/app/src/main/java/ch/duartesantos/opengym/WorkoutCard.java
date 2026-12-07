@@ -549,25 +549,25 @@ final class WorkoutCard {
 
     /** A tap the page does all of (Previous exercise, Warm-up, Add set, Pause): queued only; Pause shows at once. */
     static Move queueOnly(JSONObject state, String wid, String kind, long now) {
-        return queueOnly(state, wid, kind, null, null, now);
+        return queueOnly(state, wid, kind, null, sid(cur(state)), now);
     }
 
     static Move queueOnly(JSONObject state, String wid, String kind, String setKey, String sid, long now) {
         if (!"prev".equals(kind) && !"warm".equals(kind) && !"addSet".equals(kind) && !"pause".equals(kind)) return null;
         JSONObject cur = cur(state);
-        if (cur == null && !"pause".equals(kind)) return null;
         // Pause is the session's, not a row's; the other three were drawn on the set shown.
-        if (cur != null && setKey != null && !"pause".equals(kind) && !sameSet(cur, setKey, sid)) return null;
+        if (cur == null && !"pause".equals(kind)) return null;
+        if ("prev".equals(kind) && setKey != null && !sameSet(cur, setKey, sid)) return null;
         try {
             JSONObject ev = event(kind, wid, now);
             JSONObject next = copy(state);
             switch (kind) {
                 case "prev": ev.put("fromEntryIdx", cur.optInt("entryIdx")); break;
-                case "warm":
+                case "warm": case "addSet":
+                    if (sid == null || sid.isEmpty() || !sameSet(cur, setKey, sid)) return null;
                     ev.put("exId", cur.optString("exId")); ev.put("entryIdx", cur.optInt("entryIdx")); ev.put("setIdx", cur.optInt("setIdx"));
-                    if (cur.has("sid") && !cur.isNull("sid")) ev.put("sid", cur.optString("sid"));
+                    ev.put("sid", sid);
                     break;
-                case "addSet": ev.put("exId", cur.optString("exId")); ev.put("entryIdx", cur.optInt("entryIdx")); break;
                 default:
                     boolean on = !state.optBoolean("paused", false);
                     ev.put("on", on);
