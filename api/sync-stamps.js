@@ -348,7 +348,7 @@ function stampUnstamped(cur, next, sent, now, own, repairs) {
         if (sameEntry(old, x)) { x._ts = Math.max(Number(x._ts) || 0, Number(old._ts) || 0); continue; }
       }
       // Reconcile only the entries array that survived the native stale-write check.
-      if (received?.owners && !same(old.entries, x.entries)) keepDeferred(old, x, next, received.owners);
+      if (received?.owners && !same(old.entries, x.entries)) keepDeferred(old, x, next, received.owners, true);
       stampEntry(old, x, now);
     }
   }
@@ -527,7 +527,7 @@ function keepKeys(old, x, place, ownsEntries = false, repairs, state) {
     x._f.entries > Math.max(Number(old._f?.entries) || 0, Number(old._f?.adpDeferred) || 0);
   // Copying an unknown field must neither hide a prior echo nor supply an absent SID.
   const edit = workout && !paired && (hasAdp(old) || hasAdp(x)) && !same(old.entries, x.entries);
-  const owners = edit && list(old.adpDeferred).length && (!Object.hasOwn(x, 'adpDeferred') || sameDeferred(old, x, state))
+  const owners = edit && (repairs || list(old.adpDeferred).length) && (!Object.hasOwn(x, 'adpDeferred') || sameDeferred(old, x, state))
     ? rowOwners(x.entries) : null;
   if (edit && repairs) repairs.set(x, { hash: valueHash(x.entries), owners });
   const drops = V139_DROPS[place] || new Set();
@@ -597,12 +597,59 @@ function matchOccurrences(original, visible, before, after) {
   return indices.map(j => j >= 0 && claims.get(j) === 1 ? j : -1);
 }
 
+// A completion names its limb's tick time; reading the latest revision doesn't make the tick newer.
+function keepAdpSides(old, row) {
+  let rejected = false;
+  let at = old.at;
+  for (const key of ['L', 'R']) {
+    const was = old.sides[key], sent = row.sides[key];
+    const tick = sent.at ?? row.at;
+    if (was.done !== true && sent.done === true && Number.isFinite(tick) &&
+        ((Number.isFinite(was.eat) && was.eat > tick) || (Number.isFinite(old.eat) && old.eat > tick))) {
+      row.sides[key] = clone(was);
+      rejected = true;
+      continue;
+    }
+    if (sent.done === true && Number.isFinite(sent.at) && sent.at !== was.at) at = sent.at;
+    // An unchanged limb may have been sent without fields the token doesn't know.
+    if (was.w === sent.w && was.r === sent.r && was.done === sent.done &&
+        Object.keys(sent).every(k => same(was[k], sent[k]))) keepKeys(was, sent, 'workouts.entries.sets');
+    if (was.adpZero === true && sent.adpZero !== true) delete row.adpZero;
+  }
+  if (!rejected) return false;
+  const summary = ['w', 'r', 'done', 'at', 'rir', 'rpe', 'adpZero', 'adpAnchor'];
+  if (['L', 'R'].every(side => summary.every(k => old.sides[side][k] === row.sides[side][k]))) {
+    // A rejected tick alone cannot change even a rating recorded only on the row.
+    for (const k of summary) {
+      if (Object.hasOwn(old, k)) row[k] = old[k]; else delete row[k];
+    }
+    return true;
+  }
+  // A real edit of the other limb still changes the summary (workout-model.js syncSideAggregate).
+  const { L, R } = row.sides;
+  const numbers = key => [L[key], R[key]].map(v => typeof v === 'string' && v.trim() ? Number(v) : v).filter(Number.isFinite);
+  const weights = numbers('w'), reps = numbers('r');
+  row.done = false;
+  if ('w' in row) row.w = weights.length ? Math.max(...weights) : null;
+  if ('r' in row) row.r = reps.length ? reps.reduce((sum, n) => sum + n, 0) : null;
+  if (at == null) delete row.at;
+  else if ('at' in row) row.at = at;
+  delete row.adpAnchor;
+  if (!(L.adpZero === true && R.adpZero === true)) delete row.adpZero;
+  delete row.rir; delete row.rpe;
+  const rirs = numbers('rir'), rpes = numbers('rpe');
+  if (rirs.length) row.rir = Math.min(...rirs);
+  else if (rpes.length) row.rpe = Math.max(...rpes);
+  return true;
+}
+
 // A token may edit the visible exercises without knowing about their gaps. Its recorded entries
 // stay where it put them; only an exact, separately supplied occurrence can consume a gap.
-function keepDeferred(old, w, state, received) {
-  const deferred = w.adpDeferred;
+function keepDeferred(old, w, state, received, overRead = false) {
+  const deferred = list(w.adpDeferred);
   const original = list(old.entries);
   const sources = [...original, ...deferred], owners = rowOwners(sources);
+  const bySid = new Map(sources.flatMap(e => list(e?.sets).map(row => [row?.sid, row])));
   const bilateral = row => isMap(row?.sides?.L) && isMap(row?.sides?.R);
   const anchors = matchOccurrences(original, w.entries, owners, received);
   const entries = [], keptAt = [], recovered = new Map();
@@ -613,13 +660,22 @@ function keepDeferred(old, w, state, received) {
     const sets = rows.filter(row => {
       const sid = row?.sid;
       if (!owners.has(sid)) return true; // an additional set, never identity evidence
-      const owner = owners.get(sid), gap = sources[owner];
-      if (owner >= original.length && received.get(sid) === i && gap.id === entry.id &&
-          bilateral(row) === bilateral(gap.sets.find(s => s?.sid === sid))) {
-        if (gap.removed === true) return false;
-        claims.add(gap);
-        logged ||= row.done === true || row.sides?.L?.done === true || row.sides?.R?.done === true;
-      } else claims.add(null); // another occurrence or a conflicting SID/side
+      const owner = owners.get(sid), source = sources[owner];
+      const hidden = owner >= original.length;
+      if (owner >= 0 && received.get(sid) === i && source.id === entry.id) {
+        if (hidden && source.removed === true) return false;
+        const was = bySid.get(sid);
+        const limbs = bilateral(row);
+        if (limbs === bilateral(was) && (hidden || anchors[owner] === i)) {
+          claims.add(hidden ? source : null);
+          const rejected = overRead && limbs && source.planned?.policy === 'adp' && keepAdpSides(was, row);
+          if (!hidden) return true;
+          const done = row.done === true || row.sides?.L?.done === true || row.sides?.R?.done === true;
+          logged ||= done;
+          return done || !rejected;
+        }
+      }
+      claims.add(null); // another occurrence or a conflicting SID/side
       return true;
     });
     if (rows.length && !sets.length) continue;
@@ -628,8 +684,8 @@ function keepDeferred(old, w, state, received) {
     if (logged && claims.size === 1 && Number.isInteger(gap.position) && gap.planned?.policy === 'adp' &&
         gap.sets.every(row => owners.get(row?.sid) !== -1 && (!received.has(row?.sid) || received.get(row.sid) === i))) {
       gap.sets.forEach((frozen, slot) => {
-        if (!received.has(frozen?.sid)) { sets.splice(slot, 0, frozen); return; }
-        const row = sets.find(s => s?.sid === frozen.sid);
+        const row = received.has(frozen?.sid) && sets.find(s => s?.sid === frozen.sid);
+        if (!row) { sets.splice(slot, 0, frozen); return; }
         keepKeys(frozen, row, 'workouts.entries.sets', true);
         // The opposite limb's later untick still blocks its delayed watch tick.
         for (const [was, sent] of [[frozen, row], [frozen.sides?.L, row.sides?.L], [frozen.sides?.R, row.sides?.R]]) {
@@ -666,11 +722,16 @@ function keepDeferred(old, w, state, received) {
   placed.sort((a, b) => a[1] - b[1]);
   placed.forEach(([gap, at], offset) => positions.set(gap, { ...gap, position: at + offset }));
   const contexts = deferred.filter(gap => !recovered.has(gap)).map(gap => positions.get(gap) ?? gap);
-  if (contexts.length) w.adpDeferred = contexts; else delete w.adpDeferred;
+  for (const [i, entry] of original.entries()) {
+    if (!overRead || entry?.planned?.policy !== 'adp') continue;
+    const sets = list(entry.sets).filter(row => owners.get(row?.sid) === i && !received.has(row.sid)).map(({ sid }) => ({ sid }));
+    if (sets.length) contexts.push({ id: entry.id, removed: true, rowRemoval: true, sets });
+  }
+  if (contexts.length) w.adpDeferred = contexts; else if (deferred.length) delete w.adpDeferred;
 }
 
 function sameDeferred(old, next, state) {
-  if (same(old.adpDeferred, next.adpDeferred)) return true;
+  if (same(old.adpDeferred ?? [], next.adpDeferred ?? [])) return true;
   const unit = state.unit === 'lb' ? 'lb' : 'kg';
   const convert = state.unitSet?.convert !== false;
   return same(adpEvidenceInUnit(old, state, unit, convert).adpDeferred, adpEvidenceInUnit(next, state, unit, convert).adpDeferred);
