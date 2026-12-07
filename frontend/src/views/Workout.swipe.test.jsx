@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Workout, { deleteActiveSet, undoDeleteSet, copyActiveSet, removeActiveExercise, _resetHintQuiet, HINT_QUIET_MS } from './Workout.jsx'
 import { DEF, useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
-import { beginWorkout, reopenWorkout, swapActiveWorkoutExercise } from '../sheets.jsx'
+import { beginWorkout, finishWorkoutNow, reopenWorkout, swapActiveWorkoutExercise } from '../sheets.jsx'
+import { startPractice, endPractice } from '../components/Tour.jsx'
 import { editCompletedSession } from '../lib/session-edit.js'
 import { reopenRecord, saveReopen } from '../lib/forgotten-workout.js'
 import { EXIDX } from '../lib/exercises.js'
@@ -445,6 +446,46 @@ describe('copying a set', () => {
     expect(toast()).toBe('Copied. One more like that one.')
     expect(useUI.getState().toastAction).toBeNull()
   })
+
+  it('saves both logged freestyle sets after copying, removing and undoing the original', () => {
+    const first = row(40, true, { sid: 'first', rir: 0, at: 400 })
+    const second = row(40, true, { sid: 'second', rir: 1, at: 900 })
+    setActive([entry('0025', [first, second])])
+    expect(copyActiveSet(0, 0)).toBe(true)
+    expect(deleteActiveSet(0, 0)).toBe(true)
+    useUI.getState().runToastAction()
+    finishWorkoutNow()
+    const saved = JSON.parse(localStorage.getItem('gym_state_v1')).workouts.at(-1).entries[0].sets
+    expect(saved.filter(s => s.done)).toEqual([first, second])
+  })
+
+  it('restores a logged practice set after its unticked copy takes its place', () => {
+    startPractice()
+    try {
+      render()
+      click(container.querySelector('[data-tour="tick"]'))
+      const logged = clone(sets()[0])
+      act(() => {
+        expect(copyActiveSet(0, 0)).toBe(true)
+        expect(deleteActiveSet(0, 0)).toBe(true)
+      })
+      act(() => useUI.getState().runToastAction())
+      expect(sets().filter(s => s.done)).toEqual([logged])
+    } finally { act(() => endPractice()) }
+  })
+
+  it('does not apply a queued Add or Warm to the freestyle copy left by Remove', () => {
+    setActive([entry('0025', [row(40, false, { sid: 'shown' }), row(42.5, false, { sid: 'other' })])])
+    render()
+    const taps = ['addSet', 'warm'].map(action => liveActionEvent(action, useStore.getState().S))
+    act(() => {
+      expect(copyActiveSet(0, 0)).toBe(true)
+      expect(deleteActiveSet(0, 0)).toBe(true)
+    })
+    const before = clone(sets())
+    act(() => { expect(applyLiveEvents(taps, useStore.getState)).toEqual(taps.map(tap => tap.id)) })
+    expect(sets()).toEqual(before)
+  })
 })
 
 describe('a hold running while rows move', () => {
@@ -647,12 +688,13 @@ describe('the swipe on a timed per-side pair', () => {
   })
 
   it('copies the pair from either row, and draws both rows without swiping', () => {
-    setActive([sided(pair(30))])
+    const original = pair(30).map(s => ({ ...s, sid: s.side }))
+    setActive([sided(original)])
     render()
     const right = swrows()[0].querySelectorAll('.setrow')[1]
     swipe(right, 100, 330)
     act(() => vi.advanceTimersByTime(400))
-    expect(sets()).toEqual([...pair(30), ...pair(30)])
+    expect(sets()).toEqual([...original, ...pair(30)])
     act(() => root.unmount()); container.remove()
 
     setActive([sided(pair(30))], { wc: { swipeSets: false } })

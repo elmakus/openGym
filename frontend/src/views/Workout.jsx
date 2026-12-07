@@ -1294,12 +1294,18 @@ export function copyActiveSet(idx, i, opened = useStore.getState().S.active) {
   const e = useStore.getState().S.active?.entries?.[idx]
   if (!e?.sets?.[i]) return false
   const { start, end } = copySpanAt(e.sets, i)
-  shiftRowRefs(idx, end + 1, end - start + 1)
+  const insertAt = end + 1, count = insertAt - start
+  shiftRowRefs(idx, insertAt, count)
   useStore.getState().update(s => {
     const en = s.active?.entries?.[idx]
-    if (en) en.sets = copyRowAt(en.sets, i)
+    if (!en) return
+    en.sets = copyRowAt(en.sets, i)
+    // Undo and queued card taps still name the original before the next live snapshot.
+    if (!s.active.editingWorkoutId && !s.active.backfill) {
+      for (const copy of en.sets.slice(insertAt, insertAt + count)) delete copy.sid
+    }
   }, true)
-  setUI({ setFlash: { idx, i: end + 1, id: ++flashSeq } })
+  setUI({ setFlash: { idx, i: insertAt, id: ++flashSeq } })
   useUI.getState().toast(t('Copied. One more like that one.'))
   return true
 }
