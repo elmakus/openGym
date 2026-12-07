@@ -74,7 +74,7 @@ import { bindWatchActions, markDiscarded, watchTickRest, applyRestStep, restAtFo
 import { bestSetFor } from '../lib/exercise-history.js'
 import { bindLiveActions } from '../lib/live-activity.js'
 import { bindWidgetActions } from '../lib/widget-logger.js'
-import { isWarmupRow, isFailureSet, toggleFailure, isDropSet, isRestPauseSet, isClusterSet, dropsOf, clustersOf, addDrop, addCluster, removeDropAt, removeClusterAt, setDropAt, setClusterAt, nextDropWeight, nextBurstReps, isSideSet, setSideField, toggleSide, addSideDrop, removeSideDropAt, setSideDropAt, addSideCluster, removeSideClusterAt, setSideClusterAt, WEIGHT_ORIGIN_MANUAL, markWarmupEdited, markAdpRepEdited, stampAdpZero, stampAdpUnverified, syncSideAggregate, deferActiveAdpEntry, deferRemovedAdpRows, rowBySid, sidOk, uniqueRowBySid, hasCompletedWork } from '../lib/workout-model.js'
+import { isWarmupRow, isFailureSet, toggleFailure, isDropSet, isRestPauseSet, isClusterSet, dropsOf, clustersOf, addDrop, addCluster, removeDropAt, removeClusterAt, setDropAt, setClusterAt, nextDropWeight, nextBurstReps, isSideSet, setSideField, toggleSide, addSideDrop, removeSideDropAt, setSideDropAt, addSideCluster, removeSideClusterAt, setSideClusterAt, WEIGHT_ORIGIN_MANUAL, markWarmupEdited, markAdpRepEdited, stampAdpZero, stampAdpUnverified, syncSideAggregate, deferActiveAdpEntry, deferRemovedAdpRows, ensureSetIds, rowBySid, sidOk, uniqueRowBySid, hasCompletedWork } from '../lib/workout-model.js'
 import { canMoveActiveWorkoutUnit, moveActiveWorkoutUnit, canMoveActiveWorkoutEntry, moveActiveWorkoutEntry, moveActiveWorkoutUnitTo } from '../lib/active-workout-order.js'
 import { useListReorder } from '../lib/use-list-reorder.js'
 import { nextOpenSet, workoutKeyAction } from '../lib/workout-keys.js'
@@ -1183,7 +1183,7 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, locked, canE
 // normal update: the sync sees an ordinary edit (with its _rev/baseRev), never an old snapshot
 // written back over newer state.
 //
-// Rows have no id of their own, so whatever points at a row by its index has to move with it:
+// Timers still point at a row by its index and have to move with it:
 // the running hold (its callback writes the seconds to a row) and the rest a set started
 // (timer.forSet). Removing the set either one belongs to stops it first; Undo does not start it
 // again. Rows above or below just shift.
@@ -1230,18 +1230,23 @@ export function deleteActiveSet(idx, i, { editing = false, opened = useStore.get
   shiftRowRefs(idx, start + count, -count)
   const n = setNumberAt(e.sets, i)
   const warm = isWarmupRow(row)
-  const token = { activeId: A.id, idx, entryId: e.id, i: start, rows: structuredClone(e.sets.slice(start, start + count)) }
-  token.ownerSid = e.sets.find((set, j) => !inSpan(j) && uniqueRowBySid(A, set.sid, e.id)?.[0] === idx)?.sid
+  const token = { activeId: A.id, idx, entryId: e.id, i: start }
   token.uniqueExercise = A.entries.filter(en => en.id === e.id).length === 1
   useStore.getState().update(s => {
     const en = s.active?.entries?.[idx]
     if (!en) return
+    // An already open plan may need IDs on this edit, before the removed rows leave the draft.
+    const source = structureLocked(A) != null && ensureSetIds(s.active) ? s.active : A
+    const sets = source.entries[idx].sets
+    token.rows = structuredClone(sets.slice(start, start + count))
+    token.ownerSid = sets.find((set, j) => !inSpan(j) && uniqueRowBySid(source, set.sid, e.id)?.[0] === idx)?.sid
     if (editing) en.sets.splice(start, count)
     else {
       deferRemovedAdpRows(s.active, en, en.sets.slice(start, start + count), s.unit || 'kg')
       en.sets = removeRowAt(en.sets, i)
     }
   }, true)
+  if (!token.rows) return false
   const after = useStore.getState().S.active
   const msg = warm ? t('Warm-up gone.') : stopped ? t('Set {0} gone. Its timer stopped too.', n) : t('Set {0} gone.', n)
   ui.toast(msg, { action: t('Undo'), onAction: () => undoDeleteSet(token, after) })
@@ -1256,6 +1261,8 @@ export function undoDeleteSet(token, opened = { id: token.activeId }) {
     : A.entries[token.idx]?.id === token.entryId ? token.idx
       : A.entries.findIndex(en => en.id === token.entryId)
   const rows = token.rows || [token.row]
+  // Without a surviving SID, only the unchanged post-delete planned entry proves ownership.
+  if (at >= 0 && !token.ownerSid && structureLocked(A) != null) at = A.entries.indexOf(opened.entries?.[token.idx])
   if (at >= 0 && 'ownerSid' in token) {
     if (token.ownerSid) at = uniqueRowBySid(A, token.ownerSid, token.entryId)?.[0] ?? -1
     else if (opened.entries?.[token.idx] !== A.entries[at] && (!token.uniqueExercise || A.entries.filter(en => en.id === token.entryId).length !== 1)) at = -1

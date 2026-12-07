@@ -6,11 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Workout, { deleteActiveSet, undoDeleteSet, copyActiveSet, removeActiveExercise, _resetHintQuiet, HINT_QUIET_MS } from './Workout.jsx'
 import { DEF, useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
-import { beginWorkout } from '../sheets.jsx'
+import { beginWorkout, reopenWorkout, swapActiveWorkoutExercise } from '../sheets.jsx'
 import { editCompletedSession } from '../lib/session-edit.js'
+import { reopenRecord, saveReopen } from '../lib/forgotten-workout.js'
+import { EXIDX } from '../lib/exercises.js'
 import { menuItemsOf } from '../lib/menu-items.js'
 import { closeOpenRow } from '../lib/use-swipe-row.js'
-import { liveActionEvent, applyLiveEvents } from '../lib/live-activity.js'
+import { liveActionEvent, applyLiveEvents, buildLiveActivity } from '../lib/live-activity.js'
+import { sidOk } from '../lib/workout-model.js'
 import { applyEvents, bindWatchAppActions, ensureWatchSet, _resetWatchSync } from '../lib/watch-sync.js'
 
 // Swipe on sets (v1.3.11): swipe toward the start removes a set with an Undo, toward the end
@@ -28,13 +31,14 @@ const entry = (id, sets, extra = {}) => ({ id, target: { sets: sets.length, reps
 let root
 let container
 
-function setActive(entries, { cur = 0, wc, hints = { swipeSets: true }, editing = false } = {}) {
+function setActive(entries, { cur = 0, wc, hints = { swipeSets: true }, editing = false, planned = false } = {}) {
   const S = clone(DEF)
   if (wc) S.wc = { ...S.wc, ...wc }
   S.hints = hints
   S.active = {
     id: 'swipe-test', d: '2026-10-06', start: Date.now(), routineId: null,
     name: 'Swipe test', bw: null, cur, entries,
+    ...(planned ? { routineId: 'r', structureUnlocked: true } : {}),
     ...(editing ? { editingWorkoutId: 'w1' } : {}),
   }
   useStore.setState({ S, user: null })
@@ -107,6 +111,10 @@ it('locks a planned workout, keeps logging live, and remembers the deliberate ch
     s.sound = false
   })
   act(() => beginWorkout(['push'], null))
+  const initial = sets().map(row => row.sid)
+  expect(initial.every(sidOk)).toBe(true)
+  expect(new Set(initial).size).toBe(3)
+  expect(buildLiveActivity(useStore.getState().S).state.cur.sid).toBe(initial[0])
   render()
   const button = text => [...container.querySelectorAll('button')].find(b => b.textContent === text)
   const choose = text => {
@@ -134,6 +142,8 @@ it('locks a planned workout, keeps logging live, and remembers the deliberate ch
   expect(container.querySelector('.whdr').textContent).toContain('Structure unlocked')
   click(button('Add set'))
   expect(sets()).toHaveLength(4)
+  expect(sets().slice(0, 3).map(row => row.sid)).toEqual(initial)
+  expect(sidOk(sets()[3].sid) && !initial.includes(sets()[3].sid)).toBe(true)
   const queued = liveActionEvent('addSet', useStore.getState().S)
   choose('Lock workout structure')
   reload()
@@ -148,6 +158,29 @@ it('locks a planned workout, keeps logging live, and remembers the deliberate ch
   act(() => beginWorkout(['push'], null))
   expect(container.querySelector('.whdr').textContent).toContain('Structure locked')
   expect(sets()).toHaveLength(3)
+})
+
+it('gives the card a current SID on native Reopen and a fresh one after swapping the open slot', () => {
+  const logged = row(47.5, true, { sid: 'logged', r: 7, rir: 0, at: 510 })
+  setActive([entry('0294', [logged]), entry('0294', [row(40)])], { cur: 1, planned: true })
+  const S = useStore.getState().S
+  const saved = { id: S.active.id, d: S.active.d, entries: [S.active.entries[0]] }
+  saveReopen(reopenRecord(S, S.active, saved))
+  useStore.getState().update(s => { s.active = null; s.workouts.push(saved) }, false)
+  expect(reopenWorkout(saved.id)).toBe(true)
+  const current = () => buildLiveActivity(useStore.getState().S).state.cur
+  const originalSid = current().sid
+  expect(sidOk(originalSid)).toBe(true)
+  expect(originalSid).toBe(sets(1)[0].sid)
+
+  swapActiveWorkoutExercise(1)
+  const picker = useUI.getState().sheets.at(-1)
+  act(() => picker.render(picker.close).props.onPick(EXIDX['0025'], true))
+  expect(sets()).toEqual([logged])
+  const replacement = current()
+  expect(replacement).toMatchObject({ exId: '0025', sid: sets(1)[0].sid })
+  expect(sidOk(replacement.sid)).toBe(true)
+  expect(replacement.sid).not.toBe(originalSid)
 })
 
 it.each(['cards', 'list', 'compact', 'focus'])('%s protects phase, subseries and order, including an already open set menu', view => {
@@ -264,6 +297,50 @@ describe('removing a set, and Undo', () => {
     setActive([entry('1001', [row(40, false, { phase: 'warmup', warmup: true }), row(80), row(80)])])
     deleteActiveSet(0, 0)
     expect(toast()).toBe('Warm-up gone.')
+  })
+
+  it.each(['replaced', 'moved'])('Undo before a storage event targets only the original planned occurrence (%s)', async change => {
+    const logged = row(47.5, true, { r: 7, rir: 0, at: 510 })
+    // This tab already displayed the plan before its rows had IDs.
+    setActive([entry('0294', [logged, row(40)])], { planned: true })
+    expect(deleteActiveSet(0, 0)).toBe(true)
+    const undo = useUI.getState().toastAction.run
+
+    vi.resetModules()
+    const { useStore: peer } = await import('../store/useStore.js')
+    peer.setState({ user: null, ready: true })
+    const successor = entry('0294', [row(52.5, true, { r: 6, at: 700 })])
+    peer.getState().update(s => {
+      if (change === 'moved') s.active.entries.unshift(successor)
+      else s.active.entries[0] = successor
+    }, false)
+    const expected = clone(peer.getState().S.active.entries)
+    expect(sets()[0].w).toBe(40) // the storage event has not arrived
+    useUI.getState().startRest(90, 0, { forSet: 0 })
+    const rest = useUI.getState().timer
+    act(() => undo())
+
+    if (change === 'moved') expected[1].sets.unshift({ ...logged, sid: expect.any(String) })
+    expect(useStore.getState().S.active.entries).toEqual(expected)
+    act(() => undo())
+    expect(JSON.parse(localStorage.getItem('gym_state_v1')).active.entries).toEqual(expected)
+    expect(useUI.getState().timer).toBe(rest)
+  })
+
+  it('with an ambiguous surviving SID only the unchanged planned entry accepts Undo', () => {
+    const logged = row(47.5, true, { sid: 'logged', r: 7, rir: 0, at: 510 })
+    setActive([entry('0294', [logged, row(40, false, { sid: 'shared' })])], { planned: true })
+    useStore.getState().update(s => {
+      s.active.adpDeferred = [{ id: '0294', planned: { policy: 'adp' }, sets: [{ sid: 'shared', w: null, r: null, done: false }] }]
+    }, false)
+    expect(deleteActiveSet(0, 0)).toBe(true)
+    const undo = useUI.getState().toastAction.run
+    expect(undo()).toBe(true)
+    expect(sets()[0]).toEqual(logged)
+    useStore.getState().update(s => { s.active.entries[0] = entry('0294', [row(52.5, true)]) }, false)
+    const replacement = sets()
+    expect(undo()).toBe(false)
+    expect(sets()).toBe(replacement)
   })
 
   it.each([false, true])('uses the surviving SID for ADP Undo after a duplicate moves (owner removed: %s)', ownerRemoved => {

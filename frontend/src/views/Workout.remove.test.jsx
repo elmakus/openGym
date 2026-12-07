@@ -10,6 +10,7 @@ import { LANGS, DERIVED_LOCALES } from '../lib/i18n-core.js'
 import { ensureWatchSet, patchSetIn } from '../lib/watch-sync.js'
 import { buildCompletedWorkout } from '../lib/finish-workout.js'
 import { makeSideSet, syncSideAggregate } from '../lib/workout-model.js'
+import { EXIDX } from '../lib/exercises.js'
 
 vi.mock('../lib/sound.js', () => ({ prepareAudio: vi.fn(), beep: vi.fn(), vibrate: vi.fn(), alertBuzz: vi.fn(), unlock: vi.fn() }))
 vi.mock('../lib/api.js', () => ({ api: vi.fn(() => Promise.resolve({})) }))
@@ -28,18 +29,18 @@ let container
 let sheetRoot
 let sheetContainer
 
-function setActive(entries, cur = 0) {
+function setActive(entries, cur = 0, fields = {}) {
   const S = clone(DEF)
   S.wc = { ...S.wc, exerciseButtons: true }   // the removal button is opt-in now; the menu path is covered in Workout.test.jsx
   S.active = {
     id: 'remove-test', d: '2026-08-11', start: Date.now(), routineId: null,
-    name: 'Remove test', bw: null, cur, entries
+    name: 'Remove test', bw: null, cur, entries, ...fields
   }
   useStore.setState({ S, user: null })
 }
 
-function renderWorkout(entries) {
-  setActive(entries)
+function renderWorkout(entries, fields) {
+  setActive(entries, 0, fields)
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -216,6 +217,43 @@ describe('active-session exercise removal', () => {
     act(() => warned.onConfirm())
     expect(useStore.getState().S).toBe(before)
     expect(useUI.getState().timer).toBe(timer)
+  })
+
+  it('keeps a re-added planned exercise and its rest when an old Remove warning is confirmed', () => {
+    const old = entry('0294')
+    old.sets[0] = { w: 47.5, r: 7, done: true, at: 510 }
+    // The warning can already be on screen for an older, untagged occurrence.
+    renderWorkout([entry('0025'), old], { routineId: 'r', structureUnlocked: true, cur: 1 })
+    act(() => removeButton().click())
+    const warning = useUI.getState().sheets.at(-1).render(() => {}).props
+    expect(warning.message).toContain('The sets you logged')
+    act(() => warning.onConfirm())
+    expect(useStore.getState().S.active.entries.map(e => e.id)).toEqual(['0025'])
+
+    act(() => container.querySelector('.wk-end-row.acc').click())
+    const picker = useUI.getState().sheets.at(-1)
+    act(() => picker.render(picker.close).props.onPick(EXIDX['0294'], true))
+    act(() => container.querySelector('[data-tour="tick"]').click())
+    const before = useStore.getState().S, rest = useUI.getState().timer
+    expect(before.active.entries[1].id).toBe('0294')
+    expect(before.active.entries[1].sets[0].done).toBe(true)
+    expect(rest?.forIdx).toBe(1)
+
+    act(() => warning.onConfirm())
+    expect(useStore.getState().S).toBe(before)
+    expect(useUI.getState().timer).toBe(rest)
+  })
+
+  it('does not follow a formerly duplicated SID onto the surviving occurrence', () => {
+    const entries = [47.5, 52.5].map(w => ({ ...entry('0294'), sets: [{ sid: 'shared', w, r: 7, done: true }] }))
+    renderWorkout(entries, { routineId: 'r', structureUnlocked: true })
+    act(() => removeButton().click())
+    const warning = useUI.getState().sheets.at(-1).render(() => {}).props
+    act(() => warning.onConfirm())
+    const survivor = useStore.getState().S
+    expect(survivor.active.entries).toEqual([entries[1]])
+    act(() => warning.onConfirm())
+    expect(useStore.getState().S).toBe(survivor)
   })
 })
 

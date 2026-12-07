@@ -50,6 +50,8 @@ export function sameWorkoutTarget(opened, live, idx, i) {
   if (i != null && (!now.sets?.[i] || !before.sets?.[i])) return false
   if (before === now) return true
   const sid = i == null ? before.sets?.[0]?.sid : before.sets[i].sid
+  // A missing or repeated SID in the displayed plan cannot identify a later occurrence at this index.
+  if (structureLocked(opened) != null && uniqueRowBySid(opened, sid, before.id)?.[0] !== idx) return false
   if (sid != null) {
     const hit = uniqueRowBySid(live, sid, before.id)
     return hit?.[0] === idx && (i == null || hit[1] === i)

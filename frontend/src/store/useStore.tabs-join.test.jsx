@@ -82,6 +82,27 @@ beforeEach(async () => {
 afterEach(() => { for (const t of tabs) t.setState({ user: null, ready: false }); localStorage.clear() })
 
 describe('two tabs of one browser keep each other\'s changes', () => {
+  it.each(['boot', 'setting change'])('admitting an older planned workout on %s keeps the first tab’s row IDs and tick', async action => {
+    localStorage.removeItem('gym_owner')
+    const sets = [{ sid: 'kept', w: 40, r: 8, done: false }, { w: 45, r: 6, done: false }]
+    const history = [{ ...w('past'), entries: [{ id: '0294', sets: [{ w: 37.5, r: 0, rir: 0, done: true, at: 60 }] }] }]
+    savedCopy({ ...clone(DEF), workouts: history, active: { id: 'run', routineId: 'r', entries: [{ id: '0294', sets }] } }, 1)
+    h.api = async () => ({ signed_in: false })
+    const first = await openTab(null), second = await openTab(null)
+    await first.getState().boot()
+    const issued = first.getState().S.active.entries[0].sets
+    expect(issued[0].sid).toBe('kept')
+    expect(issued[1].sid).toEqual(expect.any(String))
+    expect(issued[1].sid).not.toBe('kept')
+    first.getState().update(s => Object.assign(s.active.entries[0].sets[1], { done: true, w: 47.5, r: 7, at: 510 }), false)
+    if (action === 'boot') await second.getState().boot()
+    else second.getState().update(s => { if (s.active) s.restSec = 45 }, false)
+    const expected = [sets[0], { sid: issued[1].sid, done: true, w: 47.5, r: 7, at: 510 }]
+    expect(second.getState().S.active.entries[0].sets).toEqual(expected)
+    expect(saved().active.entries[0].sets).toEqual(expected)
+    expect(saved().workouts).toEqual(history)
+  })
+
   it('keeps a relock ahead of the storage event, both at receipt and when a stale tab logs work', async () => {
     const active = { id: 'push', routineIds: ['r'], structureUnlocked: true, cur: 0,
       entries: [{ id: '0025', sets: [{ sid: 's1', w: 40, r: 8, done: false }] }] }

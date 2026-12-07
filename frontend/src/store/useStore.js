@@ -33,7 +33,7 @@ import { initCoachSchedule } from '../lib/coach-schedule.js'
 import { RTL_LANGS } from '../lib/i18n-core.js'
 import { DEFAULT_TEMPLATE_ID } from '../lib/structuralBalanceTemplates.js'
 
-import { WC_DEFAULT, sameWorkoutSession } from '../lib/workout-controls.js'
+import { WC_DEFAULT, sameWorkoutSession, structureLocked } from '../lib/workout-controls.js'
 import { sanitizeAccent, NEW_ACCENT } from '../lib/accent.js'
 import { registerExerciseAliases } from '../lib/exercise-aliases.js'
 import { pushSupported, disablePush } from '../lib/push.js'
@@ -373,9 +373,14 @@ export function restartedState(cur) {
   return s
 }
 
-// ADP needs stable row ids before any native surface can take a snapshot, even without a watch.
-function withAdpSetIds(S) {
-  if (!Array.isArray(S.active?.entries) || !S.active.entries.some(e => e?.planned?.policy === 'adp') || !needsSetIds(S.active)) return S
+// A planned workout or ADP needs stable rows before any screen takes a snapshot, even without a watch.
+function needsActiveSetIds(active) {
+  return Array.isArray(active?.entries)
+    && (structureLocked(active) != null || active.entries.some(e => e?.planned?.policy === 'adp'))
+    && needsSetIds(active)
+}
+function withActiveSetIds(S) {
+  if (!needsActiveSetIds(S.active)) return S
   const active = clone(S.active)
   ensureSetIds(active)
   return { ...S, active }
@@ -765,12 +770,12 @@ export const useStore = create((set, get) => {
     }
   }
   const persist = (S, push = true, stamp = true) => {
-    if (sandbox) { set({ S }); return }
+    if (sandbox) { set({ S: withActiveSetIds(S) }); return }
     if (refuseStale(S)) return
     const { base, owed } = metaOf()   // the copy being replaced; the new one stands where it stood
     const joined = joinSaved(S, get()?.S)
     if (joined) S = joined
-    S = withAdpSetIds(withAdpUnits(S))
+    S = withActiveSetIds(withAdpUnits(S))
     const previous = get().S
     if (joined || !stamp || S.active === previous.active || S.unit !== previous.unit)
       refreshAdpInventory(S, previous)
@@ -833,8 +838,8 @@ export const useStore = create((set, get) => {
   }
   // Boot's last step: from here on changes push, and one made during boot goes now.
   const finishBoot = (extra = {}) => {
-    const S = withAdpSetIds(get().S)
-    if (S !== get().S) persist(S, false, false)
+    // Join a newer tab's copy before assigning missing IDs; a reload didn't edit the workout.
+    if (needsActiveSetIds(get().S.active)) persist(get().S, false, false)
     set({ ready: true, ...extra })
     if (pushPending && get().user) {
       clearTimeout(pushTm)
@@ -1142,7 +1147,7 @@ export const useStore = create((set, get) => {
     const theirs = readSaved()
     if (!theirs) return
     const mine = get().S
-    const merged = withAdpSetIds(joinTabs(mine, theirs, false))
+    const merged = withActiveSetIds(joinTabs(mine, theirs, false))
     seenWid = wid
     if (sameCopy(merged, mine)) return
     refreshAdpInventory(merged, mine)
@@ -1665,7 +1670,7 @@ export const useStore = create((set, get) => {
       const prevJson = import.meta.env?.MODE === 'test' ? JSON.stringify(prev) : null
       const draft = draftOf(prev)
       mut(draft.S)
-      const S = withAdpSetIds(draft.done())
+      const S = draft.done()
       if (S.active !== prev.active) stampAdpExposure(S.active, prev.active, S)
       // The stamps below write the change's records into these two maps in place (stampDeletions,
       // stampEdits); a draft that never touched them still shares them with the previous state.
