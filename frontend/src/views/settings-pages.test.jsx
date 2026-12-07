@@ -514,7 +514,7 @@ describe('the pages', () => {
     expect([...host.querySelectorAll('.sect-f')].some(f => /screen stays on/.test(f.textContent))).toBe(false)
     mount('advanced')
     expect(titles()).toEqual(['Default progression', 'Deload weeks', 'Suggest a deload when I need one', 'Planned sessions start from', 'Last time means', 'Keep timing after target', 'Timed holds start by themselves',
-      'Workout screen', 'Smartwatches', 'Widgets & Live Activities', 'Weight and reps buttons',
+      'Hide suggested reps', 'Weight and reps buttons',
       'Drop and burst shortcuts on every set', 'Swipe actions', 'Exercise chips at the top', 'Muscle map at the top', 'Superset buttons in the exercise header', 'Move, swap and remove buttons below the exercise'])
   })
 
@@ -711,6 +711,9 @@ describe('searchSettings', () => {
       expect(first('kompakt')).toBe('Layout')
       expect(first('wischen')).toBe('Swipe actions')
       expect(first('Geste')).toBe('Swipe actions')
+      for (const q of ['phone repetitions', 'watch suggested reps', 'widget suggested reps', 'Trainingsbildschirm Wiederholungen']) {
+        expect(searchSettings(q, guestWeb, t).map(h => h.title), q).toEqual(['Hide suggested reps'])
+      }
       await setLang('ar')
       expect(searchSettings('تناوب', guestWeb, t).map(h => h.title)).toContain('How you train')
     } finally { await setLang('en') }

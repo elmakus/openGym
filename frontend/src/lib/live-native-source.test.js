@@ -326,9 +326,13 @@ it('native live buttons reject an action drawn for a row that was replaced at th
 
 it('widget producers attach zero evidence from a changed weight step or captured zero intent', () => {
   const android = read('../../android/app/src/main/java/ch/duartesantos/opengym/WidgetLogger.java')
-  expect(android).toMatch(/if \(j != i\) \{[\s\S]*?v\.optDouble\(j\) == 0\) st\.put\("ze", true\)/)
-  expect(android).toContain('if (w == 0 && (st.optBoolean("ze", false) || set.optBoolean("zeroIntent", false))) ev.put("zeroEntered", true)')
-  expect(android.match(/st\.remove\("ze"\)/g)).toHaveLength(2)
+  const changedLadder = between(android, 'if (st.has("wi") && !weightLadder(set).equals(st.optString("wLadder"))) {', '}')
+  for (const key of ['wi', 'wLadder', 'ze']) expect(changedLadder).toContain(`st.remove("${key}");`)
+  expect(android).toMatch(/if \(j != i\) \{\s*if \(v\.optDouble\(j\) == 0\) st\.put\("ze", true\);\s*else st\.remove\("ze"\);/)
+  const log = between(android, 'case "log":', 'break;')
+  const zeroEntered = 'if (w == 0 && (st.optBoolean("ze", false) || set.optBoolean("zeroIntent", false))) ev.put("zeroEntered", true);'
+  expect(log).toContain(zeroEntered)
+  expect(log.indexOf('st.remove("ze");')).toBeGreaterThan(log.indexOf(zeroEntered))
 })
 
 it('keeps the Android broadcast identity distinct and carries the captured Effort scale', () => {
