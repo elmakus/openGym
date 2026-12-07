@@ -603,9 +603,12 @@ function keepAdpSides(old, row) {
   let at = old.at;
   for (const key of ['L', 'R']) {
     const was = old.sides[key], sent = row.sides[key];
-    const tick = sent.at ?? row.at;
-    if (was.done !== true && sent.done === true && Number.isFinite(tick) &&
-        ((Number.isFinite(was.eat) && was.eat > tick) || (Number.isFinite(old.eat) && old.eat > tick))) {
+    const wasDone = was.done === true;
+    // The row clock can belong to the partner. A manual correction can keep at or advance eat.
+    const tick = wasDone ? sent.at : sent.at ?? row.at;
+    const last = Math.max(...[was.eat, old.eat, wasDone ? was.at : null].filter(Number.isFinite));
+    const correction = wasDone && (tick === was.at || (Number.isFinite(sent.eat) && sent.eat > last));
+    if (sent.done === true && Number.isFinite(tick) && tick < last && !correction) {
       row.sides[key] = clone(was);
       rejected = true;
       continue;
@@ -613,7 +616,10 @@ function keepAdpSides(old, row) {
     if (sent.done === true && Number.isFinite(sent.at) && sent.at !== was.at) at = sent.at;
     // An unchanged limb may have been sent without fields the token doesn't know.
     if (was.w === sent.w && was.r === sent.r && was.done === sent.done &&
-        Object.keys(sent).every(k => same(was[k], sent[k]))) keepKeys(was, sent, 'workouts.entries.sets');
+        Object.keys(sent).every(k => same(was[k], sent[k]))) {
+      keepKeys(was, sent, 'workouts.entries.sets');
+      if (wasDone && Number.isFinite(was.at)) sent.at = was.at;
+    }
     if (was.adpZero === true && sent.adpZero !== true) delete row.adpZero;
   }
   if (!rejected) return false;
@@ -629,13 +635,14 @@ function keepAdpSides(old, row) {
   const { L, R } = row.sides;
   const numbers = key => [L[key], R[key]].map(v => typeof v === 'string' && v.trim() ? Number(v) : v).filter(Number.isFinite);
   const weights = numbers('w'), reps = numbers('r');
-  row.done = false;
+  row.done = L.done === true && R.done === true;
   if ('w' in row) row.w = weights.length ? Math.max(...weights) : null;
   if ('r' in row) row.r = reps.length ? reps.reduce((sum, n) => sum + n, 0) : null;
   if (at == null) delete row.at;
   else if ('at' in row) row.at = at;
-  delete row.adpAnchor;
-  if (!(L.adpZero === true && R.adpZero === true)) delete row.adpZero;
+  if (!row.done) delete row.adpAnchor;
+  if (L.adpZero === true && R.adpZero === true) row.adpZero = true;
+  else delete row.adpZero;
   delete row.rir; delete row.rpe;
   const rirs = numbers('rir'), rpes = numbers('rpe');
   if (rirs.length) row.rir = Math.min(...rirs);
@@ -662,11 +669,11 @@ function keepDeferred(old, w, state, received, overRead = false) {
       if (!owners.has(sid)) return true; // an additional set, never identity evidence
       const owner = owners.get(sid), source = sources[owner];
       const hidden = owner >= original.length;
-      if (owner >= 0 && received.get(sid) === i && source.id === entry.id) {
+      if (owner >= 0 && source.id === entry.id) {
         if (hidden && source.removed === true) return false;
         const was = bySid.get(sid);
         const limbs = bilateral(row);
-        if (limbs === bilateral(was) && (hidden || anchors[owner] === i)) {
+        if (received.get(sid) === i && limbs === bilateral(was) && (hidden || anchors[owner] === i)) {
           claims.add(hidden ? source : null);
           const rejected = overRead && limbs && source.planned?.policy === 'adp' && keepAdpSides(was, row);
           if (!hidden) return true;
