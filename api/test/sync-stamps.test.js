@@ -227,6 +227,105 @@ test('a removed exercise with a saved position still precedes the next late tick
   assert.deepEqual(next.workouts[0].adpDeferred, [{ ...removed, position: 2 }, { ...gap, position: 3 }]);
 });
 
+test('current token: removing a visible ADP set protects only its issued SID', () => {
+  const row = sid => ({ sid, w: 25, r: 8, rir: 0, done: true });
+  const lift = { id: 'lift', planned: { policy: 'adp' }, sets: [row('delete-me'), row('keep-me')] };
+  const ordinary = { id: 'press', sets: [row('ordinary')] };
+  const cur = { workouts: [{ id: 'w', entries: [lift, ordinary] }] };
+  for (const emptyList of [false, true]) {
+    const next = clone(cur);
+    next.workouts[0].entries = [{ ...clone(lift), sets: [row('keep-me'), row('new')] }];
+    if (emptyList) next.workouts[0].adpDeferred = [];
+    stampPut(cur, next, { overRead: true, now: NOW });
+    assert.deepEqual(next.workouts[0].adpDeferred, [{ id: 'lift', removed: true, rowRemoval: true, sets: [{ sid: 'delete-me' }] }]);
+    assert.deepEqual(next.workouts[0].entries, [{ ...lift, sets: [row('keep-me'), row('new')] }]);
+  }
+  const older = { id: lift.id, removed: true, rowRemoval: true, sets: [{ sid: 'older' }] };
+  cur.workouts[0].adpDeferred = [older];
+  const backup = { workouts: [{ id: 'w', entries: [] }] };
+  stampPut(cur, backup, { now: NOW }); // a replace did not read those SIDs
+  assert.deepEqual(backup.workouts[0].adpDeferred, [older]);
+});
+
+test('current token: an exact removed SID stays removed when its side shape changes', () => {
+  const open = { w: null, r: null, done: false };
+  const fact = { w: 20, r: 7, rpe: 9, done: true };
+  for (const bilateral of [false, true]) {
+    const removed = { id: 'curl', removed: true, sets: [{ sid: 'deleted', ...(bilateral && { sides: { L: open, R: open } }) }] };
+    const cur = { workouts: [{ id: 'w', entries: [], adpDeferred: [removed] }] };
+    const next = clone(cur);
+    const attempted = { sid: 'deleted', ...fact, ...(!bilateral && { sides: { L: open, R: fact } }) };
+    next.workouts[0].entries.push({ id: 'curl', sets: [attempted, { sid: 'fresh', ...fact }] });
+    stampPut(cur, next, { overRead: true, now: NOW });
+    assert.deepEqual(next.workouts[0].entries, [{ id: 'curl', sets: [{ sid: 'fresh', ...fact }] }]);
+    assert.deepEqual(next.workouts[0].adpDeferred, [removed]);
+  }
+});
+
+for (const visible of [false, true]) test(`current token: R completion respects its Undo time (visible: ${visible})`, () => {
+  const open = { w: null, r: null, done: false };
+  const left = { w: 20, r: 8, done: true, at: NOW };
+  const right = { ...open, eat: NOW + 20, adpZeroIntent: true };
+  const curl = { id: 'curl', planned: { policy: 'adp' }, sets: [
+    { sid: 'pair', w: visible ? 20 : null, r: visible ? 8 : null, done: false, ...(visible && { at: NOW, rpe: 8 }),
+      sides: { L: visible ? left : open, R: right } },
+  ] };
+  const cur = { workouts: [{ id: 'w', entries: visible ? [curl] : [], ...(!visible && { adpDeferred: [{ ...curl, position: 0 }] }) }] };
+  for (const age of [10, 30]) {
+    const next = clone(cur);
+    const tick = { w: 25, r: 7, done: true, rir: 0, at: NOW + age };
+    const row = { sid: 'pair', w: 25, r: visible ? 15 : 7, done: visible, rir: 0, at: tick.at, sides: { L: visible ? clone(left) : clone(open), R: tick } };
+    next.workouts[0].entries = [{ ...clone(curl), sets: [row] }];
+    stampPut(cur, next, { overRead: true, now: NOW + 40 });
+    if (age === 10) {
+      assert.deepEqual(next.workouts[0].entries, cur.workouts[0].entries);
+      assert.deepEqual(next.workouts[0].adpDeferred, cur.workouts[0].adpDeferred);
+    } else {
+      assert.equal(next.workouts[0].adpDeferred, undefined);
+      const accepted = next.workouts[0].entries[0].sets[0];
+      assert.deepEqual(accepted.sides.L, visible ? left : open);
+      assert.equal(accepted.sides.R.done, true);
+      assert.deepEqual([accepted.sides.R.w, accepted.sides.R.r, accepted.sides.R.rir, accepted.sides.R.at], [25, 7, 0, NOW + 30]);
+    }
+  }
+});
+
+test('current token: a stale R tick alongside a fresh L tick recovers only L', () => {
+  const open = { w: null, r: null, done: false };
+  const undone = { ...open, eat: NOW + 20 };
+  const sibling = { sid: 'sibling', sides: { L: open, R: undone }, done: false };
+  const gap = { id: 'curl', position: 0, planned: { policy: 'adp' },
+    sets: [{ sid: 'pair', sides: { L: open, R: undone }, done: false }, sibling] };
+  const cur = { workouts: [{ id: 'w', entries: [], adpDeferred: [gap] }] };
+  const next = clone(cur);
+  const left = { w: 15, r: 6, rir: 2, done: true, at: NOW + 30 };
+  const right = { w: 25, r: 7, rir: 0, done: true, at: NOW + 10 };
+  next.workouts[0].entries = [{ id: 'curl', sets: [
+    { sid: 'pair', w: 25, r: 13, rir: 0, done: true, at: right.at, adpAnchor: true, sides: { L: left, R: right } },
+    { sid: 'sibling', sides: { L: open, R: right }, done: false },
+  ] }];
+  stampPut(cur, next, { overRead: true, now: NOW + 40 });
+  assert.deepEqual(next.workouts[0].entries, [{ id: 'curl', planned: gap.planned, sets: [
+    { sid: 'pair', w: 15, r: 6, rir: 2, done: false, at: left.at, sides: { L: left, R: undone } }, sibling,
+  ] }]);
+  assert.equal(next.workouts[0].adpDeferred, undefined);
+});
+
+test('current token: an R edit preserves the untouched L evidence and native fields', () => {
+  const left = { w: 0, r: 8, done: true, eat: NOW + 20, adpZero: true, nativeFuture: { n: 1 } };
+  const right = { w: 0, r: 7, done: true, adpZero: true, rir: 0, eat: NOW };
+  const row = { sid: 'pair', w: 0, r: 15, done: true, adpZero: true, sides: { L: left, R: right } };
+  const cur = { workouts: [{ id: 'w', entries: [{ id: 'curl', planned: { policy: 'adp' }, sets: [row] }] }] };
+  const next = clone(cur);
+  const edited = next.workouts[0].entries[0].sets[0];
+  const corrected = { w: 0, r: 7, done: true, rpe: 9, eat: NOW + 30 };
+  edited.sides = { L: { w: 0, r: 8, done: true }, R: clone(corrected) };
+  delete edited.adpZero;
+  stampPut(cur, next, { overRead: true, now: NOW + 40 });
+  assert.deepEqual(next.workouts[0].entries[0].sets[0].sides, { L: left, R: corrected });
+  assert.equal(Object.hasOwn(next.workouts[0].entries[0].sets[0], 'adpZero'), false);
+});
+
 for (const stamped of [true, false]) test(`a late tick keeps the phone's recovered entry and consumed gap (stamped: ${stamped})`, () => {
   const cur = stored();
   const other = { sid: 'other', w: 10, r: 7, done: true };

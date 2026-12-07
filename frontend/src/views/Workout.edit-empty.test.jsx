@@ -10,6 +10,9 @@ import Workout from './Workout.jsx'
 import { DEF, useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { editCompletedSession } from '../lib/session-edit.js'
+import { bindWatchAppActions, drainWatchEvents, patchSetIn, _resetWatchSync, _setWatchPluginForTest } from '../lib/watch-sync.js'
+import { workoutVolume } from '../lib/history.js'
+import { stampWorkout } from '../lib/sync-merge.js'
 
 vi.mock('../lib/sound.js', () => ({ prepareAudio: vi.fn(), beep: vi.fn(), chime: vi.fn(), vibrate: vi.fn(), alertBuzz: vi.fn(), unlock: vi.fn() }))
 vi.mock('../lib/api.js', () => ({ api: vi.fn(() => Promise.resolve({})), appBase: () => '/' }))
@@ -30,7 +33,7 @@ function renderEditor(extra = {}) {
   S.workouts = [clone(other), { ...clone(saved), ...extra }]
   S.workoutView = 'list'
   editCompletedSession(S, 'saved')
-  useStore.setState({ S, user: null })
+  useStore.setState({ S, user: null, ready: true })
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -68,6 +71,44 @@ afterEach(() => {
   useUI.getState().stopRest()
   vi.clearAllTimers()
   vi.useRealTimers()
+})
+
+it.each([['Save changes', 11], ["Don't save", 10]])('%s after editing the left side keeps the acknowledged right side', async (exit, reps) => {
+  const L = { w: 20, r: 10, done: true, at: 1100, rpe: 8 }
+  const R = { w: 25, r: 8, done: false }
+  const target = { mode: 'reps', side: true, sets: 1, reps: 16, weight: 20 }
+  const row = { sid: 'pair', w: 25, r: 18, done: false, at: L.at, rpe: 8, sides: { L, R } }
+  renderEditor({ entries: [{ id: '0294', target, planned: { ...target, policy: 'adp' }, sets: [row] }] })
+  act(() => container.querySelector('button[aria-label^="Set 1 (Left): Reps: Increase"]').click())
+  expect(S().active.entries[0].sets[0].sides.L.r).toBe(11)
+
+  const hr = { avg: 120, max: 136 }
+  const event = { id: 'wrist-right', type: 'setDone', wid: 'saved', exId: '0294', sid: 'pair', side: 'R',
+    entryIdx: 0, setIdx: 0, at: 1500, w: 25, r: 7, unit: 'kg', rir: 0, hr }
+  const right = { w: 25, r: 7, done: true, at: event.at, rir: 0 }
+  const persisted = () => JSON.parse(localStorage.getItem('gym_state_v1')).workouts.find(w => w.id === event.wid)
+  const patchSet = vi.fn((where, fields, opts) => useStore.getState().update(s => {
+    patchSetIn(s, where, fields, stampWorkout, { ...opts, recount: w => { w.vol = workoutVolume(w) } })
+  }))
+  const unbind = bindWatchAppActions({ patchSet })
+  try {
+    await drainWatchEvents()
+    const ack = vi.fn(() => persisted().entries[0].sets[0])
+    _setWatchPluginForTest({ drain: async () => ({ events: [event] }), ack }, useStore.getState)
+    await act(async () => { await drainWatchEvents() })
+    expect(ack).toHaveBeenCalledWith({ ids: [event.id] })
+    expect(ack.mock.results[0].value.sides).toEqual({ L, R: right })
+
+    act(() => container.querySelector('button[aria-label="Close editor"]').click())
+    const choice = button(renderTopSheet(), exit)
+    act(() => choice.click())
+    await act(async () => { await drainWatchEvents() })
+    expect(patchSet).toHaveBeenCalledTimes(1)
+    expect(S().active).toBeNull()
+    expect(persisted().entries[0].sets).toMatchObject([{ sid: 'pair', done: true, adpAnchor: true, at: event.at, hr, r: reps + 7, w: 25, rir: 0,
+      sides: { L: { ...L, r: reps }, R: right } }])
+    expect(persisted().vol).toBe(20 * reps + 25 * 7)
+  } finally { unbind(); _resetWatchSync() }
 })
 
 it('saves a re-entered ADP zero as a fact only on a completed row', () => {

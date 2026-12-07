@@ -57,6 +57,7 @@ async function localPhone() {
 }
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   window.dispatchEvent(new Event('pagehide'))
   await tick()
   for (const s of stores) s.setState({ user: null, ready: false })
@@ -151,6 +152,110 @@ describe('a phone with no server', { timeout: 30000 }, () => {
       await store.getState().boot()
       expect(store.getState().S.active).toMatchObject({ id: 'run', structureUnlocked: unlocked })
     }
+  })
+
+  it('the first wrist snapshot acknowledging a saved set waits for the native mirror', async () => {
+    await localPhone()
+    const useStore = await freshStore()
+    const { bindWatchAppActions, drainWatchEvents, patchSetIn, startWatchSync, _setWatchPluginForTest } = await import('../lib/watch-sync.js')
+    const { Filesystem } = await import('@capacitor/filesystem')
+    const { Capacitor } = await import('@capacitor/core')
+    vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android')
+    await useStore.getState().boot()
+    useStore.getState().update(s => {
+      s.workouts[0].entries = [{ id: '0025', sets: [{ sid: 'logged', w: 60, r: 10, done: true }] }]
+    })
+    await useStore.getState().saveNow()
+    const event = { id: 'late', type: 'setDone', wid: 'w1', exId: '0025', sid: 'logged', entryIdx: 0, setIdx: 0,
+      at: Date.now(), w: 60, unit: 'kg', r: 7 }
+    const reps = s => s.workouts[0].entries[0].sets[0].r
+    const copies = () => [reps(JSON.parse(localStorage.getItem('gym_state_v1'))), reps(readFile('opengym-state.json'))]
+    const snapshot = [], queueAck = []
+    let queue = [event]
+    localStorage.setItem('gym_watch_applied', JSON.stringify(['previous']))
+    _setWatchPluginForTest({
+      status: async () => ({ paired: true, installed: true, garmin: true }),
+      addListener: async () => ({ remove() {} }),
+      drain: async () => ({ events: queue }),
+      ack: async ({ ids }) => { queueAck.push({ ids, copies: copies() }); queue = [] },
+      sendSnapshot: async ({ json, garmin }) => {
+        snapshot.push({ full: JSON.parse(json).acked, wrist: JSON.parse(garmin).acked, copies: copies() })
+        return { sent: true }
+      },
+    })
+    const unbind = bindWatchAppActions({ patchSet: (where, fields, opts) => useStore.getState().update(s => {
+      patchSetIn(s, where, fields, null, opts)
+    }) })
+    const entered = Promise.withResolvers(), release = Promise.withResolvers()
+    const rename = Filesystem.rename
+    vi.spyOn(Filesystem, 'rename').mockImplementation(async args => {
+      entered.resolve()
+      await release.promise
+      return rename(args)
+    })
+    vi.useFakeTimers()
+    const stop = await startWatchSync({ useStore, useUI: { subscribe: () => () => {}, getState: () => ({ timer: null }) } })
+    try {
+      await entered.promise
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(snapshot[0]).toEqual({ full: ['previous'], wrist: ['previous'], copies: [7, 10] })
+      expect(queueAck).toEqual([])
+      release.resolve()
+      await drainWatchEvents()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(queueAck[0]).toEqual({ ids: [event.id], copies: [7, 7] })
+      expect(snapshot.find(s => s.full.includes(event.id) || s.wrist.includes(event.id))).toEqual({
+        full: ['previous', event.id], wrist: ['previous', event.id], copies: [7, 7],
+      })
+    } finally {
+      release.resolve()
+      await drainWatchEvents()
+      stop(); unbind(); vi.useRealTimers()
+    }
+  })
+
+  it.each(['opengym-state.json', 'opengym-state-owner.json'])('a failed %s write retries on reopen without reapplying the tick', async path => {
+    await localPhone()
+    const event = { id: 'retry', type: 'setDone', wid: 'w1', exId: '0025', sid: 'logged', entryIdx: 0, setIdx: 0,
+      w: 60, unit: 'kg', r: 7, at: Date.now() }
+    const ack = vi.fn()
+    let patches = 0
+    const deliver = async () => {
+      const store = await freshStore()
+      await store.getState().boot()
+      const watch = await import('../lib/watch-sync.js')
+      watch._setWatchPluginForTest({ drain: async () => ({ events: [event] }), ack }, store.getState)
+      const off = watch.bindWatchAppActions({ patchSet: (where, fields, opts) => {
+        patches++
+        store.getState().update(s => watch.patchSetIn(s, where, fields, null, opts))
+      } })
+      try {
+        await watch.drainWatchEvents()
+        return watch.ackedIds()
+      } finally { off(); watch._setWatchPluginForTest(null) }
+    }
+    const { Filesystem } = await import('@capacitor/filesystem')
+    const failedMove = path === 'opengym-state.json'
+      ? vi.spyOn(Filesystem, 'rename').mockRejectedValue(Error('move failed')) : null
+    const write = Filesystem.writeFile
+    const refused = vi.spyOn(Filesystem, 'writeFile').mockImplementation(async args => {
+      if (args.path === path) throw Error('write failed')
+      return write(args)
+    })
+    try {
+      expect(await deliver()).toEqual([])
+      expect(ack).not.toHaveBeenCalled()
+      expect(JSON.parse(localStorage.getItem('gym_state_v1')).workouts[0].entries[0].sets[0].r).toBe(7)
+      if (failedMove) {
+        const next = readFile('opengym-state.next.json')
+        expect(next.workouts[0].entries[0].sets[0].r).toBe(7)
+        expect(readFile('opengym-state-owner.json')).toMatchObject({ ts: next._ts })
+      }
+    } finally { refused.mockRestore(); failedMove?.mockRestore() }
+    expect(await deliver()).toEqual([event.id])
+    expect(ack).toHaveBeenCalledWith({ ids: [event.id] })
+    expect(readFile('opengym-state.json').workouts[0].entries[0].sets[0].r).toBe(7)
+    expect(patches).toBe(1)
   })
 
   it('going to the background (Capacitor\'s pause) writes a change still waiting', async () => {
