@@ -14,7 +14,7 @@ import { buildCompletedWorkout } from './finish-workout.js'
 import { recordedAdpBw } from './bw-load.js'
 import { beatsWeight } from './exercises.js'
 import { bestWeightForEntry, workoutVolume } from './history.js'
-import { hasCompletedWork, deferredAdpEntry, ensureSetIds, isSideSet, rowBySid, sidOk, uniqueRowBySid } from './workout-model.js'
+import { hasCompletedWork, deferredAdpEntry, ensureSetIds, isSideSet, sidOk, syncSideAggregate, uniqueRowBySid } from './workout-model.js'
 import { stampAdpAnchor } from './progression.js'
 import { stampWorkout } from './sync-merge.js'
 import { legacySyncKey, rebuildPrHistory } from './workout-date.js'
@@ -50,12 +50,22 @@ function sameData(a, b) {
 export const editEntriesUnchanged = active =>
   Array.isArray(active?.editBase?.entries) && sameData(active.entries, active.editBase.entries)
 
-export function unchangedEditRow(active, row) {
-  const hit = rowBySid(active.editBase, row.sid)
-  if (!hit) return null
+export function wristRowForEdit(row, original, saved, side) {
   const { adpAnchor: _derived, ...fact } = row
-  const { adpAnchor: _original, ...opened } = active.editBase.entries[hit[0]].sets[hit[1]]
-  return sameData(fact, opened) ? hit : null
+  const { adpAnchor: _original, ...opened } = original
+  if (sameData(fact, opened)) return saved
+  if (!side || !isSideSet(row) || !isSideSet(original) || !isSideSet(saved) || !sameData(row.sides[side], original.sides[side])) return null
+
+  // The saved limb already passed the wrist's stale/Undo checks. Keep the partner and manual
+  // row edits, but take current shared facts (e.g. heart rate and tick time) where untouched.
+  const merged = { ...saved }
+  for (const key of Object.keys({ ...opened, ...fact })) {
+    if (sameData(fact[key], opened[key])) continue
+    if (key === 'sides') merged.sides = { ...row.sides, [side]: saved.sides[side] }
+    else if (Object.hasOwn(fact, key)) merged[key] = fact[key]
+    else delete merged[key]
+  }
+  return { ...syncSideAggregate(merged), sides: merged.sides }
 }
 // What Save would write, apart from what it works out again (the volume and the badges), the stamp
 // and the id it freezes for a workout from before ids.

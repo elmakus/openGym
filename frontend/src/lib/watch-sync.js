@@ -50,7 +50,7 @@ import { hasSuggestedReps, hideSuggestedRepsFor, tracksRepEntry, withBlankReps }
 import { bestSetFor } from './exercise-history.js'
 import { weightIncrement, lastEntryForPlan, stampAdpAnchor } from './progression.js'
 import { sessionHistory } from './backfill.js'
-import { editEntriesUnchanged, rebaseDeferredAdp, unchangedEditRow } from './session-edit.js'
+import { editEntriesUnchanged, rebaseDeferredAdp, wristRowForEdit } from './session-edit.js'
 import { buildCombinedEntries, deriveSessionName } from './session-merge.js'
 import { todayISO, exerciseNameText } from './format.js'
 import { sanitizeHr } from './heart-rate.js'
@@ -240,6 +240,7 @@ export function editedDoneRows (prev, next) {
 }
 export const SNAPSHOT_VERSION = 1
 const APPLIED_KEY = 'gym_watch_applied'
+const SAVING_KEY = 'gym_watch_saving'
 const APPLIED_MAX = 1000
 // The workouts started on the watch that this phone has met (started, run or ended): a late copy
 // of their start is not a new workout, and their late events are not waited on.
@@ -612,9 +613,9 @@ const failedTries = new Map()
 export const POISON_TRIES = 3
 let handlers = null      // the workout screen's: setDone, finish, discard
 let appHandlers = null   // the app's: start
-const readList = key => { try { const v = JSON.parse(localStorage.getItem(key)); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : [] } catch { return [] } }
+const readList = (key, fallback = []) => { try { const v = JSON.parse(localStorage.getItem(key)); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : fallback } catch { return fallback } }
 const readApplied = () => readList(APPLIED_KEY)
-const writeApplied = ids => { try { localStorage.setItem(APPLIED_KEY, JSON.stringify(ids.slice(-APPLIED_MAX))) } catch { /* the queue's ack is what counts */ } }
+const writeApplied = (key, ids) => { try { localStorage.setItem(key, JSON.stringify(ids.slice(-APPLIED_MAX))) } catch { /* the queue's ack is what counts */ } }
 const readSeen = () => readList(SEEN_KEY)
 const noteSeen = (seen, wid) => {
   if (!wid || seen.includes(wid)) return
@@ -774,14 +775,14 @@ function claim (ev) {
 // The events about one workout: they wait for a watch-started workout's start, and they tell that
 // the watch runs that workout.
 const WORKOUT_EVENTS = ['setDone', 'setHr', 'finish', 'discard', 'rest', 'addSet', 'removeSet', 'workoutNote']
-export function applyEvents (events, getState, now) {
+export function applyEvents (events, getState, now, pending = null) {
   if (!Array.isArray(events)) return []
   // What the watch's events change in the workout is the watch's activity, not the phone's.
   applyingWatch = true
-  try { return applyEach(events, getState, now) } finally { applyingWatch = false }
+  try { return applyEach(events, getState, now, pending) } finally { applyingWatch = false }
 }
-function applyEach (events, getState, now = Date.now()) {
-  const applied = readApplied()
+function applyEach (events, getState, now = Date.now(), pending) {
+  const applied = pending ?? readApplied()
   const seen = readSeen()
   const done = []
   // The workouts whose start is in this very queue and not applied yet: what belongs to them
@@ -964,7 +965,7 @@ function applyEach (events, getState, now = Date.now()) {
     // The watch was heard from then (Settings → Apple Watch / Wear OS watch: "Last heard", #1151).
     if (num(ev.at)) noteWatchHeard(num(ev.at), now)
   }
-  writeApplied(applied)
+  if (!pending) writeApplied(APPLIED_KEY, applied)
   return done
 }
 
@@ -1045,9 +1046,16 @@ export function drainWatchEvents () {
           const { events = [] } = (await p.WatchBridge.drain()) || {}
           // Anything from the watch means it is there: the Devices sheet's "last heard".
           if (p === native && events.length) noteHeard(getStateRef()?.S?.active?.id)
-          const done = applyEvents(events, getStateRef)
-          if (done.length) await getStateRef()?.saveNow?.()
-          if (done.length) await p.WatchBridge.ack({ ids: done })
+          // Retry (even after reopening) must dedup the action, but snapshots may name it
+          // only after the file mirror lands. Until then they keep the previous ACK list.
+          const applied = readList(SAVING_KEY, null) ?? readApplied()
+          const done = applyEvents(events, getStateRef, undefined, applied)
+          if (!done.length) continue
+          writeApplied(SAVING_KEY, applied)
+          if (await getStateRef()?.saveNow?.() === false) continue
+          writeApplied(APPLIED_KEY, applied)
+          try { localStorage.removeItem(SAVING_KEY) } catch { /* the file is saved */ }
+          await p.WatchBridge.ack({ ids: done })
           all.push(...done)
         } catch { /* not now: the next drain tries again */ }
       }
@@ -1661,8 +1669,8 @@ export function patchSetIn (s, where, fields, stamp, { ifNewer = null, recount =
     const base = active.editBase
     const mirror = explicitSid && saved.entry.planned?.policy === 'adp' && Array.isArray(base?.entries)
     if (!saved.applied && !mirror) return false
-    const baseHit = mirror && activeSet && unchangedEditRow(active, activeSet)
-    if (mirror && (activeSet ? !baseHit : rowBySid(base, sid))) return saved.applied
+    const baseHit = mirror && rowBySid(base, sid)
+    if (mirror && !!activeSet !== !!baseHit) return saved.applied
     const untouched = mirror && !activeSet && editEntriesUnchanged(active)
     if (!activeSet && explicitSid) {
       if (saved.draftGaps) active.adpDeferred = saved.draftGaps
@@ -1673,12 +1681,15 @@ export function patchSetIn (s, where, fields, stamp, { ifNewer = null, recount =
     if (mirror) {
       const entry = active.entries.find(e => e?.sets?.includes(activeSet))
       const bw = recordedAdpBw(current, s.unit)
-      const copyFact = (entry, i) => {
-        entry.sets[i] = structuredClone(saved.set)
+      const original = baseHit && base.entries[baseHit[0]].sets[baseHit[1]]
+      const draft = original ? wristRowForEdit(activeSet, original, saved.set, side) : saved.set
+      if (!draft) return saved.applied
+      const copyFact = (entry, i, row) => {
+        entry.sets[i] = structuredClone(row)
         stampAdpAnchor(entry, bw)
       }
-      copyFact(entry, entry.sets.indexOf(activeSet))
-      if (baseHit) copyFact(base.entries[baseHit[0]], baseHit[1])
+      copyFact(entry, entry.sets.indexOf(activeSet), draft)
+      if (baseHit) copyFact(base.entries[baseHit[0]], baseHit[1], saved.set)
       else {
         let index = active.entries.indexOf(entry)
         if (!untouched) {
