@@ -2,15 +2,15 @@
 
 A non-commercial fork of [DuarteSantos8/openGym](https://github.com/DuarteSantos8/openGym). This file describes differences and potential extensions, not the complete feature list of upstream openGym. See [README](README.md), [upstream roadmap](ROADMAP.md), [upstream changelog](CHANGELOG.md), and [license](LICENSE) / [media notices](NOTICE.md).
 
-## Local candidate (not released)
+## Unreleased candidate (CI verified)
 
-The integrated simplification candidate is based on the existing Personal fork. Its code and local integration checks have passed the final technical review. It has not been published, signed, installed or deployed. Full Android SDK compilation and native Garmin Vivoactive 6 verification remain pending.
+The integrated simplification candidate is based on upstream v1.4.6 and the existing Personal fork. The final technical review and [Tests run 47736929507](https://github.com/elmakus/openGym/actions/runs/47736929507) passed, including 11,872 frontend, 1,169 API and 181 MCP tests and the standard native Android build. No signed Personal release has been published or deployed from this candidate. Native Garmin Vivoactive 6 runtime verification remains deferred; static checks and protocol-model tests are not device verification.
 
 | Feature | Candidate behavior |
 | --- | --- |
 | ADP and Compatible workouts | Use the first actual ordinary working set, compatible prescription range/policy and planned context, legal current equipment steps, and a 4% correction per rep outside the range (raw correction capped at 20%). Reaching the maximum exactly increases the next session only. Preserve manually entered and completed facts, including zero versus missing values and independent sides. For equal intended and actual side loads, use the weaker side after both sides are completed. |
 | Estimated reps to failure | The first adjustment of a hidden eligible reps field reveals an editable estimate. Use two or three comparable prior sessions within 42 days, across routines and gyms, with the fixed assumed two-rep reserve; preserve ordinary fallback when comparable evidence is insufficient. No actual effort monitoring or new setting. |
-| Strength trends | Informational exercise and muscle-group trends from comparable logged performance, using the approved model and time-period selection. They do not alter prescriptions or progression. |
+| Strength trends | Informational exercise and muscle-group trends from comparable logged performance, using the Nuzzo model with a fixed assumed two-rep reserve, flexible monthly periods and All time. They do not alter prescriptions or progression. Inspired by [Go Hevier — D140–141](https://github.com/lodepav/openGym-Hevier/blob/hevier/main/hevier/FEATURES.md#home-navigation-and-look). |
 | Hide suggested reps and deload | One profile setting across the supported phone, Android widget/notification and Garmin logging surfaces. Actual native deload entries show prescribed reps and are excluded from ADP and forecasts without changing the preference. Native deload controls remain available. |
 | Lock workout structure | Planned live workouts start locked. Deliberate per-session unlock/relock permits manual structural changes. Actual logging, Undo, timers and automatic progression remain available. Ordinary history editing and native freestyle/backfill behavior are retained. |
 | Simplified scope | Remove the fork's separate Target RIR/progression variants and unsupported-platform extensions, while preserving native effort logging, native applications and factual history. Current matched client/API, safe forward upgrades and coordinated rollback remain supported. No dedicated old-client or downgrade adapter and no rewrite of historical workouts. |
@@ -30,9 +30,7 @@ The supported candidate scope is Android, Garmin Vivoactive 6, web and the match
 
 ## Planned
 
-| Feature | Description |
-| --- | --- |
-| Strength trends grouped by exercise and muscle | Informational trends from comparable logged exercise performance, summarized by muscle group. Design specified: Nuzzo model with fixed assumed two-rep reserve, flexible monthly periods and All time; no actual effort monitoring or effect on workout prescriptions or progression. Inspired by [Go Hevier — D140–141](https://github.com/lodepav/openGym-Hevier/blob/hevier/main/hevier/FEATURES.md#home-navigation-and-look). |
+No additional approved features listed. Strength trends are implemented in the unreleased candidate above.
 
 ## Ideas and research
 
