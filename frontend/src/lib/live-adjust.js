@@ -131,9 +131,9 @@ export function withNumbers (row, { w, r, sec, rSides, blankR }, zero = null) {
   if (isSideSet(row) && (blankR || rSides)) {
     let next = withBlankReps(row, blankR)
     for (const side of ['L', 'R']) {
-      if (row.sides[side].done) continue
+      if (row.sides[side].done || (rSides && !rSides.includes(side))) continue
       if (w != null) next = setSideField(next, side, 'w', w)
-      if (rSides?.includes(side) && r != null && !blankR?.includes(side) && !isRestPauseSet(row.sides[side])) {
+      if (rSides && r != null && !blankR?.includes(side) && !isRestPauseSet(row.sides[side])) {
         const reps = rSides.length === 2 ? (side === 'L' ? Math.ceil(r / 2) : Math.floor(r / 2)) : Math.round(r)
         next = withEnteredReps(setSideField(next, side, 'r', reps), side)
       }

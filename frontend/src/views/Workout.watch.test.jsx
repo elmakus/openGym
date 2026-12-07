@@ -389,6 +389,39 @@ describe('hidden reps in the mounted workout', () => {
       expect(state().workouts.at(-1).entries[0].sets[0]).toMatchObject({ sid: event.sid, done: true, sides })
     })
 
+  it.each([true, false])('logs only the captured right limb after the phone reopens the left (mounted=%s)', mounted => {
+    act(() => useStore.getState().update(s => {
+      const e = s.active.entries[0]
+      Object.assign(e.target, { side: true, inc: 2.5 })
+      Object.assign(e.sets[0], { sid: 'late-pair', r: 9, sides: {
+        L: { w: 55, r: 0, rir: 2, done: true }, R: { w: 60, r: 9, done: false },
+      } })
+    }))
+    const { logger } = buildWidgetSnapshot(state())
+    const [set] = logger.sets
+    const event = { id: 'right-log', type: 'setDone', wid: logger.wid, unit: logger.unit, sid: set.sid,
+      exId: set.exId, entryIdx: set.entryIdx, setIdx: set.setIdx, at: Date.now(),
+      rSides: set.r.sides, w: set.w.v[set.w.i + 1], r: 0 }
+    expect(event).toMatchObject({ sid: 'late-pair', rSides: 'R', w: 62.5 })
+    vi.setSystemTime(event.at + 1000)
+    act(() => container.querySelector('[aria-label="Set 1 (Left) done"]').click())
+    act(() => container.querySelector('[aria-label="Set 1 (Left): Weight (kg): Increase"]').click())
+    const left = { ...row().sides.L }
+    expect(left).toMatchObject({ done: false, w: 57.5, r: 0, rir: 2 })
+    if (!mounted) act(() => root.render(null))
+
+    const deliver = () => act(() => { expect(applyWidgetEvents([event], useStore.getState)).toEqual([event.id]) })
+    deliver()
+    expect(row()).toMatchObject({ sid: event.sid, done: false, at: event.at, repEntered: { L: true, R: true },
+      sides: { L: left, R: { w: 62.5, r: 0, done: true } } })
+    // Another delivery after an undo must not tick R again.
+    if (!mounted) act(() => root.render(<MemoryRouter><Workout /></MemoryRouter>))
+    act(() => container.querySelector('[aria-label="Set 1 (Right) done"]').click())
+    if (!mounted) act(() => root.render(null))
+    deliver()
+    expect(row().sides).toMatchObject({ L: left, R: { done: false, w: 62.5, r: 0 } })
+  })
+
   it('keeps the zero visible if phone hiding is turned off before undo', () => {
     configure(true)
     toggle()
