@@ -13,6 +13,8 @@ import { editCompletedSession } from '../lib/session-edit.js'
 import { bindWatchAppActions, drainWatchEvents, patchSetIn, _resetWatchSync, _setWatchPluginForTest } from '../lib/watch-sync.js'
 import { workoutVolume } from '../lib/history.js'
 import { stampWorkout } from '../lib/sync-merge.js'
+import { mergeScoped, scopedState } from '../../../api/tokens.js'
+import { stampPut } from '../../../api/sync-stamps.js'
 
 vi.mock('../lib/sound.js', () => ({ prepareAudio: vi.fn(), beep: vi.fn(), chime: vi.fn(), vibrate: vi.fn(), alertBuzz: vi.fn(), unlock: vi.fn() }))
 vi.mock('../lib/api.js', () => ({ api: vi.fn(() => Promise.resolve({})), appBase: () => '/' }))
@@ -73,19 +75,52 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-it.each([['Save changes', 11], ["Don't save", 10]])('%s after editing the left side keeps the acknowledged right side', async (exit, reps) => {
-  const L = { w: 20, r: 10, done: true, at: 1100, rpe: 8 }
-  const R = { w: 25, r: 8, done: false }
+const openSide = { w: null, r: null, done: false }
+function pairWorkout(L, R) {
   const target = { mode: 'reps', side: true, sets: 1, reps: 16, weight: 20 }
-  const row = { sid: 'pair', w: 25, r: 18, done: false, at: L.at, rpe: 8, sides: { L, R } }
-  renderEditor({ entries: [{ id: '0294', target, planned: { ...target, policy: 'adp' }, sets: [row] }] })
+  const entry = { id: '0294', target, planned: { ...target, policy: 'adp' } }
+  const row = { sid: 'pair', w: Math.max(L.w, R.w), r: L.r + R.r, done: false, at: L.at, rpe: L.rpe, sides: { L, R } }
+  if (R.w != null) return { ...saved, entries: [{ ...entry, sets: [row] }] }
+  // The token recovers only L of an omitted occurrence. The server retains the frozen plan and empty R.
+  const gap = { ...entry, position: 0, sets: [{ sid: 'pair', ...openSide, sides: { L: openSide, R: openSide } }] }
+  const stored = { unit: 'kg', workouts: [{ ...saved, entries: [], adpDeferred: [gap] }] }
+  const scopes = { workouts: 'apply' }
+  const { workouts } = clone(scopedState(stored, scopes))
+  workouts[0].entries.push({ id: entry.id, sets: [row] })
+  const { next } = mergeScoped(stored, { workouts }, scopes)
+  const recovered = stampPut(stored, next, { overRead: true, now: 1200 }).workouts[0]
+  expect(recovered).not.toHaveProperty('adpDeferred')
+  expect(recovered.entries[0]).toMatchObject({ ...entry, sets: [row] })
+  return recovered
+}
+
+const seededSide = { w: 25, r: 8, done: false }
+it.each([
+  ['Save changes', 11, seededSide, 'tick'], ["Don't save", 10, seededSide, 'tick'],
+  ['Save changes', 11, openSide, 'tick'], ["Don't save", 10, openSide, 'tick'],
+  ['Save changes', 11, openSide, 'manual zero'],
+  ['Save changes', 11, { ...openSide, sec: 4 }, 'watch omitted load and reps'],
+])('%s after editing the left side (L saves %i reps; R opened at %j; %s)', async (exit, reps, R, scenario) => {
+  const L = { w: 20, r: 10, done: true, at: 1100, rpe: 8 }
+  renderEditor(pairWorkout(L, R))
   act(() => container.querySelector('button[aria-label^="Set 1 (Left): Reps: Increase"]').click())
   expect(S().active.entries[0].sets[0].sides.L.r).toBe(11)
+  if (scenario === 'manual zero') {
+    const input = container.querySelector('.stp.w input[aria-label^="Set 1 (Right):"]')
+    act(() => container.querySelector('.stp.w button[aria-label^="Set 1 (Right):"][aria-label*=": Increase"]').click())
+    expect(S().active.entries[0].sets[0].sides.R.w).toBeGreaterThan(0)
+    act(() => {
+      Object.getOwnPropertyDescriptor(input.constructor.prototype, 'value').set.call(input, '0')
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '0' }))
+    })
+    expect(S().active.entries[0].sets[0].sides.R).toMatchObject({ w: 0, adpZero: true })
+  }
 
   const hr = { avg: 120, max: 136 }
+  const missing = scenario === 'watch omitted load and reps'
   const event = { id: 'wrist-right', type: 'setDone', wid: 'saved', exId: '0294', sid: 'pair', side: 'R',
-    entryIdx: 0, setIdx: 0, at: 1500, w: 25, r: 7, unit: 'kg', rir: 0, hr }
-  const right = { w: 25, r: 7, done: true, at: event.at, rir: 0 }
+    entryIdx: 0, setIdx: 0, at: 1500, ...(missing ? {} : { w: 25, r: 7 }), unit: 'kg', rir: 0, hr }
+  const right = { ...R, done: true, at: event.at, rir: 0, ...(missing ? { adpUnverified: true } : { w: 25, r: 7 }) }
   const persisted = () => JSON.parse(localStorage.getItem('gym_state_v1')).workouts.find(w => w.id === event.wid)
   const patchSet = vi.fn((where, fields, opts) => useStore.getState().update(s => {
     patchSetIn(s, where, fields, stampWorkout, { ...opts, recount: w => { w.vol = workoutVolume(w) } })
@@ -105,9 +140,15 @@ it.each([['Save changes', 11], ["Don't save", 10]])('%s after editing the left s
     await act(async () => { await drainWatchEvents() })
     expect(patchSet).toHaveBeenCalledTimes(1)
     expect(S().active).toBeNull()
-    expect(persisted().entries[0].sets).toMatchObject([{ sid: 'pair', done: true, adpAnchor: true, at: event.at, hr, r: reps + 7, w: 25, rir: 0,
-      sides: { L: { ...L, r: reps }, R: right } }])
-    expect(persisted().vol).toBe(20 * reps + 25 * 7)
+    if (scenario === 'manual zero') {
+      expect(persisted().entries[0].sets[0].sides).toEqual({ L: { ...L, r: reps }, R: { w: 0, r: 0, done: false, adpZeroIntent: true } })
+      expect(persisted().vol).toBe(20 * reps)
+    } else {
+      expect(persisted().entries[0].sets).toMatchObject([{ sid: 'pair', done: true, at: event.at, hr, r: missing ? reps : reps + 7, w: missing ? 20 : 25, rir: 0,
+        sides: { L: { ...L, r: reps }, R: right } }])
+      expect(persisted().entries[0].sets[0].adpAnchor).toBe(missing ? undefined : true)
+      expect(persisted().vol).toBe(20 * reps + (missing ? 0 : 25 * 7))
+    }
   } finally { unbind(); _resetWatchSync() }
 })
 

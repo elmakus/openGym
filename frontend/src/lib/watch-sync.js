@@ -1017,6 +1017,7 @@ let getStateRef = null
 let uiRef = null
 let draining = null
 let drainAgain = false
+let savingIds = null
 let rerunTm = null
 // The store has its copy back (boot's finishBoot: the file mirror, the server's pull). Before that,
 // S can be the empty copy a WebView whose storage was evicted starts with: a tick would find no
@@ -1046,14 +1047,16 @@ export function drainWatchEvents () {
           const { events = [] } = (await p.WatchBridge.drain()) || {}
           // Anything from the watch means it is there: the Devices sheet's "last heard".
           if (p === native && events.length) noteHeard(getStateRef()?.S?.active?.id)
-          // Retry (even after reopening) must dedup the action, but snapshots may name it
-          // only after the file mirror lands. Until then they keep the previous ACK list.
-          const applied = readList(SAVING_KEY, null) ?? readApplied()
+          const applied = savingIds ?? readList(SAVING_KEY, null) ?? readApplied()
           const done = applyEvents(events, getStateRef, undefined, applied)
           if (!done.length) continue
-          writeApplied(SAVING_KEY, applied)
-          if (await getStateRef()?.saveNow?.() === false) continue
+          // A restart may skip the action only if the WebView saved it alongside these IDs.
+          const store = getStateRef()
+          savingIds = applied.slice(-APPLIED_MAX)
+          if (store?.localCopySaved?.()) writeApplied(SAVING_KEY, applied)
+          if (await store?.saveNow?.() === false) continue
           writeApplied(APPLIED_KEY, applied)
+          savingIds = null
           try { localStorage.removeItem(SAVING_KEY) } catch { /* the file is saved */ }
           await p.WatchBridge.ack({ ids: done })
           all.push(...done)
@@ -1536,7 +1539,7 @@ async function runLink (p, { useStore, useUI }, { health = true, clips: withClip
 
 // Test seams.
 export function _setWatchPluginForTest (plugin, getState) { pluginP = Promise.resolve(plugin ? { WatchBridge: plugin } : null); getStateRef = getState || null }
-export function _resetWatchSync () { restClock = null; uiRef = null; extraLinks.clear(); ackListeners.clear(); startedOnWatch.clear(); claimedByWatch.clear(); handlers = null; appHandlers = null; pluginP = null; getStateRef = null; draining = null; drainAgain = false; rerunSoon = false; clearTimeout(rerunTm); rerunTm = null; failedTries.clear(); editedHere = { wid: null, at: 0 }; openedHere = { wid: null, at: 0 }; applyingWatch = false }
+export function _resetWatchSync () { restClock = null; uiRef = null; extraLinks.clear(); ackListeners.clear(); startedOnWatch.clear(); claimedByWatch.clear(); handlers = null; appHandlers = null; pluginP = null; getStateRef = null; draining = null; drainAgain = false; savingIds = null; rerunSoon = false; clearTimeout(rerunTm); rerunTm = null; failedTries.clear(); editedHere = { wid: null, at: 0 }; openedHere = { wid: null, at: 0 }; applyingWatch = false }
 
 /**
  * Writes `fields` (heart rate) onto one set: in the running session when it is that workout, else in
@@ -1609,6 +1612,7 @@ export function patchSetIn (s, where, fields, stamp, { ifNewer = null, recount =
       if (rir != null) one.rir = rir
       set.sides = { ...set.sides, [side]: one }
       const agg = syncSideAggregate(set)
+      if (adp && !live) agg.sides = set.sides // Keep the recorded limbs, including uncaptured values.
       for (const k of Object.keys(set)) if (!(k in agg)) delete set[k]
       Object.assign(set, agg, rest)
       if (!keepRowAt && Number.isFinite(at)) set.at = at
