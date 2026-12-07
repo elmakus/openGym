@@ -2,11 +2,11 @@
 
 A non-commercial fork of [DuarteSantos8/openGym](https://github.com/DuarteSantos8/openGym). This file describes differences and potential extensions, not the complete feature list of upstream openGym. See [README](README.md), [upstream roadmap](ROADMAP.md), [upstream changelog](CHANGELOG.md), and [license](LICENSE) / [media notices](NOTICE.md).
 
-## Unreleased candidate (CI verified)
+## Available in Personal 31
 
-The integrated simplification candidate is based on upstream v1.4.6 and the existing Personal fork. The final technical review and [Tests run 47736929507](https://github.com/elmakus/openGym/actions/runs/47736929507) passed, including 11,872 frontend, 1,169 API and 181 MCP tests and the standard native Android build. No signed Personal release has been published or deployed from this candidate. Native Garmin Vivoactive 6 runtime verification remains deferred; static checks and protocol-model tests are not device verification.
+[Personal 31](https://github.com/elmakus/openGym/releases/tag/personal-31) is a signed Android release based on upstream v1.4.6, with matching server images published from commit `4d8ad0da`. The final technical review and [Tests run 47739119018](https://github.com/elmakus/openGym/actions/runs/47739119018) passed. The separate Personal package (`ch.duartesantos.opengym.personal`) retains its signing identity and uses versionCode 31. Native Garmin Vivoactive 6 runtime verification remains deferred; static checks and protocol-model tests are not device verification. Install the matching phone and server versions together after making a backup.
 
-| Feature | Candidate behavior |
+| Feature | Current behavior |
 | --- | --- |
 | ADP and Compatible workouts | Use the first actual ordinary working set, compatible prescription range/policy and planned context, legal current equipment steps, and a 4% correction per rep outside the range (raw correction capped at 20%). Reaching the maximum exactly increases the next session only. Preserve manually entered and completed facts, including zero versus missing values and independent sides. For equal intended and actual side loads, use the weaker side after both sides are completed. |
 | Estimated reps to failure | The first adjustment of a hidden eligible reps field reveals an editable estimate. Use two or three comparable prior sessions within 42 days, across routines and gyms, with the fixed assumed two-rep reserve; preserve ordinary fallback when comparable evidence is insufficient. No actual effort monitoring or new setting. |
@@ -15,9 +15,9 @@ The integrated simplification candidate is based on upstream v1.4.6 and the exis
 | Lock workout structure | Planned live workouts start locked. Deliberate per-session unlock/relock permits manual structural changes. Actual logging, Undo, timers and automatic progression remain available. Ordinary history editing and native freestyle/backfill behavior are retained. |
 | Simplified scope | Remove the fork's separate Target RIR/progression variants and unsupported-platform extensions, while preserving native effort logging, native applications and factual history. Current matched client/API, safe forward upgrades and coordinated rollback remain supported. No dedicated old-client or downgrade adapter and no rewrite of historical workouts. |
 
-The supported candidate scope is Android, Garmin Vivoactive 6, web and the matching server. The prior released-feature inventory below continues to describe the published version, not the unreleased candidate.
+The supported personal scope is Android, Garmin Vivoactive 6, web and the matching server. The historical inventory below describes earlier releases, not additional controls in Personal 31.
 
-## Available (released versions)
+## Earlier releases
 
 | Feature | Description |
 | --- | --- |
@@ -30,7 +30,7 @@ The supported candidate scope is Android, Garmin Vivoactive 6, web and the match
 
 ## Planned
 
-No additional approved features listed. Strength trends are implemented in the unreleased candidate above.
+No additional approved features listed. Strength trends are included in Personal 31.
 
 ## Ideas and research
 
