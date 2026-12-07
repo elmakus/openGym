@@ -253,7 +253,13 @@ describe('Next exercise and Skip rest', () => {
 
 describe('startLiveActivitySync', () => {
   let state, timer, storeSubs, uiSubs, calls
-  const useStore = { getState: () => ({ S: state }), subscribe: fn => { storeSubs.push(fn); return () => {} } }
+  const useStore = {
+    getState: () => ({
+      S: state,
+      update: fn => { const prev = state; state = structuredClone(state); fn(state); storeSubs.forEach(sub => sub({ S: state }, { S: prev })) },
+    }),
+    subscribe: fn => { storeSubs.push(fn); return () => {} },
+  }
   const useUI = { getState: () => ({ timer }), subscribe: fn => { uiSubs.push(fn); return () => {} } }
   const plugin = (supported = true) => ({
     status: async () => ({ supported }),
@@ -280,6 +286,32 @@ describe('startLiveActivitySync', () => {
     await vi.runAllTimersAsync()
     expect(calls).toEqual([['update', 'w1', expect.objectContaining({ name: 'Push' })]])
     stop()
+  })
+  it('supplies stable IDs before a freestyle native card without a watch, including newly added sets', async () => {
+    state = S({ id: 'w1', cur: 0, entries: [entry('0025', [set(), set()])] })
+    const store = {
+      ...useStore,
+      getState: () => ({
+        S: state, ready: true,
+        update: fn => { const prev = state; state = structuredClone(state); fn(state); storeSubs.forEach(sub => sub({ S: state, ready: true }, { S: prev, ready: true })) },
+      }),
+    }
+    L._setLivePluginForTest(plugin())
+    const stop = await L.startLiveActivitySync({ useStore: store, useUI })
+    try {
+      await vi.runAllTimersAsync()
+      const ids = state.active.entries[0].sets.map(s => s.sid)
+      expect(ids.every(s => typeof s === 'string' && s.length)).toBe(true)
+      expect(new Set(ids).size).toBe(2)
+      expect(calls.at(-1)[2].cur.sid).toBe(ids[0])
+      store.getState().update(s => { s.active.entries[0].sets.push(set()) })
+      await vi.runAllTimersAsync()
+      const next = state.active.entries[0].sets.map(s => s.sid)
+      expect(next.slice(0, 2)).toEqual(ids)
+      expect(typeof next[2]).toBe('string')
+      expect(new Set(next).size).toBe(3)
+      expect(L.liveActionEvent('addSet', state)).toMatchObject({ sid: ids[0], exId: '0025' })
+    } finally { stop() }
   })
   it('shows the workout, updates it on a change, and ends it with the workout', async () => {
     L._setLivePluginForTest(plugin())
@@ -410,7 +442,7 @@ describe('startLiveActivitySync', () => {
     expect(calls).toHaveLength(1)
     // The workout screen's Add set: the store changes in the same breath, as the real one does.
     const unbind = L.bindLiveActions({ addSet: () => {
-      const prev = state; state = { ...state, active: { ...state.active, entries: [entry('0025', [set(), set(), set()])] } }
+      const prev = state; state = { ...state, active: { ...state.active, entries: [entry('0025', [...prev.active.entries[0].sets, set()])] } }
       storeSubs.forEach(fn => fn({ S: state }, { S: prev }))
     } })
     await vi.advanceTimersByTimeAsync(0)
@@ -438,7 +470,7 @@ describe('startLiveActivitySync', () => {
     const stop = await L.startLiveActivitySync({ useStore, useUI })
     await vi.runAllTimersAsync()
     const unbind = L.bindLiveActions({ addSet: () => {
-      const prev = state; state = { ...state, active: { ...state.active, entries: [entry('0025', [set(), set(), set()])] } }
+      const prev = state; state = { ...state, active: { ...state.active, entries: [entry('0025', [...prev.active.entries[0].sets, set()])] } }
       storeSubs.forEach(fn => fn({ S: state }, { S: prev }))
     } })
     await vi.advanceTimersByTimeAsync(0)

@@ -40,7 +40,7 @@ import { exerciseNameText, fmtNum } from './format.js'
 import { supersetUnits, fmtSec, fmtMetres } from './history.js'
 import { viewRow, exUnitOf } from './ex-unit.js'
 import { canReplayRepForecast } from './reps-forecast.ts'
-import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited, stampAdpZero, stampAdpUnverified, WEIGHT_ORIGIN_MANUAL, sidOk, uniqueRowBySid } from './workout-model.js'
+import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited, stampAdpZero, stampAdpUnverified, WEIGHT_ORIGIN_MANUAL, sidOk, uniqueRowBySid, needsSetIds, ensureSetIds } from './workout-model.js'
 import { convertStoredLoad } from './units.js'
 import { newerAdpEdit } from './watch-sync.js'
 import { hashId } from './weigh-ins.js'
@@ -947,6 +947,11 @@ export async function startLiveActivitySync ({ useStore, useUI, useCircuit = nul
       try { await drainLiveEvents() } finally { early-- }
       if (pendingTaps > 0) return
       // Taken here, with no await before the state is built: exactly the taps it has in it.
+      // Like the wrist snapshot, a card needs stable row IDs even in a freestyle
+      // workout on a phone without a connected watch. Join any newer saved tab first.
+      if (needsSetIds(currentWorkout(useStore.getState))) {
+        useStore.getState().update(s => { ensureSetIds(s.active) }, false)
+      }
       const seen = seenIds.slice()
       const ui = useUI.getState()
       const live = buildLiveActivity(useStore.getState().S, ui.timer, { work: ui.work, countIn: ui.countIn, autoNext: !!ui.timer?.autoNext, circuit: useCircuit?.getState().run || null }, { live: liveHeartRate(), now: Date.now() })
