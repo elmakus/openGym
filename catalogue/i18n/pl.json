@@ -227,10 +227,16 @@
     "name": "wyciskanie równoległe na maszynie"
   },
   "1030": {
-    "name": "rozpiętki na maszynie butterfly"
+    "name": "rozpiętki na maszynie butterfly",
+    "instructions": [
+      "Usiądź z plecami opartymi, ustaw uchwyty lub poduszki na wysokości klatki i barków. Z lekko ugiętymi łokciami zbliż ramiona przed klatką piersiową, następnie powoli rozprowadź je do komfortowego rozciągnięcia. Ruch zachodzi głównie w barkach, kąt łokci pozostaje prawie stały. Nie odrywaj pleców, nie wypychaj głowy do przodu ani nie wymuszaj rozciągnięcia barków."
+    ]
   },
   "1031": {
-    "name": "prostowanie biodra w staniu na maszynie"
+    "name": "prostowanie biodra w staniu na maszynie",
+    "instructions": [
+      "Ustaw nogę roboczą na poduszce lub platformie maszyny, drugą nogę stabilnie oprzyj, chwyć uchwyty. Wypchnij nogę do tyłu, prostując biodro, aż poczujesz napięcie pośladka. Powoli wróć. Miednica i tułów pozostają stabilne, kąt kolana dostosuj do konstrukcji maszyny i utrzymuj w trakcie ruchu. Nie wyginaj lędźwi ani nie obracaj miednicy."
+    ]
   },
   "1032": {
     "name": "naprzemienne uginanie ramion na maszynie"
@@ -706,7 +712,11 @@
     "name": "wiosłowanie t-bar na maszynie w leżeniu"
   },
   "1195": {
-    "name": "wyciskanie klatki chwytem młotkowym na maszynie na ławce skośnej"
+    "name": "wyciskanie klatki chwytem młotkowym na maszynie na ławce skośnej",
+    "instructions": [
+      "Ustaw siedzisko tak, aby uchwyty znajdowały się przy górnej części klatki piersiowej. Oprzyj plecy, stopy ustaw stabilnie i chwyć uchwyty nachwytem. Wypchnij je skośnie w górę do komfortowego wyprostu łokci, następnie powoli opuść do rozciągnięcia klatki. Ruch zachodzi w barkach i łokciach; tułów pozostaje oparty. Nie unoś barków do uszu ani nie wyginaj nadmiernie pleców."
+    ],
+    "description": "Wyciskanie na maszynie skośnej angażuje górną część klatki piersiowej, tricepsy i przednią część barków."
   },
   "1196": {
     "name": "naprzemienne uginanie ramion z hantlami v. 2"
@@ -737,7 +747,10 @@
     ]
   },
   "1202": {
-    "name": "poziomy pallof press na wyciągu"
+    "name": "poziomy pallof press na wyciągu",
+    "instructions": [
+      "Stań bokiem do wyciągu ustawionego na wysokości klatki, chwyć uchwyt obiema rękami przy mostku i napnij brzuch. Wyprostuj ramiona przed siebie, nie pozwalając lince obrócić tułowia. Powoli przyciągnij dłonie z powrotem do mostka. Miednica, barki i nogi pozostają stabilne; poruszają się ramiona. Nie przechylaj się w stronę wyciągu ani nie wstrzymuj oddechu."
+    ]
   },
   "1203": {
     "name": "uginanie ramienia do wewnątrz jednorącz na wyciągu"
@@ -839,7 +852,10 @@
     "name": "wiosłowanie na wyciągu w siadzie (łamany uchwyt)"
   },
   "1241": {
-    "name": "bird dog"
+    "name": "bird dog",
+    "instructions": [
+      "Ustaw się w klęku podpartym, dłonie pod barkami, kolana pod biodrami. Napnij brzuch i jednocześnie wyprostuj przeciwną rękę oraz nogę mniej więcej do linii tułowia. Utrzymaj stabilną pozycję, po czym powoli wróć i zmień strony. Miednica i kręgosłup pozostają neutralne; nie obracaj bioder ani nie unoś nogi kosztem przeprostu pleców."
+    ]
   },
   "1242": {
     "name": "spięcia brzucha (na bosu)"
@@ -2610,12 +2626,7 @@
   "1425": {
     "name": "wypychanie jednonóż na suwnicy 45°",
     "instructions": [
-      "Ustaw suwnicę pod kątem 45 stopni.",
-      "Usiądź na suwnicy, opierając plecy o oparcie, a stopy na platformie.",
-      "Ustaw jedną stopę na platformie i wyprostuj nogę, odpychając suwnicę od siebie.",
-      "Powoli ugnij kolano i opuść suwnicę z powrotem do pozycji wyjściowej.",
-      "Powtórz drugą nogą.",
-      "Kontynuuj naprzemiennie zmieniając nogi przez zadaną liczbę powtórzeń."
+      "Usiądź z plecami i miednicą opartymi o oparcie. Ustaw jedną stopę stabilnie na platformie, drugą trzymaj bezpiecznie poza jej torem. Zegnij biodro i kolano nogi roboczej do komfortowej głębokości, następnie wypchnij platformę bez gwałtownego blokowania kolana. Prowadź kolano w kierunku palców, nie obracaj miednicy i nie odrywaj pięty. Użyj zabezpieczeń suwnicy."
     ]
   },
   "1426": {
@@ -2834,7 +2845,10 @@
     "name": "wyciskanie nad głowę w siadzie na maszynie"
   },
   "1455": {
-    "name": "wyciskanie klatki na maszynie v. 2"
+    "name": "wyciskanie klatki na maszynie v. 2",
+    "instructions": [
+      "Ustaw siedzisko tak, aby uchwyty znajdowały się na wysokości klatki piersiowej. Oprzyj plecy i stopy, chwyć uchwyty, łokcie skieruj lekko w dół względem barków. Wypchnij uchwyty przed siebie do komfortowego wyprostu łokci, następnie powoli cofnij je do rozciągnięcia klatki. Ruch zachodzi w barkach i łokciach; tułów pozostaje stabilny. Nie unoś barków ani nie odrywaj pleców."
+    ]
   },
   "1456": {
     "name": "wyciskanie żołnierskie sztangi wąskim chwytem stojąc",
@@ -4206,12 +4220,7 @@
   "1678": {
     "name": "uginanie ramion chwytem młotkowym z hantlami w siadzie wer. 2",
     "instructions": [
-      "Usiądź na ławce, trzymając hantle w obu dłoniach, dłonie skierowane w stronę tułowia, ramiona wyprostowane wzdłuż ciała.",
-      "Utrzymując ramiona nieruchomo, wykonaj wydech i zegnij ręce, napinając bicepsy.",
-      "Unoś hantle, aż bicepsy będą całkowicie napięte, a hantle znajdą się na wysokości barków.",
-      "Zatrzymaj napięcie na chwilę, mocno napinając bicepsy.",
-      "Wykonaj wdech i powoli zacznij opuszczać hantle do pozycji wyjściowej.",
-      "Powtórz zalecaną liczbę powtórzeń."
+      "Usiądź stabilnie z hantlami po bokach, dłonie skierowane do siebie. Jednocześnie zegnij oba łokcie, unosząc hantle, następnie powoli opuść je do komfortowego wyprostu. Ramiona powyżej łokci, barki i tułów utrzymuj nieruchomo; poruszają się przedramiona. Nie obracaj nadgarstków, nie wypychaj łokci do przodu ani nie bujaj tułowiem."
     ]
   },
   "1679": {
@@ -5348,7 +5357,10 @@
     "name": "przysiad ze sztangą nisko na plecach (ze stojakiem)"
   },
   "1869": {
-    "name": "odwodzenie bioder w siadzie na maszynie v. 2"
+    "name": "odwodzenie bioder w siadzie na maszynie v. 2",
+    "instructions": [
+      "Usiądź na maszynie i pochyl tułów do przodu z bioder, utrzymując neutralne plecy. Oprzyj zewnętrzne strony ud o poduszki. Rozsuń kolana na boki, następnie powoli je zbliż. Ruch zachodzi w biodrach; zachowaj stałe pochylenie tułowia, stabilną miednicę i kąt kolan. Nie kołysz tułowiem ani nie odbijaj ciężaru."
+    ]
   },
   "1870": {
     "name": "ściąganie drążka na maszynie (talerze)"
@@ -6162,7 +6174,10 @@
     "name": "chodzenie na bieżni"
   },
   "2265": {
-    "name": "wiosłowanie na maszynie w siadzie v. 2"
+    "name": "wiosłowanie na maszynie w siadzie v. 2",
+    "instructions": [
+      "Ustaw siedzisko i uchwyty tak, aby móc wygodnie sięgnąć do przodu. Oprzyj stopy i ustabilizuj tułów, korzystając z podparcia klatki, jeśli maszyna je posiada. Przyciągnij uchwyty w kierunku tułowia, prowadząc łokcie do tyłu i naturalnie ściągając łopatki. Powoli wyprostuj ramiona, pozwalając łopatkom się rozsunąć. Nie kołysz tułowiem ani nie unoś barków."
+    ]
   },
   "2266": {
     "name": "prostowanie pleców na maszynie v. 2"
@@ -6521,12 +6536,7 @@
   "2335": {
     "name": "wypychanie łydek w siadzie na maszynie",
     "instructions": [
-      "Wyreguluj siedzisko maszyny tak, aby barki były wyrównane z wałkiem dźwigni.",
-      "Umieść palce stóp na dolnej części platformy, a kolana pod wałkiem dźwigni.",
-      "Chwyć uchwyty po bokach siedziska dla stabilizacji.",
-      "Wypchnij wałek dźwigni w dół, prostując kostki i unosząc pięty jak najwyżej.",
-      "Zatrzymaj się na chwilę w górnym punkcie ruchu, a następnie powoli opuść pięty do pozycji wyjściowej.",
-      "Powtórz zadaną liczbę powtórzeń."
+      "Ustaw się na maszynie siedzącej, oprzyj przodostopia stabilnie na platformie i pozostaw pięty swobodne. Opuść pięty do komfortowego rozciągnięcia łydek, następnie wypchnij platformę przez przodostopia. Powoli wróć. Ruch zachodzi w stawach skokowych; zachowaj stałe ustawienie kolan i bioder właściwe dla maszyny. Nie odbijaj ciężaru ani nie pomagaj sobie prostowaniem kolan."
     ]
   },
   "2336": {
@@ -7888,7 +7898,10 @@
     "name": "pompka w podporze z wiosłowaniem"
   },
   "2962": {
-    "name": "wyciskanie nad głowę chwytem młotkowym w siadzie na maszynie"
+    "name": "wyciskanie nad głowę chwytem młotkowym w siadzie na maszynie",
+    "instructions": [
+      "Ustaw siedzisko tak, aby uchwyty były przy barkach, chwyć je neutralnie, dłońmi do siebie. Oprzyj plecy i stopy, ustaw przedramiona mniej więcej w linii nacisku. Wypchnij uchwyty nad głowę do komfortowego wyprostu łokci, następnie powoli opuść do pozycji początkowej. Ruch zachodzi w barkach i łokciach, łopatki mogą poruszać się naturalnie. Nie wyginaj lędźwi ani nie wysuwaj głowy."
+    ]
   },
   "2963": {
     "name": "unoszenie prostych nóg na krześle kapitańskim",
@@ -9202,10 +9215,16 @@
     "name": "wykrok z hantlami v. 2"
   },
   "3342": {
-    "name": "unoszenie y na wyciągu"
+    "name": "unoszenie y na wyciągu",
+    "instructions": [
+      "Ustaw dolny wyciąg i chwyć uchwyty, ustabilizuj tułów oraz żebra. Z prawie prostymi łokciami unoś ramiona ukośnie w górę, tworząc literę Y, aż znajdą się w komfortowym zakresie nad głową. Pozwól łopatkom obracać się w górę, następnie powoli opuść ramiona. Kąt łokci i tułów pozostają stabilne; nie wyginaj lędźwi ani nie szarp linki."
+    ]
   },
   "3343": {
-    "name": "unoszenie bokiem na maszynie v. 2"
+    "name": "unoszenie bokiem na maszynie v. 2",
+    "instructions": [
+      "Usiądź przodem do poduszki klatki piersiowej, chwyć uchwyty i oprzyj zewnętrzne strony ramion tuż nad łokciami o poduszki. Utrzymując łokcie zgięte mniej więcej 90°, unoś ramiona na boki do wysokości barków lub komfortowego zakresu. Powoli opuść je do pozycji początkowej. Kąt łokci i tułów pozostają stabilne; ruch zachodzi w barkach i łopatkach. Nie wzruszaj barkami ani nie odrywaj klatki od poduszki."
+    ]
   },
   "3344": {
     "name": "krzyżowanie ramion na maszynie"
@@ -11581,7 +11600,10 @@
     "name": "odwrotne rozpiętki w opadzie tułowia z gumą oporową"
   },
   "4115": {
-    "name": "prostowanie ramion nad głową na wyciągu z prostym drążkiem"
+    "name": "prostowanie ramion nad głową na wyciągu z prostym drążkiem",
+    "instructions": [
+      "Stań tyłem do wyciągu, chwyć prosty drążek nachwytem i ustaw ramiona nad głową, łokcie skieruj do przodu. Zegnij łokcie, pozwalając drążkowi cofnąć się za głowę, następnie wyprostuj ramiona w łokciach. Powoli wróć do komfortowego zgięcia. Ramiona powyżej łokci i tułów pozostają możliwie nieruchome; poruszają się przedramiona. Nie wyginaj pleców ani nie rozchylaj nadmiernie łokci."
+    ]
   },
   "4116": {
     "name": "martwy ciąg reevesa ze sztangą"
@@ -11875,7 +11897,10 @@
     "name": "wyciskanie klatki na maszynie z gumami"
   },
   "4214": {
-    "name": "wiosłowanie nisko na maszynie (z talerzami)"
+    "name": "wiosłowanie nisko na maszynie (z talerzami)",
+    "instructions": [
+      "Ustaw siedzisko tak, aby klatka piersiowa stabilnie opierała się o poduszkę. Chwyć uchwyty, wyprostuj ramiona i pozwól łopatkom przesunąć się do przodu. Przyciągnij uchwyty w kierunku dolnej części tułowia, prowadząc łokcie blisko boków. Powoli wróć, nie odrywając klatki od poduszki. Ruch zachodzi w barkach, łopatkach i łokciach; nie szarp ciężaru ani nie wzruszaj barkami."
+    ]
   },
   "4215": {
     "name": "wiosłowanie nisko jednorącz na maszynie (z talerzami)"
@@ -13393,7 +13418,10 @@
     "name": "wiosłowanie hantlem jednorącz w opadzie tułowia"
   },
   "4838": {
-    "name": "jednostronne uginanie ramienia na wyciągu"
+    "name": "jednostronne uginanie ramienia na wyciągu",
+    "instructions": [
+      "Stań tyłem do dolnego wyciągu i chwyć uchwyt jedną ręką, ustawiając ramię lekko za tułowiem. Zegnij łokieć, unosząc dłoń w kierunku barku, następnie powoli wróć do komfortowego wyprostu. Utrzymuj stałe ustawienie ramienia powyżej łokcia, stabilne barki i tułów; porusza się przedramię. Nie wypychaj łokcia do przodu ani nie wyginaj pleców."
+    ]
   },
   "4839": {
     "name": "dead bug z gumą na dolne partie ciała"
@@ -14552,7 +14580,10 @@
     "name": "próżnia brzucha stojąc"
   },
   "5447": {
-    "name": "wiosłowanie nachwytem w siadzie na maszynie (z talerzami)"
+    "name": "wiosłowanie nachwytem w siadzie na maszynie (z talerzami)",
+    "instructions": [
+      "Ustaw siedzisko, oprzyj klatkę piersiową o poduszkę i chwyć szerokie uchwyty nachwytem. Przyciągnij je w kierunku tułowia, prowadząc łokcie na boki i do tyłu, naturalnie zbliżając łopatki. Powoli wyprostuj ramiona i pozwól łopatkom się rozsunąć. Tułów pozostaje stabilny; pracują barki, łopatki i łokcie. Nie odrywaj klatki ani nie unoś barków do uszu."
+    ]
   },
   "5448": {
     "name": "szrugsy z ściąganiem łopatek nachwytem w siadzie na maszynie (z talerzami)"
@@ -14750,7 +14781,10 @@
     "name": "hollow rock"
   },
   "5656": {
-    "name": "face pull stojąc na wyciągu (z liną)"
+    "name": "face pull stojąc na wyciągu (z liną)",
+    "instructions": [
+      "Ustaw wyciąg na wysokości twarzy i chwyć linę obiema rękami. Cofnij się, wyprostuj ramiona i ustabilizuj tułów. Przyciągnij linę do twarzy, prowadząc łokcie szeroko na boki, ściągając łopatki i obracając ramiona na zewnątrz. W końcowej pozycji ramiona powinny być mniej więcej równoległe do podłogi, przedramiona zbliżone do pionu, a dłonie po bokach głowy. Powoli wróć. Utrzymuj tułów, głowę i nogi stabilnie; nie wymuszaj kątów, nie unoś barków do uszu ani nie odchylaj tułowia."
+    ]
   },
   "5657": {
     "name": "skłony boczne na wyciągu v. 2"
@@ -16343,7 +16377,10 @@
     "name": "martwy ciąg sumo na maszynie smitha"
   },
   "7384": {
-    "name": "hip thrust na maszynie (z talerzami)"
+    "name": "hip thrust na maszynie (z talerzami)",
+    "instructions": [
+      "Ustaw się na maszynie zgodnie z jej podparciem pleców, poduszkę oprzyj na biodrach, stopy ustaw stabilnie na platformie. Unieś biodra przez napięcie pośladków, aż tułów i uda znajdą się mniej więcej w jednej linii, kolana w górze około 90°. Powoli opuść biodra. Ruch wykonuj w biodrach, utrzymując żebra i miednicę pod kontrolą. Nie wypychaj bioder kosztem przeprostu lędźwi."
+    ]
   },
   "7385": {
     "name": "podciąganie (negatywne)"
@@ -16478,7 +16515,10 @@
     "name": "wykrok w tył z kettlebellem po tej samej stronie"
   },
   "7583": {
-    "name": "ściąganie drążka chwytem neutralnym na wyciągu"
+    "name": "ściąganie drążka chwytem neutralnym na wyciągu",
+    "instructions": [
+      "Usiądź, zablokuj uda pod poduszką i chwyć uchwyty neutralnie, dłońmi do siebie. Z wyprostowanych ramion przyciągnij uchwyt w kierunku górnej części klatki, prowadząc łokcie w dół i blisko tułowia. Powoli wróć do góry, pozwalając łopatkom naturalnie się unieść. Zachowaj stałe lekkie odchylenie tułowia; nie bujaj się, nie szarp linki ani nie ciągnij za głowę."
+    ]
   },
   "7584": {
     "name": "rąbanie z antyrotacją z góry do dołu w klęku na wyciągu"
@@ -17531,7 +17571,10 @@
     "name": "naprzemienne przejście z klęku do półklęku"
   },
   "10065": {
-    "name": "rotacja tułowia na maszynie"
+    "name": "rotacja tułowia na maszynie",
+    "instructions": [
+      "Ustaw siedzisko, oparcia i ogranicznik początkowego zakresu zgodnie z konstrukcją maszyny. Ustabilizuj część ciała opartą o nieruchomą część urządzenia, a ruchomą część obracaj kontrolowanie względem niej, bez szarpania rękami. Powoli wróć i wykonaj ruch w drugą stronę. Nie wymuszaj skrajnego skrętu, nie przechylaj tułowia ani nie zwiększaj zakresu kosztem komfortu kręgosłupa."
+    ]
   },
   "10092": {
     "name": "przysiad core ze sztangą"
@@ -18842,13 +18885,7 @@
   "0017": {
     "name": "podciąganie nachwytem z asystą",
     "instructions": [
-      "Ustaw maszynę na odpowiedni ciężar i wysokość.",
-      "Chwyć uchwyty nachwytem, nieco szerzej niż na szerokość barków.",
-      "Zwiśnij z rękami w pełni wyprostowanymi i stopami uniesionymi nad podłogę.",
-      "Napnij mięśnie pleców i podciągnij ciało w kierunku uchwytów, trzymając łokcie blisko ciała.",
-      "Kontynuuj podciąganie, aż broda znajdzie się nad uchwytami.",
-      "Zatrzymaj się na chwilę w górnej pozycji, a następnie powoli opuść ciało z powrotem do pozycji wyjściowej.",
-      "Powtórz zalecaną liczbę razy."
+      "Ustaw wspomaganie i chwyć drążek nachwytem, nieco szerzej niż barki. Oprzyj kolana lub stopy na platformie zgodnie z konstrukcją maszyny. Podciągnij się, prowadząc łokcie w dół, aż broda znajdzie się w pobliżu drążka. Opuść się kontrolowanie do komfortowego wyprostu ramion. Pozwól łopatkom naturalnie się poruszać, utrzymuj stabilny tułów i nie odbijaj się od platformy."
     ]
   },
   "0018": {
@@ -19546,14 +19583,7 @@
   "0085": {
     "name": "martwy ciąg rumuński ze sztangą",
     "instructions": [
-      "Stań w rozkroku na szerokość barków, palce stóp skierowane do przodu.",
-      "Chwyć sztangę chwytem nachwytem, dłonie nieco szerzej niż szerokość barków.",
-      "Pochyl się w biodrach, utrzymując proste plecy i lekko ugięte kolana.",
-      "Opuszczaj sztangę w kierunku podłogi, trzymając ją blisko ciała.",
-      "Poczuj rozciąganie mięśni dwugłowych uda podczas opuszczania sztangi.",
-      "Gdy poczujesz rozciąganie w tych mięśniach, wypchnij biodra do przodu i wyprostuj się.",
-      "Ściśnij pośladki na szczycie ruchu.",
-      "Opuść sztangę z powrotem do pozycji wyjściowej i powtórz odpowiednią liczbę razy."
+      "Stań ze sztangą przy udach, stopy na szerokość bioder, kolana lekko ugięte. Cofaj biodra, pochylając tułów i prowadząc sztangę blisko nóg. Zatrzymaj ruch, gdy poczujesz rozciągnięcie tyłu ud lub dalsze zejście wymaga zaokrąglenia pleców. Wyprostuj biodra i wróć do stania. Zachowaj neutralny kręgosłup, stabilne kolana i proste ramiona; nie zamieniaj ruchu w przysiad."
     ]
   },
   "0086": {
@@ -20374,11 +20404,7 @@
   "0178": {
     "name": "unoszenie bokiem na wyciągu",
     "instructions": [
-      "Stań w rozkroku na szerokość barków i chwyć uchwyty wyciągu nachwytem.",
-      "Trzymaj proste ramiona i napięty tułów.",
-      "Unieś ramiona na boki, aż będą równoległe do podłogi.",
-      "Zatrzymaj się na moment na górze, a następnie powoli opuść ramiona do pozycji wyjściowej.",
-      "Powtórz zalecaną liczbę powtórzeń."
+      "Stań bokiem do dolnego wyciągu i chwyć uchwyt dalszą ręką. Z lekko ugiętym łokciem unoś ramię w bok, nieco przed tułowiem, mniej więcej do wysokości barku. Opuść je powoli do pozycji początkowej. Ruch wykonuj w barku, pozwalając łopatce naturalnie się obracać; kąt łokcia, tułów i nogi utrzymuj stabilnie. Nie szarp linki ani nie wzruszaj barkiem."
     ]
   },
   "0179": {
@@ -20528,13 +20554,7 @@
   "0194": {
     "name": "prostowanie ramion nad głową na wyciągu (z liną)",
     "instructions": [
-      "Podłącz linę do wyciągu w wysokiej pozycji.",
-      "Stań tyłem do maszyny, stopy rozstawione na szerokość barków.",
-      "Chwyć linę obiema rękami, dłonie zwrócone do siebie, i unieś dłonie nad głowę.",
-      "Trzymaj ramiona górne blisko głowy, a łokcie skierowane do przodu.",
-      "Powoli opuść linę za głowę, uginając łokcie.",
-      "Zatrzymaj się na moment, a następnie wyprostuj ramiona, wracając do pozycji wyjściowej.",
-      "Powtórz zalecaną liczbę powtórzeń."
+      "Stań tyłem do wyciągu, chwyć linę i ustaw ramiona nad głową, łokcie skieruj do przodu i lekko na boki. Ugnij łokcie, pozwalając dłoniom cofnąć się za głowę, następnie wyprostuj je do komfortowego zakresu. Powoli wróć do zgięcia. Ramiona powyżej łokci i tułów utrzymuj możliwie nieruchomo; poruszają się głównie przedramiona i dłonie. Nie wyginaj odcinka lędźwiowego ani nie rozchylaj nadmiernie łokci."
     ]
   },
   "0195": {
@@ -20595,25 +20615,13 @@
   "0200": {
     "name": "prostowanie ramion na wyciągu (z liną)",
     "instructions": [
-      "Podłącz uchwyt z liną do wyciągu górnego.",
-      "Stań przodem do maszyny, stopy rozstawione na szerokość barków, kolana lekko ugięte.",
-      "Chwyć linę nachwytem, dłonie zwrócone do siebie.",
-      "Trzymaj łokcie blisko boków, a ramiona górne nieruchomo przez cały czas trwania ćwiczenia.",
-      "Wydychaj powietrze i pchnij linę w dół, prostując łokcie, aż ramiona będą całkowicie wyprostowane.",
-      "Zatrzymaj się na moment, a następnie wdychaj powietrze i powoli wróć do pozycji wyjściowej, pozwalając łokciom się ugiąć.",
-      "Powtórz zalecaną liczbę powtórzeń."
+      "Stań przodem do górnego wyciągu i chwyć linę obiema rękami. Lekko pochyl tułów do przodu, trzymając łokcie blisko ciała. Prostuj ramiona w łokciach, rozchylając końce liny na boki w dolnej fazie ruchu. Powoli wróć do pozycji początkowej. Przez cały ruch tułów, barki i ramiona powyżej łokci pozostają nieruchome – poruszają się jedynie przedramiona wraz z dłońmi. Nie pomagaj sobie ciężarem ciała."
     ]
   },
   "0201": {
     "name": "prostowanie ramion na wyciągu",
     "instructions": [
-      "Podłącz prostą drążkę do wyciągu górnego.",
-      "Stań przodem do maszyny, stopy rozstawione na szerokość barków, kolana lekko ugięte.",
-      "Chwyć drążek nachwytem, dłonie rozstawione na szerokość barków.",
-      "Trzymaj łokcie blisko boków, a ramiona górne nieruchomo.",
-      "Wydychaj powietrze i pchnij drążek w dół, aż łokcie będą całkowicie wyprostowane.",
-      "Zatrzymaj się na moment, a następnie wdychaj powietrze i powoli wróć z drążkiem do pozycji wyjściowej.",
-      "Powtórz zalecaną liczbę powtórzeń."
+      "Stań przodem do górnego wyciągu i chwyć prosty drążek nachwytem. Lekko pochyl tułów, trzymaj łokcie przy bokach i nadgarstki w jednej linii z przedramionami. Wyprostuj łokcie, opuszczając drążek w kierunku ud, po czym powoli wróć do zgięcia. Barki, ramiona powyżej łokci i tułów pozostają nieruchome; poruszają się przedramiona. Nie wypychaj drążka ciężarem ciała."
     ]
   },
   "0202": {
@@ -20957,12 +20965,7 @@
   "0235": {
     "name": "rotacja zewnętrzna barku na wyciągu stojąc",
     "instructions": [
-      "Stań, ustawiając stopy na szerokość barków, kolana lekko ugięte.",
-      "Trzymaj uchwyt wyciągu ramieniem wyciągniętym przed sobą, równolegle do podłoża.",
-      "Trzymaj łokieć lekko ugięty, a łopatki ściągnięte do tyłu.",
-      "Powoli obróć ramię na zewnątrz, oddalając je od ciała, zachowując pozycję łokcia bez zmian.",
-      "Zatrzymaj się na chwilę na końcu ruchu, a następnie powoli wróć do pozycji wyjściowej.",
-      "Powtórz zalecaną liczbę powtórzeń."
+      "Ustaw wyciąg na wysokości łokcia i stań bokiem, chwytając uchwyt dalszą ręką. Przyciśnij łokieć do boku, zegnij go około 90° i utrzymuj przedramię poziomo. Obróć ramię na zewnątrz, oddalając dłoń od brzucha, następnie powoli wróć. Łokieć, tułów i bark utrzymuj stabilnie; nie skręcaj całego ciała ani nie odrywaj łokcia. Użyj lekkiego obciążenia i komfortowego zakresu."
     ]
   },
   "0236": {
@@ -21624,14 +21627,7 @@
   "0313": {
     "name": "uginanie ramion chwytem młotkowym z hantlami",
     "instructions": [
-      "Stań prosto, trzymając hantle w obu rękach, dłonie skierowane do tułowia.",
-      "Trzymaj łokcie blisko tułowia i obróć dłonie tak, aby były skierowane do przodu.",
-      "To będzie twoja pozycja wyjściowa.",
-      "Teraz, trzymając ramiona nieruchomo, wydychaj powietrze i uginaj przedramiona, napinając bicepsy.",
-      "Kontynuuj unoszenie ciężarów, aż bicepsy będą w pełni napięte, a hantle znajdą się na wysokości barków.",
-      "Zatrzymaj się na chwilę w napiętej pozycji, mocno napinając bicepsy.",
-      "Następnie wdychaj powietrze i powoli opuszczaj hantle do pozycji wyjściowej.",
-      "Powtórz zalecaną liczbę powtórzeń."
+      "Stań z hantlami po bokach, dłonie skierowane do siebie, łokcie blisko tułowia. Zegnij łokcie, unosząc hantle bez obracania nadgarstków, następnie powoli opuść je do komfortowego wyprostu. Ramiona powyżej łokci, barki i tułów utrzymuj stabilnie; poruszają się głównie przedramiona. Nie wypychaj łokci do przodu ani nie bujaj ciałem."
     ]
   },
   "0314": {
@@ -21788,11 +21784,7 @@
   "0329": {
     "name": "szrugsy z hantlami na ławce skośnej",
     "instructions": [
-      "Ustaw ławkę skośną pod kątem 45 stopni i usiądź na niej, trzymając hantle w obu rękach.",
-      "Postaw stopy płasko na podłodze i pozwól ramionom zwisać prosto w dół, dłonie skierowane do ciała.",
-      "Trzymając ramiona proste, unieś barki jak najwyżej w kierunku uszu.",
-      "Zatrzymaj napięcie na chwilę, a następnie powoli opuść barki do pozycji wyjściowej.",
-      "Powtórz zalecaną liczbę powtórzeń."
+      "Usiądź na ławce skośnej z plecami opartymi o oparcie, hantle trzymaj swobodnie wzdłuż ciała. Unieś barki w kierunku uszu, pozwalając łopatkom przesuwać się w górę zgodnie z ustawieniem tułowia, następnie powoli je opuść. Łokcie pozostają niemal proste, głowa i tułów stabilne. Nie zginaj ramion, nie wykonuj krążeń barkami ani nie odrywaj pleców od ławki."
     ]
   },
   "0330": {
@@ -22171,21 +22163,13 @@
   "0368": {
     "name": "odwrotne uginanie nadgarstków z hantlami nad ławką",
     "instructions": [
-      "Usiądź na ławce, stopy oprzyj płasko na podłodze, i trzymaj w każdej dłoni hantlę, dłonie skierowane w dół.",
-      "Oprzyj przedramiona na ławce, pozwalając nadgarstkom zwisać poza krawędzią.",
-      "Powoli zginaj nadgarstki do góry, przyciągając hantle w stronę ciała.",
-      "Zatrzymaj się na chwilę na górze, a następnie powoli opuść hantle z powrotem do pozycji wyjściowej.",
-      "Powtórz zalecaną liczbę powtórzeń."
+      "Oprzyj przedramiona na ławce, dłonie z hantlami skieruj w dół i wysuń nadgarstki poza krawędź. Unieś grzbiety dłoni, prostując nadgarstki, następnie powoli opuść je do komfortowego zgięcia. Przedramiona i łokcie pozostają oparte i nieruchome; ruch zachodzi tylko w nadgarstkach. Nie szarp ciężaru ani nie wymuszaj skrajnego zakresu."
     ]
   },
   "0369": {
     "name": "uginanie nadgarstków z hantlami nad ławką",
     "instructions": [
-      "Usiądź na ławce, opierając przedramiona na ławce, dłonie skierowane do góry, trzymając w każdej dłoni hantlę.",
-      "Pozwól nadgarstkom zwisać poza krawędzią ławki.",
-      "Powoli zginaj nadgarstki do góry, ściskając przedramiona na górze ruchu.",
-      "Zatrzymaj się na chwilę, a następnie powoli opuść nadgarstki z powrotem do pozycji wyjściowej.",
-      "Powtórz zalecaną liczbę powtórzeń."
+      "Oprzyj przedramiona na ławce, dłonie z hantlami skieruj w górę i wysuń nadgarstki poza krawędź. Zegnij nadgarstki, unosząc dłonie, następnie powoli opuść je do komfortowego wyprostu. Przedramiona i łokcie pozostają oparte i nieruchome; pracują nadgarstki. Zachowaj pewny chwyt i nie odbijaj ciężaru."
     ]
   },
   "0370": {
@@ -23877,13 +23861,7 @@
   "0573": {
     "name": "prostowanie pleców na maszynie",
     "instructions": [
-      "Wyreguluj maszynę do rozmiaru ciała i zakresu ruchu.",
-      "Usiądź na maszynie, opierając plecy o poduszkę, a stopy zabezpieczając.",
-      "Umieść dłonie na uchwytach lub drążkach chwytnych.",
-      "Napnij mięśnie brzucha i powoli pochyl się do przodu, pozwalając plecom lekko się zaokrąglić.",
-      "Zatrzymaj się na chwilę w dolnej pozycji, odczuwając rozciąganie w dolnej części pleców.",
-      "Używając mięśni pleców, powoli unieś tułów do pozycji wyjściowej.",
-      "Powtórz zgodnie z zaplanowaną liczbą powtórzeń."
+      "Ustaw siedzisko i poduszkę zgodnie z konstrukcją maszyny; ustabilizuj stopy i miednicę. Z lekko pochylonej pozycji prostuj tułów tylko w komfortowym zakresie, nie przekraczając neutralnej pozycji. Powoli wróć, nie odbijając ciężaru ani nie wykonując przeprostu. Nie pomagaj sobie nogami ani gwałtownym ruchem. Przy dolegliwościach kręgosłupa stosuj wyłącznie zakres i obciążenie uzgodnione ze specjalistą."
     ]
   },
   "0574": {
@@ -24000,24 +23978,13 @@
   "0585": {
     "name": "prostowanie nóg na maszynie",
     "instructions": [
-      "Wyreguluj wysokość siedziska i oparcie maszyny do swojej sylwetki.",
-      "Usiądź na maszynie, opierając plecy o oparcie, a stopy na wałku.",
-      "Chwyć uchwyty lub boczne poręcze dla stabilizacji.",
-      "Wyprostuj nogi do przodu, prostując kolana i unosząc obciążenie.",
-      "Zatrzymaj się na chwilę w górnej pozycji, a następnie powoli opuść obciążenie do pozycji wyjściowej.",
-      "Powtórz zadaną liczbę powtórzeń."
+      "Usiądź z plecami opartymi o oparcie, ustaw oś kolan przy osi obrotu maszyny, a wałek tuż nad kostkami. Wyprostuj kolana do komfortowego zakresu, następnie powoli opuść podudzia do pozycji początkowej. Uda, biodra i tułów pozostają stabilne; poruszają się podudzia. Nie odrywaj bioder od siedziska ani nie kop ciężaru."
     ]
   },
   "0586": {
     "name": "uginanie nóg w leżeniu na maszynie",
     "instructions": [
-      "Wyreguluj maszynę do swojej sylwetki i wybierz odpowiedni ciężar.",
-      "Połóż się na brzuchu na maszynie, wyprostuj nogi, a pięty oprzyj o wyścielony wałek dźwigni.",
-      "Chwyć uchwyty lub boki maszyny dla stabilizacji.",
-      "Utrzymując górną część ciała nieruchomo, wydychaj powietrze i unieś nogi jak najdalej, nie odrywając bioder od maty.",
-      "Przytrzymaj skurczoną pozycję przez chwilę, napinając mięśnie dwugłowe uda.",
-      "Wdychaj powietrze i powoli opuść wałek do pozycji wyjściowej.",
-      "Powtórz zadaną liczbę powtórzeń."
+      "Połóż się na brzuchu na maszynie, ustaw kolana przy osi obrotu, wałek nad piętami. Zegnij kolana, przyciągając pięty w kierunku pośladków, następnie powoli wyprostuj nogi do komfortowego zakresu. Biodra i uda utrzymuj na poduszce; ruch zachodzi w kolanach. Nie unoś miednicy ani nie wyginaj pleców."
     ]
   },
   "0587": {
@@ -24070,13 +24037,7 @@
   "0592": {
     "name": "uginanie ramion na modlitewniku na maszynie",
     "instructions": [
-      "Wyreguluj wysokość siedziska i ustaw się na maszynie dźwigniowej.",
-      "Oprzyj górne części ramion na wałku i chwyć uchwyty podchwytem.",
-      "Trzymaj plecy proste, a łokcie oparte na wałku.",
-      "Wydychaj powietrze i zegnij przedramiona w kierunku ramion, napinając bicepsy.",
-      "Zatrzymaj się na chwilę w górnym punkcie ruchu, ściskając bicepsy.",
-      "Wdychaj powietrze i powoli opuść uchwyty do pozycji wyjściowej.",
-      "Powtórz zadaną liczbę powtórzeń."
+      "Ustaw siedzisko tak, aby ramiona wygodnie spoczywały na modlitewniku, a łokcie znajdowały się przy osi obrotu. Chwyć uchwyty i zegnij łokcie, unosząc ciężar, następnie powoli wróć do komfortowego wyprostu. Ramiona powyżej łokci pozostają oparte, tułów nieruchomy. Nie odrywaj łokci ani nie rozluźniaj gwałtownie ramion w dole."
     ]
   },
   "0593": {
@@ -24104,13 +24065,7 @@
   "0595": {
     "name": "spięcia brzucha w siadzie na maszynie (z podparciem klatki)",
     "instructions": [
-      "Wyreguluj wysokość siedziska i pozycję wałka piersiowego zgodnie ze swoim komfortem.",
-      "Usiądź na maszynie, opierając plecy o wałek piersiowy, a stopy płasko na podłodze.",
-      "Chwyć uchwyty lub boczne poręcze dla stabilizacji.",
-      "Napnij mięśnie brzucha i powoli odchyl się do tyłu, pozwalając, aby wałek piersiowy poruszał się razem z tobą.",
-      "Zatrzymaj się na chwilę w punkcie maksymalnego skurczu, odczuwając napięcie w mięśniach brzucha.",
-      "Powoli wróć do pozycji wyjściowej, napinając brzuch i przyciągając się z powrotem.",
-      "Powtórz zadaną liczbę powtórzeń."
+      "Usiądź stabilnie, ustaw poduszkę na klatce piersiowej i oprzyj stopy. Napnij brzuch i zbliż żebra do miednicy, zginając tułów w kontrolowanym, komfortowym zakresie. Powoli wróć, nie wyginając pleców do tyłu. Biodra pozostają stabilne; nie wypychaj poduszki rękami ani nie zamieniaj ruchu w samo pochylenie w biodrach. Przerwij, jeśli ruch nasila ból."
     ]
   },
   "0596": {
@@ -24127,34 +24082,19 @@
   "0597": {
     "name": "odwodzenie bioder w siadzie na maszynie",
     "instructions": [
-      "Wyreguluj wysokość siedziska tak, aby kolana były pod kątem 90 stopni.",
-      "Usiądź na maszynie, opierając plecy o oparcie, a stopy na podpórkach.",
-      "Umieść dłonie na bocznych uchwytach dla stabilizacji.",
-      "Napnij mięśnie odwodziciele i powoli rozsuń nogi na zewnątrz, oddalając je od linii środkowej ciała.",
-      "Zatrzymaj się na chwilę na końcu ruchu, a następnie powoli złącz nogi z powrotem do pozycji wyjściowej.",
-      "Powtórz zadaną liczbę powtórzeń."
+      "Usiądź z tułowiem opartym o oparcie, lekko odchylonym, a zewnętrzne strony ud oprzyj o poduszki. Rozsuń kolana na boki w komfortowym zakresie, następnie powoli je zbliż. Ruch zachodzi w stawach biodrowych; miednica, tułów i kąt zgięcia kolan pozostają stabilne. Nie odbijaj ciężaru ani nie obracaj miednicy."
     ]
   },
   "0598": {
     "name": "przywodzenie bioder w siadzie na maszynie",
     "instructions": [
-      "Wyreguluj wysokość siedziska i ustaw się na maszynie, opierając plecy o oparcie.",
-      "Umieść stopy na podpórkach i chwyć uchwyty dla stabilizacji.",
-      "Napnij mięśnie przywodziciele i powoli złącz nogi, ściskając wewnętrzną część ud.",
-      "Zatrzymaj się na chwilę w punkcie maksymalnego skurczu, a następnie powoli wróć do pozycji wyjściowej.",
-      "Powtórz zadaną liczbę powtórzeń."
+      "Usiądź z plecami opartymi o oparcie, wewnętrzne strony ud oprzyj o poduszki. Ustaw początkowe rozwarcie nóg w komfortowym zakresie. Zbliż kolana do siebie, następnie powoli pozwól im się rozsunąć. Ruch wykonuj w biodrach, utrzymując stabilną miednicę, tułów i kąt kolan. Nie wymuszaj rozciągnięcia ani nie odbijaj ciężaru."
     ]
   },
   "0599": {
     "name": "uginanie nóg w siadzie na maszynie",
     "instructions": [
-      "Wyreguluj maszynę do swojej sylwetki i usiądź na niej, opierając plecy o oparcie.",
-      "Umieść podudzia pod wyścielonym wałkiem, tuż nad kostkami.",
-      "Chwyć uchwyty po bokach maszyny dla podparcia.",
-      "Utrzymując uda nieruchomo, wydychaj powietrze i unieś nogi jak najdalej.",
-      "Przytrzymaj skurczoną pozycję przez chwilę, napinając mięśnie dwugłowe uda.",
-      "Wdychaj powietrze i powoli opuść wałek do pozycji wyjściowej.",
-      "Powtórz zadaną liczbę powtórzeń."
+      "Ustaw oparcie i wałek tak, aby kolana znajdowały się przy osi maszyny, a dolny wałek opierał się nad piętami. Zablokuj uda pod górną poduszką. Zegnij kolana, przesuwając pięty w dół i do tyłu, następnie powoli wyprostuj nogi. Uda i biodra pozostają nieruchome, plecy oparte. Nie unoś miednicy ani nie szarp ciężaru."
     ]
   },
   "0600": {
@@ -24180,11 +24120,7 @@
   "0602": {
     "name": "odwrotne rozpiętki w siadzie na maszynie",
     "instructions": [
-      "Wyreguluj wysokość siedziska i ustaw się na maszynie, opierając klatkę piersiową o wałek, a stopy płasko na podłodze.",
-      "Chwyć uchwyty nachwytem i trzymaj ramiona lekko ugięte.",
-      "Wydychaj powietrze i ściśnij łopatki, ciągnąc uchwyty do tyłu i na zewnątrz, z dala od ciała.",
-      "Zatrzymaj się na chwilę w punkcie maksymalnego skurczu, a następnie wdychaj powietrze i powoli wróć do pozycji wyjściowej.",
-      "Powtórz zadaną liczbę powtórzeń."
+      "Usiądź przodem do oparcia, ustaw uchwyty mniej więcej na wysokości barków i oprzyj klatkę piersiową. Z lekko ugiętymi łokciami rozprowadź ramiona na boki i do tyłu do komfortowego zakresu, następnie powoli wróć. Ruch zachodzi w barkach i łopatkach, kąt łokci pozostaje prawie stały. Nie odrywaj klatki od oparcia ani nie unoś barków do uszu."
     ]
   },
   "0603": {
@@ -24923,7 +24859,10 @@
     "name": "deska boczna v. 2"
   },
   "0715": {
-    "name": "deska boczna"
+    "name": "deska boczna",
+    "instructions": [
+      "Połóż się bokiem i oprzyj na przedramieniu, ustawiając łokieć bezpośrednio pod barkiem. Wyprostuj nogi, unieś biodra i ustaw głowę, tułów oraz nogi w jednej linii. Utrzymuj napięty brzuch i pośladki, oddychając spokojnie. Ciało pozostaje nieruchome; nie opuszczaj bioder, nie skręcaj klatki ani nie zapadaj się w barku. Zakończ, gdy tracisz pozycję."
+    ]
   },
   "0716": {
     "name": "rozciąganie szyi z naciskiem na bok",
@@ -25029,11 +24968,7 @@
   "0738": {
     "name": "wypychanie łydek na suwnicy 45°",
     "instructions": [
-      "Ustaw suwnicę pod kątem 45 stopni.",
-      "Ustaw stopy na platformie suwnicy, palcami skierowanymi do przodu.",
-      "Odepchnij platformę suwnicy od siebie, prostując kostki i napinając łydki.",
-      "Zatrzymaj się na chwilę w górnej pozycji, a następnie powoli opuść platformę suwnicy z powrotem do pozycji wyjściowej.",
-      "Powtórz zadaną liczbę powtórzeń."
+      "Ustaw przodostopia pewnie na dolnej części platformy suwnicy, pięty pozostaw poza krawędzią, kolana prawie proste. Opuść pięty do komfortowego rozciągnięcia łydek, następnie wypchnij platformę przez przodostopia, unosząc pięty. Powoli wróć. Ruch zachodzi w stawach skokowych; kolana, biodra i tułów pozostają stabilne. Nie odbijaj ciężaru, zabezpiecz suwnicę i nie dopuszczaj do ześlizgnięcia stóp."
     ]
   },
   "0739": {
@@ -25084,13 +25019,7 @@
   "0743": {
     "name": "przysiad hakenschmidta na suwnicy",
     "instructions": [
-      "Ustaw suwnicę w wygodnej dla twojego wzrostu pozycji.",
-      "Stań na platformie ze stopami rozstawionymi na szerokość barków, palcami skierowanymi lekko na zewnątrz.",
-      "Chwyć uchwyty lub drążki dla stabilności.",
-      "Opuść ciało, uginając kolana i biodra, trzymając plecy proste, a klatkę piersiową uniesioną.",
-      "Kontynuuj opuszczanie, aż uda będą równoległe do podłogi lub nieco poniżej.",
-      "Zatrzymaj się na chwilę, a następnie odepchnij się przez pięty, aby unieść ciało z powrotem do pozycji wyjściowej.",
-      "Powtórz zadaną liczbę powtórzeń."
+      "Oprzyj plecy i barki o poduszki maszyny, ustaw stopy stabilnie na platformie. Zegnij biodra i kolana, schodząc tak nisko, jak pozwala utrzymanie pełnego kontaktu stóp i stabilnych pleców. Wyprostuj nogi, wypychając platformę, bez gwałtownego blokowania kolan. Kolana prowadź w kierunku palców. Nie odrywaj pięt ani miednicy od oparcia i nie odbijaj się w dole."
     ]
   },
   "0744": {

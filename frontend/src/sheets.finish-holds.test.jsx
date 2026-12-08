@@ -9,6 +9,7 @@ import { useUI } from './store/useUI.js'
 import { finishWorkout, holdsLine, workoutDetailSheet } from './sheets.jsx'
 import { EXDB } from './lib/exercises-data.js'
 import { isHold } from './lib/exercises.js'
+import { syncSideAggregate } from './lib/workout-model.js'
 
 const clone = v => JSON.parse(JSON.stringify(v))
 const HOLD = EXDB.find(e => isHold(e.id) && e.bp !== 'cardio').id
@@ -44,6 +45,51 @@ afterEach(() => {
   act(() => { mounted.splice(0).forEach(r => r.unmount()) })
   document.body.innerHTML = ''
   vi.useRealTimers()
+})
+
+it('shows each completed ADP limb when the load differs or the pair is incomplete', () => {
+  const id = '3359'
+  const target = { id, mode: 'reps', side: true, sets: 4, reps: 20, repsMin: 12, prog: 'adp' }
+  const limb = (w, r, done = true) => ({ w, r, done })
+  const pair = (L, R) => syncSideAggregate({ sides: { L, R } })
+  install([{ id, target, planned: { ...target, policy: 'adp', first: true }, sets: [
+    pair(limb(20, 8), limb(20, 7)),
+    pair(limb(22, 8), limb(25, 10)),
+    pair(limb(24, 0), limb(24, 9, false)),
+  ] }])
+  act(() => finishWorkout())
+  const confirm = [...topSheet().querySelectorAll('button')].find(b => b.textContent.trim() === 'Finish workout')
+  act(() => confirm.click())
+  const today = block(topSheet()).querySelector('.item .small').textContent
+  expect(today).toBe('Today: 20 kg × 15 · L 22 kg × 8 · R 25 kg × 10 · L 24 kg × 0 · R –')
+})
+
+it.each([false, true])('distinguishes missing from proven zero assistance in partial ADP Finish rows (prior history %s)', hasLast => {
+  const id = '0017'
+  const target = { id, mode: 'reps', side: true, sets: 2, reps: 20, repsMin: 12, prog: 'adp', weight: 0 }
+  const pair = proof => syncSideAggregate({ sides: { L: { w: 0, r: 10, done: true, ...proof }, R: { w: 0, r: 10, done: false } } })
+  const planned = { ...target, policy: 'adp', first: true }
+  const prior = { id: 'old', d: '2026-11-08', start: Date.parse('2026-11-08T10:00:00Z'), entries: [{ id, target, planned, sets: [syncSideAggregate({ sides: { L: { w: 20, r: 8, done: true }, R: { w: 20, r: 7, done: true } } })] }] }
+  install([{ id, target, planned, sets: [pair({}), pair({ adpZero: true })] }], { workouts: hasLast ? [prior] : [] })
+  useStore.getState().S.lastFrom = 'compatible'
+  act(() => finishWorkout())
+  const confirm = [...topSheet().querySelectorAll('button')].find(b => b.textContent.trim() === 'Finish workout')
+  act(() => confirm.click())
+  const summary = block(topSheet())
+  expect(summary.querySelector('.item .small').textContent).toBe('Today: L – kg × 10 · R – · L 0 kg × 10 · R –')
+  expect(summary.textContent.includes('Last time: 20 kg × 15')).toBe(hasLast)
+  expect(summary.textContent.includes('First time')).toBe(!hasLast)
+})
+
+it('shows the set count earned by a successful zero-assistance ceiling', () => {
+  const id = '0017'
+  const target = { id, mode: 'reps', sets: 2, reps: 10, repsMin: 6, weight: 0, prog: 'adp' }
+  const sets = Array.from({ length: 2 }, () => ({ w: 0, r: 10, done: true, adpZero: true }))
+  const routine = { id: 'r1', ex: [target] }
+  install([{ id, rid: routine.id, target, planned: { ...target, policy: 'adp', first: true }, sets }], { routines: [routine] })
+  act(() => finishWorkout())
+  const next = block(topSheet()).querySelector('.item .accent').textContent
+  expect(next).toBe('Next time: 0 kg × 6 · 3 sets · step up')
 })
 
 describe('timed holds in the finish summary', () => {

@@ -1,5 +1,6 @@
 // Japanese UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Exercise technique": "エクササイズのテクニック",
   "Structure locked": "構成をロック中",
   "Structure unlocked": "構成のロック解除済み",
   "Unlock workout structure": "ワークアウト構成のロックを解除",

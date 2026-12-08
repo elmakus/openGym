@@ -5,6 +5,7 @@ import { normalizeTempo, repSec } from './lib/tempo.js'
 import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from './store/useStore.js'
 import { exView, exUnitPin, exUnitOf, exUnitTag, withExUnit, profileUnit, viewTarget, storedTarget, storedBar, viewEntry, viewRow, shownWeight } from './lib/ex-unit.js'
+import { bodyweightForAdp } from './lib/bw-load.js'
 import { useUI } from './store/useUI.js'
 import { weighInOff } from './lib/weigh-in-check.js'
 import { searchWithBrands } from './lib/brand-search.js'
@@ -4130,10 +4131,12 @@ export function beginWorkout(routineIds, bw, { id = null, start = null, lead = n
   // The leftovers keep their own routine's `rid`, so the history reads them back per routine;
   // the session stays today's (routineIds), so the plan and the queue count today only.
   const first = leadEntries(st, lead)
-  const built = buildCombinedEntries(st, routineIds, first.length)
+  const startAt = Number.isFinite(start) && start > 0 ? start : Date.now()
+  // The opening prescription and completed exposure use the same frozen bodyweight.
+  const opening = { start: startAt, bw: bw || null, adpBw: { value: bodyweightForAdp({ start: startAt, bw }, st), unit: profileUnit(st) } }
+  const built = buildCombinedEntries({ ...st, active: opening }, routineIds, first.length)
   const { routineIds: rids, routines } = built
   const entries = first.length ? [...first, ...built.entries] : built.entries
-  const startAt = Number.isFinite(start) && start > 0 ? start : Date.now()
   update(s => {
     s.active = {
       id: id || uid(), d: id && start ? isoOf(new Date(startAt)) : todayISO(), start: startAt,
@@ -4142,7 +4145,7 @@ export function beginWorkout(routineIds, bw, { id = null, start = null, lead = n
       routineIds: rids,
       ...(routines.length || first.length ? { structureUnlocked: false } : {}),
       name: routines.length ? deriveSessionName(routines.map(r => r.name)) : first.length ? deriveSessionName(lead.routines.map(r => r.name)) : t('Freestyle'),
-      bw: bw || null, cur: 0, entries,
+      bw: opening.bw, adpBw: opening.adpBw, cur: 0, entries,
       // Snapshot the layout at start so the header ⋮ can change it for this session only —
       // changing the saved default (Settings → Workout view) mid-session leaves it alone.
       workoutView: st.workoutView || 'cards',
@@ -4314,14 +4317,15 @@ function beginBackfill({ iso, time, durationMin, routineIds, replaceId }) {
   const st = S()
   const start = backfillStart(iso, time)
   const past = historyAsOf(st, { d: iso, start, replaceId })
-  const { entries, routineIds: rids, routines } = buildCombinedEntries(past, routineIds || [])
+  const backfill = { durationMin, replaceId: replaceId || null }
+  const { entries, routineIds: rids, routines } = buildCombinedEntries({ ...past, active: { start, backfill } }, routineIds || [])
   update(s => {
     s.active = {
       id: uid(), d: iso, start,
       routineIds: rids,
       name: routines.length ? deriveSessionName(routines.map(r => r.name)) : t('Freestyle'),
       bw: null, cur: 0, entries,
-      backfill: { durationMin, replaceId: replaceId || null },
+      backfill,
       // Same layout snapshot as a live session (see beginWorkout).
       workoutView: st.workoutView || 'cards',
     }
@@ -4737,8 +4741,15 @@ function LastAndNext({ st, w }) {
   const rows = finishCompare(st, w)
   if (!rows.length) return null
   const nextWord = { up: t('step up'), hold: t('same again'), down: t('lighter'), deload: t('deload'), shorter: t('shorter') }
+  const repLine = (id, sets) => {
+    if (!sets?.length) return ''
+    const unit = exUnitOf(st, id)
+    const compact = rows => setsLine(rows.map(x => viewRow(st, id, x)), unit)
+    if (!sets.some(x => x.fact)) return compact(sets)
+    return sets.map(x => x.fact ? setLabel(id, viewRow(st, id, x.fact), x.target, speedUnitOf(st), unit, false, true) : compact([x])).join(' · ')
+  }
   // One line for what was lifted and what was held: an exercise done both ways shows both.
-  const line = (id, sets, holds) => [sets?.length ? setsLine(sets.map(x => viewRow(st, id, x)), exUnitOf(st, id)) : '', holds?.length ? holdsLine(holds.map(x => viewRow(st, id, x)), exUnitOf(st, id)) : ''].filter(Boolean).join('  ·  ')
+  const line = (id, sets, holds) => [repLine(id, sets), holds?.length ? holdsLine(holds.map(x => viewRow(st, id, x)), exUnitOf(st, id)) : ''].filter(Boolean).join('  ·  ')
   return <div style={{ textAlign: 'start', marginBottom: 14 }}>
     <h4 className="sec">{t('Last time and next time')}</h4>
     <div className="list">{rows.map(row => {
@@ -4748,11 +4759,11 @@ function LastAndNext({ st, w }) {
         <div className="row between" style={{ gap: 8 }}>
           <span className={'tt ' + exerciseNameClass(ex)} style={{ fontWeight: 600 }}>{ex ? exerciseNameFor(ex) : row.id}</span>
           {tr ? <span style={{ color: tr[1], display: 'inline-flex' }} aria-label={row.trend > 0 ? t('Up on last time') : row.trend < 0 ? t('Down on last time') : t('Same as last time')}><Icon name={tr[0]} /></span>
-            : <span className="tag nocap">{t('First time')}</span>}
+            : !row.last && !row.lastHolds && <span className="tag nocap">{t('First time')}</span>}
         </div>
         <div className="small">{t('Today')}: {line(row.id, row.today, row.holds)}</div>
         {(row.last || row.lastHolds) && <div className="small dim">{t('Last time')}: {line(row.id, row.last, row.lastHolds)}</div>}
-        {row.next && <div className="small accent">{t('Next time')}: {isoRun((row.next.w != null ? fmtNum(shownWeight(st, row.id, row.next.w)) + ' ' + exUnitOf(st, row.id) : '') + (row.next.w != null && row.next.r != null ? ' × ' : '') + (row.next.r != null ? row.next.r : '') + (row.next.bands ? ' × ' + bandText(row.next.bands) : ''))} · {nextWord[row.next.kind]}</div>}
+        {row.next && <div className="small accent">{t('Next time')}: {isoRun((row.next.w != null ? fmtNum(shownWeight(st, row.id, row.next.w)) + ' ' + exUnitOf(st, row.id) : '') + (row.next.w != null && row.next.r != null ? ' × ' : '') + (row.next.r != null ? row.next.r : '') + (row.next.bands ? ' × ' + bandText(row.next.bands) : ''))}{row.next.showSets && ' · ' + t('{0} sets', row.next.sets)}{row.next.kind && ' · ' + nextWord[row.next.kind]}</div>}
         {row.nextHold && <div className="small accent">{t('Next time')}: {isoRun((row.nextHold.w != null ? fmtNum(shownWeight(st, row.id, row.nextHold.w)) + ' ' + exUnitOf(st, row.id) + ' × ' : '') + fmtSec(row.nextHold.sec))}{row.nextHold.side ? ' · ' + t('per side') : ''} · {nextWord[row.nextHold.kind]}</div>}
       </div>
     })}</div>

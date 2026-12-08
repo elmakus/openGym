@@ -1,5 +1,6 @@
 // Hungarian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Exercise technique": "Gyakorlat technikája",
   "Structure locked": "Edzésfelépítés zárolva",
   "Structure unlocked": "Edzésfelépítés feloldva",
   "Unlock workout structure": "Az edzés felépítésének feloldása",

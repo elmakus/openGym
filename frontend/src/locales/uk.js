@@ -1,5 +1,6 @@
 // Ukrainian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Exercise technique": "Техніка виконання",
   "Structure locked": "Структуру заблоковано",
   "Structure unlocked": "Структуру розблоковано",
   "Unlock workout structure": "Розблокувати структуру тренування",

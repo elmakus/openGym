@@ -1,5 +1,6 @@
 // Turkish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Exercise technique": "Egzersiz tekniği",
   "Structure locked": "Antrenman yapısı kilitli",
   "Structure unlocked": "Antrenman yapısının kilidi açık",
   "Unlock workout structure": "Antrenman yapısının kilidini aç",

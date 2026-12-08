@@ -77,7 +77,7 @@ describe('the logger in the widget snapshot', () => {
     const profile = S(A, { wc: { hideSuggestedReps: true }, workouts: [1, 2].map(d => ({
       id: 'old' + d, start: now - d * 86400000, entries: [entry('0025', [set({ r: 12, done: true })])]
     })) })
-    expect(W.buildLogger(profile).sets[0].r).toMatchObject({ v: 8, forecastR: 14 })
+    expect(W.buildLogger(profile).sets[0].r).toMatchObject({ v: 8, forecastR: 12 })
     delete A.entries[0].sets[0].sid
     expect(W.buildLogger(profile).sets[0].r.forecastR).toBeUndefined()
     A.entries[0].sets[0].sid = 'lift'
@@ -92,10 +92,10 @@ describe('the logger in the widget snapshot', () => {
       id: 'old' + d, start: now - d * 86400000, entries: [entry('0025', [set({ r: 12, done: true })])]
     })) })
     const before = W.buildLogger(profile)
-    expect(before.sets[0].r.forecastR).toBe(14)
+    expect(before.sets[0].r.forecastR).toBe(12)
     profile.workouts.forEach(w => { w.entries[0].sets[0].r = 9 })
     const after = W.buildLogger(profile)
-    expect(after.sets[0].r.forecastR).toBe(11)
+    expect(after.sets[0].r.forecastR).toBe(9)
     expect(after.revision).toBe(before.revision)
     A.entries[0].sets[0].w = 65
     expect(W.buildLogger(profile).revision).not.toBe(after.revision)
@@ -209,7 +209,7 @@ describe('applying the widget\'s taps', () => {
     const profile = S({ id: 'w1', start: now, entries: [entry('0025', [row])] }, { wc: { hideSuggestedReps: true },
       workouts: [1, 2].map(d => ({ id: 'old' + d, start: now - d * 86400000, entries: [entry('0025', [prior])] })) })
     const [blank] = W.buildLogger(profile).sets
-    expect(blank).toMatchObject({ blankR: ['L'], r: { sides: 'L', open: 8, forecastR: 14 } })
+    expect(blank).toMatchObject({ blankR: ['L'], r: { sides: 'L', open: 8, forecastR: 12 } })
     row.repEntered = { L: true }
     const [shown] = W.buildLogger(profile).sets
     expect(shown).not.toHaveProperty('blankR')

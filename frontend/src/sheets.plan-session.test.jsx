@@ -66,6 +66,26 @@ describe('what you plan is what you train', () => {
     expect(rowsOf('A')).toHaveLength(4)
   })
 
+  it.each(['compatible', 'incompatible', 'deload'])('rejects impossible historical assistance at Start (%s)', kind => {
+    const cfg = { id: '0017', sets: 3, reps: 10, repsMin: 6, weight: 0, inc: 2.5, prog: 'adp' }
+    const old = { ...cfg, ...(kind === 'incompatible' ? { reps: 12, repsMin: 8 } : {}), weight: 65 }
+    install([{ id: 'A', ex: [cfg] }], {
+      lastFrom: 'compatible',
+      workouts: [{ id: 'old', d: '2026-09-07', adpBw: 70, entries: [
+        { id: cfg.id, rid: 'A', target: old, planned: { ...old, policy: 'adp', first: true }, sets: [{ w: 65, r: 7, done: true }] },
+      ] }],
+      bodyweight: [{ d: '2026-09-13', w: 70 }],
+      ...(kind === 'deload' ? { deloadCycle: { extra: ['2026-09-14'] } } : {}),
+    })
+    vi.setSystemTime(new Date('2026-09-14T17:00:00'))
+    act(() => beginWorkout(['A'], 62))
+    expect(S().active.adpBw).toEqual({ value: 62, unit: 'kg' })
+    const e = S().active.entries[0]
+    expect(e.plan.weight).toBeUndefined()
+    expect(e.sets.every(r => r.w === 0 && !r.adpZero)).toBe(true)
+    if (kind === 'deload') expect(e).toMatchObject({ noProg: true, plan: { kind: 'deloadweek' } })
+  })
+
   it.each([false, true])('only confirmed zero assistance can grow the next locked workout (confirmed: %s)', confirmed => {
     install([{ id: 'A', ex: [{ id: '0017', sets: 3, reps: 12, repsMin: 8, weight: 0, inc: 2.5, prog: 'adp' }] }])
     startOn('2026-09-07', ['A'])

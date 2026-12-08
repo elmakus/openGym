@@ -1466,6 +1466,10 @@ button.whdr-gym{color:var(--acc-ink);cursor:pointer}
   background:rgba(0,0,0,.55);color:#fff;--icon-stroke:2.4;
 }
 .exhd{align-items:center}
+.workout-technique .technique-toggle{width:100%;min-height:44px;justify-content:flex-start;padding-inline:2px;text-align:start}
+.workout-technique .technique-toggle>.icn:last-child{margin-inline-start:auto}
+.workout-technique .exnote,.workout-technique .steps-list{margin-block-start:0;overflow-wrap:anywhere}
+.workout-technique .steps-list{margin-block-end:10px}
 .wprog{height:4px;background:var(--surface-2);border-radius:99px;overflow:hidden;margin-bottom:16px}
 .wprog i{display:block;height:100%;background:var(--acc);border-radius:99px;transition:width var(--med) var(--ease)}
 /* The bar with the session's volume at its end (#774): 12 px tall where the bar is 4, so it takes

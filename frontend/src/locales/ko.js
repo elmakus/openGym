@@ -1,5 +1,6 @@
 // Korean UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Exercise technique": "운동 테크닉",
   "Structure locked": "운동 구성 잠김",
   "Structure unlocked": "운동 구성 잠금 해제됨",
   "Unlock workout structure": "운동 구성 잠금 해제",

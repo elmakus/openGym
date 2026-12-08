@@ -28,7 +28,7 @@ it.each(['each', 'total'])('uses recorded %s loads for bells but not after a cus
       const active = { id: 'next', start, routineIds: ['r'], entries }
       return [entries[0].sets[0].w, estimatedRepsForRow({ ...S, active }, 0, 0)]
     }
-    expect(opening(bells)).toEqual([22.5, 13])
+    expect(opening(bells)).toEqual([22.5, 11])
     registerCustom([{ ...custom, eq: 'barbell' }])
     expect(opening(routine)).toEqual([20, null])
     expect(opening({ ...routine, ex: [{ ...slot, weight: 0 }] })).toEqual([0, null])
@@ -53,9 +53,9 @@ it('keeps ADP prescription and completed facts independent of a revealed watch f
   }
   const before = structuredClone(S)
   const shown = buildSnapshot(S).active.entries[0].sets[0]
-  expect(shown).toMatchObject({ sid: 'a', w: 65, r: 8, hideR: true, forecastR: 14 })
+  expect(shown).toMatchObject({ sid: 'a', w: 65, r: 8, hideR: true, forecastR: 12 })
   expect(S).toEqual(before)
-  const actual = shown.forecastR - 1
+  const actual = shown.forecastR + 1
   const where = { wid: 'current', exId: id, entryIdx: 0, setIdx: 0, sid: 'a' }
   const finish = (state, r, blankR = false) => {
     expect(patchSetIn(state, where, { w: 65, unit: 'kg', r, done: true, at: start + 60000 }, null, { blankR })).toBe(true)

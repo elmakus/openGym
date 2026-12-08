@@ -9,8 +9,10 @@ import { buildCombinedEntries } from '../lib/session-merge.js'
 import { buildCompletedWorkout } from '../lib/finish-workout.js'
 import { isWarmupRow, WEIGHT_ORIGIN_MANUAL } from '../lib/workout-model.js'
 import { discardedFor } from '../lib/watch-sync.js'
-import { finishWorkout, finishWorkoutSheet } from '../sheets.jsx'
+import { exerciseDetailSheet, finishWorkout, finishWorkoutSheet } from '../sheets.jsx'
 import { menuItemsOf } from '../lib/menu-items.js'
+import { registerCustom } from '../lib/exercises.js'
+import { setLang } from '../lib/i18n.js'
 
 // A menu's actions in order, whether it came as one list or in groups (menuSheet `sections`).
 
@@ -114,7 +116,9 @@ vi.mock('../sheets.jsx', () => ({
   exerciseHistorySheet: mocks.exerciseHistorySheet,
   addRoutineToSessionSheet: vi.fn(),
 }))
-vi.mock('../components/Media.jsx', () => ({ default: () => null }))
+vi.mock('../components/Media.jsx', () => ({
+  default: ({ ex }) => ex.gif && mocks.S.gifSize !== 'off' ? React.createElement('div', { className: 'exmedia' }) : null,
+}))
 // A set's own form video: the sheet that films it is its own test's (components/SetVideo.test.jsx);
 // here only what the workout screen does with it.
 const filmMocks = vi.hoisted(() => ({ filmSetSheet: vi.fn() }))
@@ -277,6 +281,147 @@ beforeEach(() => {
   mocks.work = null
   mocks.scrollCalls.length = 0
   mocks.headerHeight = 0
+})
+
+describe('Cards technique disclosure', () => {
+  const disclosure = () => container.querySelector('button[aria-expanded][aria-controls]')
+  const panel = button => document.getElementById(button.getAttribute('aria-controls'))
+
+  afterEach(async () => {
+    await unmount()
+    registerCustom([])
+    await setLang('en')
+  })
+
+  it('opens one Polish paragraph under the media and stays open when media is minimized', async () => {
+    await mount([exercise('5656', [false, false])])
+    await act(() => setLang('pl'))
+    const button = disclosure()
+    const media = container.querySelector('.exmedia')
+    const set = container.querySelector('.setrow')
+    const initial = structuredClone(mocks.S)
+    expect(button.textContent).toBe('Technika wykonania')
+    expect(button.type).toBe('button')
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(panel(button).hidden).toBe(true)
+    expect(media.nextElementSibling.contains(button)).toBe(true)
+    expect(media.nextElementSibling.nextElementSibling.matches('.exhd')).toBe(true)
+
+    await click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect(panel(button).hidden).toBe(false)
+    expect(panel(button).querySelector('p').lang).toBe('pl')
+    expect(panel(button).querySelector('p').textContent).toHaveLength(480)
+    expect(panel(button).textContent).toContain('przedramiona zbliżone do pionu')
+    expect(container.querySelector('.exmedia')).toBe(media)
+    expect(container.querySelector('.setrow')).toBe(set)
+    expect(mocks.S).toEqual(initial)
+
+    mocks.S.gifSize = 'mini'
+    await rerender()
+    const thumb = container.querySelector('.wthumb')
+    expect(thumb.closest('.exhd').nextElementSibling.contains(button)).toBe(true)
+    expect(panel(button).hidden).toBe(false)
+    await click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(panel(button).hidden).toBe(true)
+    await click(thumb)
+    expect(mocks.S.gifSize).toBe('full')
+  })
+
+  it('uses a custom description above the title when there is no media, leaving the other notes in place', async () => {
+    const id = 'custom-technique-fixture'
+    const desc = 'Ustaw ławkę i oprzyj stopy.'
+    registerCustom([{ id, n: 'Custom example', custom: true, desc, st: ['Old steps'] }])
+    await mount([exercise(id, [false, false], { note: 'Session exercise note', target: { mode: 'reps', note: 'Routine note' } })],
+      0, { exNotes: { [id]: 'Always-on note' }, active: { note: 'Workout note' } })
+    const button = disclosure()
+    expect(container.querySelector('.exmedia, .wthumb')).toBeNull()
+    expect(container.querySelector('.exhd').previousElementSibling.contains(button)).toBe(true)
+    await click(button)
+    expect(panel(button).textContent).toBe(desc)
+    expect(container.textContent.split(desc)).toHaveLength(2)
+    for (const note of ['Routine note', 'Always-on note', 'Session exercise note', 'Workout note']) {
+      expect(container.textContent.split(note)).toHaveLength(2)
+    }
+  })
+
+  it('omits the disclosure for blank custom text even when a routine note exists', async () => {
+    const id = 'blank-technique-fixture'
+    registerCustom([{ id, n: 'Blank example', custom: true, desc: ' \n ' }])
+    await mount([exercise(id, [false, false], { target: { mode: 'reps', note: 'Routine note' } })])
+    expect(disclosure()).toBeNull()
+    expect(container.textContent).toContain('Routine note')
+  })
+
+  it('labels native English fallback as English in the Polish interface', async () => {
+    await mount([exercise('1196', [false, false])], 0, { gifSize: 'off' })
+    await act(() => setLang('pl'))
+    await act(() => vi.dynamicImportSettled())
+    const button = disclosure()
+    expect(button.textContent).toBe('Technika wykonania')
+    await click(button)
+    expect(panel(button).textContent).toContain('instrukcje po angielsku')
+    expect(panel(button).querySelector('ol').lang).toBe('en')
+    expect(panel(button).querySelectorAll('ol li').length).toBeGreaterThan(1)
+    expect(panel(button).querySelector('ol li').textContent).toContain('Stand tall with a dumbbell in each hand, palms facing forward.')
+  })
+
+  it('keeps an expanded panel through logging, Undo, edits and a timer tick while structure stays locked', async () => {
+    await mount([exercise('0200', [false, false])], 0, { active: { structureUnlocked: false } })
+    await act(() => vi.dynamicImportSettled())
+    const button = disclosure()
+    await click(button)
+    await toggleSet(0)
+    expect(mocks.S.active.entries[0].sets[0].done).toBe(true)
+    mocks.timer = { left: 89, total: 90, endsAt: Date.now() + 89_000, forIdx: 0 }
+    await rerender()
+    expect(panel(button).hidden).toBe(false)
+    await toggleSet(0)
+    await rerender()
+    expect(mocks.S.active.entries[0].sets[0].done).toBe(false)
+    for (const field of ['w', 'r']) {
+      await click([...container.querySelectorAll(`.setrow .stp.${field} button`)].find(el => stepName(el) === 'Increase'))
+      await rerender()
+      expect(panel(button).hidden).toBe(false)
+    }
+    expect(mocks.S.active.entries[0].sets[0]).toMatchObject({ w: 62.5, r: 6 })
+    await click(buttonNamed('More'))
+    const items = menuItemsOf(mocks.menuSheet.mock.calls.at(-1)[0])
+    expect(container.querySelector('.whdr').textContent).toContain('Structure locked')
+    expect(items.find(item => item.label === 'Swap exercise')).toBeUndefined()
+    const howTo = items.find(item => item.label === 'How to do it')
+    howTo.onClick()
+    expect(exerciseDetailSheet).toHaveBeenCalledWith(expect.objectContaining({ id: '0200' }))
+  })
+
+  it('starts collapsed after navigating away and back or swapping at the same index', async () => {
+    await mount([exercise('0200', [false, false]), exercise('0085', [false, false])])
+    await act(() => vi.dynamicImportSettled())
+    await click(disclosure())
+    await pressNext()
+    await rerender()
+    expect(disclosure().getAttribute('aria-expanded')).toBe('false')
+    await click([...container.querySelectorAll('button')].find(button => button.textContent === 'Prev'))
+    await rerender()
+    expect(disclosure().getAttribute('aria-expanded')).toBe('false')
+    await click(disclosure())
+    mocks.S.active.entries[0] = exercise('0017', [false, false])
+    await rerender()
+    expect(disclosure().getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('collapses the previous superset member on completion even though both cards stay mounted', async () => {
+    await mount([exercise('0200', [false, false], { sg: 'pair' }), exercise('0085', [false, false], { sg: 'pair' })])
+    await act(() => vi.dynamicImportSettled())
+    const row = container.querySelector('.setrow')
+    await click(disclosure())
+    await toggleSet(0)
+    await rerender()
+    expect(mocks.S.active.cur).toBe(1)
+    expect(disclosure().getAttribute('aria-expanded')).toBe('false')
+    expect(container.querySelector('.setrow')).toBe(row)
+  })
 })
 
 it('edits a saved set without running live completion, rest or success feedback', async () => {

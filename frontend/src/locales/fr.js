@@ -1,5 +1,6 @@
 // French UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Exercise technique": "Technique de l’exercice",
   "Structure locked": "Structure verrouillée",
   "Structure unlocked": "Structure déverrouillée",
   "Unlock workout structure": "Déverrouiller la structure de la séance",

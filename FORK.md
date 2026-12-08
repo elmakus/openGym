@@ -30,7 +30,13 @@ The supported personal scope is Android, Garmin Vivoactive 6, web and the matchi
 
 ## Planned
 
-No additional approved features listed. Strength trends are included in Personal 31.
+The following approved changes are implemented in a local candidate and are undergoing final verification. They are not part of the released Personal 31 build.
+
+| Feature | Pending update |
+| --- | --- |
+| ADP and Compatible workouts | With no compatible prescription or explicit positive planned load, estimate an opening load from comparable first-set history and the middle of the prescribed rep range. If unavailable, use a legal, non-harder factual starting load or manual entry. Confirm harder actual loads demonstrated in ordinary later sets at or above the range minimum. Preserve completed facts, assisted zero-help progression and consistent Finish/Start recommendations. |
+| Estimated reps (Forecast) | Reveal the estimated repetition count with the assumed two-rep reserve, rather than estimated capacity to failure. The existing historical capacity model and Strength trends calculation remain unchanged. |
+| Android workout logging and exercise technique | Retain actual completed side facts in Finish, and show optional expandable technique instructions below workout media in Cards. Include updated Polish instructions for selected exercises. |
 
 ## Ideas and research
 

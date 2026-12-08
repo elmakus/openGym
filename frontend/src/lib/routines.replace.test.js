@@ -191,8 +191,8 @@ describe('history after a replace', () => {
     }
     expect(start(db)).toBe(22.5)
     expect([start(replaceSlotExercise(slot, DB_BENCH, st, routine.id)), backup(slot, true)]).toEqual([22.5, 22.5])
-    // No matching later slot: use manual entry, or the backup's own explicit load.
-    expect(backup(slot, false)).toBe(0)
+    // No matching later slot: use its own factual first-set load, not earned progression or global weight.
+    expect(backup(slot, false)).toBe(20)
     expect(backup({ ...slot, subCfg: { [DB_BENCH]: { ...db, weight: 17.5 } } }, false)).toBe(17.5)
   })
 

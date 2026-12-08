@@ -1,5 +1,6 @@
 // Arabic UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Exercise technique": "أسلوب التمرين",
   "Structure locked": "بنية التمرين مقفلة",
   "Structure unlocked": "بنية التمرين غير مقفلة",
   "Unlock workout structure": "فتح قفل بنية التمرين",

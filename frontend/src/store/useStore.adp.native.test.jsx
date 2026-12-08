@@ -63,7 +63,7 @@ describe('ADP through the native manual cascade', () => {
     })
     complete(0, { r: 10 })
     expect(rows()[1].r).toBe(10)
-    const revealed = source === 'forecast' ? 14 : 10
+    const revealed = source === 'forecast' ? 12 : 10
     if (source !== 'Hide off') {
       const tap = liveActionEvent('rUp', state())
       expect(tap).toMatchObject({ sid: rows()[1].sid, value: revealed, revealR: ['set'] })
@@ -341,4 +341,21 @@ describe('ADP native explicit workout overrides', () => {
     complete(0, { r: 14, rir: 2 })
     expect(buildCompletedWorkout(active(), { end: 3000 }).entries[0].planned).not.toHaveProperty('sessionTarget')
   })
+})
+
+it('does not change the open limb of an already started pair after a late anchor', () => {
+  const pair = () => makeSideSet(row({ r: 20 }))
+  start([entry({ id: '0190', target: { side: true, reps: 24, repsMin: 16, inc: 2.5 },
+    planned: { policy: 'adp', reps: 24, repsMin: 16 }, sets: [pair(), pair(), pair()] })])
+  update(s => { const e = s.active.entries[0]; e.sets[1] = toggleSide(e.sets[1], 'L') })
+  update(s => {
+    const e = s.active.entries[0]
+    let set = setSideField(e.sets[0], 'L', 'r', 15)
+    set = toggleSide(set, 'L')
+    set = setSideField(set, 'R', 'r', 14)
+    e.sets[0] = toggleSide(set, 'R')
+  })
+  expect(rows().map(r => [r.sides.L.w, r.sides.R.w])).toEqual([[50, 50], [50, 50], [55, 55]])
+  update(s => { const e = s.active.entries[0]; e.sets[1] = toggleSide(e.sets[1], 'L') })
+  expect(rows()[1].sides).toMatchObject({ L: { w: 55 }, R: { w: 55 } })
 })

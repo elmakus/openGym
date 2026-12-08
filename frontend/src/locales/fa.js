@@ -1,5 +1,6 @@
 // Persian UI strings. Keys are the English source strings.
 export default {
+  "Exercise technique": "تکنیک تمرین",
   "Structure locked": "ساختار تمرین قفل است",
   "Structure unlocked": "ساختار تمرین باز است",
   "Unlock workout structure": "باز کردن قفل ساختار تمرین",

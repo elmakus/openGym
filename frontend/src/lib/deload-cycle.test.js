@@ -96,7 +96,7 @@ describe('the automatic trigger', () => {
     const { week } = deloadSuggestion(S, '2026-11-04')
     const before = start(week)
     expect(blankRepKeys(S, before, before.sets[0])).toEqual(['set'])
-    expect(estimatedRepsForRow(S, 0, 0)).toBe(14)
+    expect(estimatedRepsForRow(S, 0, 0)).toBe(12)
 
     addDeload(S, week)
     const light = start(week)
@@ -114,7 +114,7 @@ describe('the automatic trigger', () => {
     expect(S.wc).toEqual({ hideSuggestedReps: true })
     expect(next.sets).toHaveLength(3)
     expect(blankRepKeys(S, next, next.sets[0])).toEqual(['set'])
-    expect(estimatedRepsForRow(S, 0, 0)).toBe(14)
+    expect(estimatedRepsForRow(S, 0, 0)).toBe(12)
   })
 
   it('reads the daily form through the hook, and needs both signals then', () => {

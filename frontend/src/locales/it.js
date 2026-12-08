@@ -2,6 +2,7 @@
 export const metadata = { description: 'Diario personale di allenamento e peso corporeo' }
 
 export default {
+  "Exercise technique": "Tecnica dell’esercizio",
   "Structure locked": "Struttura bloccata",
   "Structure unlocked": "Struttura sbloccata",
   "Unlock workout structure": "Sblocca la struttura dell’allenamento",

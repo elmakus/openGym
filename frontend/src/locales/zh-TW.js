@@ -1,4 +1,5 @@
 export default {
+  "Exercise technique": "動作技巧",
   "Structure locked": "訓練結構已鎖定",
   "Structure unlocked": "訓練結構已解鎖",
   "Unlock workout structure": "解鎖訓練結構",

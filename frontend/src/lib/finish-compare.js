@@ -2,19 +2,34 @@
 // previous session of the same exercise, and what the next session will open at. "Next" has no
 // rule of its own: it is buildPlannedEntry, the same call Start makes, run on the state right
 // after this workout was saved, so the summary cannot promise a number the next session won't.
-import { isWarmupRow, isFailureSet } from './workout-model.js'
+import { isWarmupRow, isFailureSet, isSideSet } from './workout-model.js'
 import { buildPlannedEntry } from './session-start.js'
-import { workoutAt, modeOf } from './history.js'
-import { isAssisted } from './exercises.js'
+import { workoutAt, modeOf, completedRepsOf, isPerSide } from './history.js'
+import { todayISO } from './format.js'
+import { targetsFor, checkTarget } from './session-targets.js'
+import { canonicalExId, isAssisted } from './exercises.js'
 import { setBandsOf } from './bands.js'
-import { adpCompletedAnchor, adpSupported, policyFor, profileRule } from './progression.js'
+import { adpCompletedAnchor, adpFirstSetFacts, adpHistoryView, adpSupported, policyFor, profileRule } from './progression.js'
 import { programmeSlot } from './programmes.js'
 
-const workSets = entry => (Array.isArray(entry?.sets) ? entry.sets : [])
-  .filter(s => s && s.done && !isWarmupRow(s) && Number(s.r) > 0)
-  // `f`: taken to failure, so the summary can mark it; written only when true.
-  // `bands`: the colours of a band set, so "Today" says "12 × Red" as History does (QA 1.4.5).
-  .map(s => ({ w: Number(s.w) || 0, r: Math.round(Number(s.r)), ...(isFailureSet(s) ? { f: true } : {}), ...(setBandsOf(s).length ? { bands: setBandsOf(s) } : {}) }))
+// Keep the native compact line when a common load is factual. Otherwise render the original
+// sides as History does; only completed limbs count toward the summary's trend.
+const workSets = entry => (entry.sets || []).flatMap(s => {
+  if (!s || isWarmupRow(s)) return []
+  const adp = entry.planned?.policy === 'adp'
+  const marks = { ...(isFailureSet(s) ? { f: true } : {}), ...(setBandsOf(s).length ? { bands: setBandsOf(s) } : {}) }
+  if (adp && isSideSet(s)) {
+    const { L, R } = s.sides
+    const done = [L, R].filter(limb => limb.done === true)
+    if (!done.length) return []
+    const r = completedRepsOf(s)
+    const missing = done.some(limb => !Number.isFinite(limb.w) || (limb.w === 0 && limb.adpZero !== true))
+    if (!missing && done.length === 2 && L.w === R.w) return [{ w: L.w, r, ...marks }]
+    return [{ w: missing ? null : Math.max(...done.map(limb => limb.w)), r, fact: s, target: entry.target }]
+  }
+  return s.done && (Number(s.r) > 0 || (adp && s.r === 0))
+    ? [{ w: Number(s.w) || 0, r: Math.round(Number(s.r)), ...marks }] : []
+})
 
 // The timed holds of an entry (a plank, a dead hang): done, not a warm-up, a time and no reps.
 // `side`: a per-side hold is one row per side (buildWorkSets), so the summary can say which.
@@ -37,7 +52,7 @@ const reps = sets => sets.reduce((n, s) => n + s.r, 0)
 
 /** -1, 0 or 1: today against last time, by the heaviest set first, then by total reps. */
 export function trendOf(today, last) {
-  if (!last?.length) return null
+  if (!last?.length || [...today, ...last].some(s => s.w == null)) return null
   const dw = top(today) - top(last)
   if (Math.abs(dw) > 1e-9) return dw > 0 ? 1 : -1
   const dr = reps(today) - reps(last)
@@ -56,16 +71,21 @@ export function finishCompare(st, w) {
   const rows = []
   const seen = new Set()
   for (const entry of w?.entries || []) {
-    if (!entry?.id || seen.has(entry.id)) continue
+    if (!entry?.id) continue
+    const adpEntry = entry.planned?.policy === 'adp'
+    const exId = adpEntry ? canonicalExId(entry.id) : entry.id
+    if (seen.has(exId)) continue
+    const matches = id => (adpEntry ? canonicalExId(id) : id) === exId
     const mode = modeOf(entry.target || entry)
     if (mode !== 'reps' && mode !== 'time') continue
     const today = workSets(entry)
     const holds = holdSets(entry)
     if (!today.length && !holds.length) continue
-    seen.add(entry.id)
+    seen.add(exId)
     let last = null, lastHolds = null
-    for (let i = workouts.length - 1; i >= 0 && ((today.length && !last) || (holds.length && !lastHolds)); i--) {
-      const prev = (workouts[i].entries || []).find(e => e?.id === entry.id)
+    const comparable = adpHistoryView({ ...st, workouts }, { ...entry.target, id: entry.id }, entry.planned, { shared: true }).workouts
+    for (let i = comparable.length - 1; i >= 0 && ((today.length && !last) || (holds.length && !lastHolds)); i--) {
+      const prev = (comparable[i].entries || []).find(e => matches(e?.id))
       if (!prev) continue
       if (today.length && !last) { const sets = workSets(prev); if (sets.length) last = sets }
       if (holds.length && !lastHolds) { const sets = holdSets(prev); if (sets.length) lastHolds = sets }
@@ -73,7 +93,7 @@ export function finishCompare(st, w) {
     let next = null, nextHold = null
     const routine = entry.rid ? (st.routines || []).find(r => r.id === entry.rid) : null
     let cfg = routine && !routine.excludeFromProgression && !entry.noProg && !w.noProg
-      ? (routine.ex || []).find(c => c?.id === entry.id) : null
+      ? (routine.ex || []).find(c => matches(c?.id)) : null
     const scoped = cfg && st.lastFrom === 'compatible' && policyFor(cfg, routine, modeOf(cfg), profileRule(st)) === 'adp' && adpSupported(st, cfg)
       && !programmeSlot(st, routine.id, cfg.id, st.active?.d)
     let first = entry.planned?.first
@@ -84,7 +104,7 @@ export function finishCompare(st, w) {
       const lead = routines.every(Boolean) ? routines.find(r => r.ex?.length) : null
       const firstNow = lead && ids.includes(routine.id) ? lead.id === routine.id && routine.ex[0] === cfg : undefined
       // A skipped first slot can have the same ID as the later slot that was logged.
-      const later = firstNow && !first && routine.ex.find((c, i) => i > 0 && c?.id === entry.id)
+      const later = firstNow && !first && routine.ex.find((c, i) => i > 0 && matches(c?.id))
       if (later && modeOf(later) === 'reps') cfg = later
       else first = firstNow
     }
@@ -130,18 +150,25 @@ export function finishCompare(st, w) {
         const todayBands = (entry.sets || []).filter(s => s && s.done && !isWarmupRow(s)).map(setBandsOf).filter(b => b.length).at(-1) || []
         const bandUp = nb.length > 0 && todayBands.length > 0 && nb.join('+') !== todayBands.join('+')
         const manualLoad = adp && built.plan.kind === 'first' && built.plan.weight == null
-        if (!manualLoad && (nw != null || nr != null)) {
+        const [scheduled] = adp ? targetsFor(st, routine.id, st.active?.d || todayISO()) : []
+        const checked = scheduled && checkTarget(scheduled, routine, { modeOf, isPerSide })
+        const overridden = checked?.ok && checked.slots.has(routine.ex.indexOf(cfg))
+        if (!overridden && !manualLoad && (nw != null || nr != null)) {
           const topR = today.reduce((m, s) => Math.max(m, s.r), 0)
           const assisted = adp && isAssisted(cfg)
-          const anchor = assisted ? adpCompletedAnchor(st, w, entry) : null
-          const change = nw == null ? 0 : (nw - (anchor?.w ?? top(today))) * (assisted ? -1 : 1)
+          const anchor = adp ? adpCompletedAnchor(st, w, entry, true) : null
+          const reference = adp ? adpFirstSetFacts(anchor, false, true)?.weight : top(today)
+          const change = nw == null || reference == null ? 0 : (nw - reference) * (assisted ? -1 : 1)
           const zeroClimb = assisted && nw === 0 && built.plan.kind === 'up'
           const kind = built.plan?.kind === 'deload' ? 'deload'
+            : adp && reference == null ? null
             : bandUp || zeroClimb || change > 1e-9 ? 'up'
               : change < -1e-9 ? 'down'
                 : nw == null && nr != null && nr > topR ? 'up'
                   : nw == null && nr != null && nr < topR ? 'down' : 'hold'
-          next = { w: nw ?? null, r: nr ?? null, sets: built.target?.sets ?? null, kind, ...(nb.length ? { bands: nb } : {}) }
+          const showSets = assisted && nw === 0 && built.plan.sets != null && built.target.sets !== entry.target?.sets
+          next = { w: nw ?? null, r: nr ?? null, sets: built.target?.sets ?? null, kind,
+            ...(showSets ? { showSets: true } : {}), ...(nb.length ? { bands: nb } : {}) }
         }
       } catch { /* a routine the builder cannot read keeps its row without a "next" */ }
     }

@@ -1,5 +1,6 @@
 // Russian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Exercise technique": "Техника выполнения",
   "Structure locked": "Структура заблокирована",
   "Structure unlocked": "Структура разблокирована",
   "Unlock workout structure": "Разблокировать структуру тренировки",

@@ -335,7 +335,7 @@ describe('ADP load input evidence', () => {
       expect(row()).not.toHaveProperty('weightOrigin')
     })
 
-  it.each([[false, '8'], [true, '14']])('reveals reps at zero assistance (entered: %s)', (entered, expected) => {
+  it.each([[false, '8'], [true, '12']])('reveals reps at zero assistance (entered: %s)', (entered, expected) => {
     const lift = entry('0017', 0)
     const workouts = [1, 2].map(days => {
       const start = Date.now() - days * 86400000
@@ -451,10 +451,10 @@ describe('Hide suggested reps — workout layouts', () => {
     const bump = direction => act(() => [...reps().closest('.stp').querySelectorAll('button')].find(b => b.getAttribute('aria-label').includes(direction)).click())
     expect(reps().value).toBe('')
     bump(dir)
-    expect(reps().value).toBe('14')
-    expect(row()).toMatchObject({ r: 14, done: false, repEntered: { set: true } })
+    expect(reps().value).toBe('12')
+    expect(row()).toMatchObject({ r: 12, done: false, repEntered: { set: true } })
     bump(dir)
-    expect(row().r).toBe(dir === 'Increase' ? 15 : 13)
+    expect(row().r).toBe(dir === 'Increase' ? 13 : 11)
     expect(useStore.getState().S.active.entries[0].target.reps).toBe(10)
   })
 
@@ -469,8 +469,8 @@ describe('Hide suggested reps — workout layouts', () => {
     const bump = direction => act(() => [...reps().closest('.stp').querySelectorAll('button')].find(b => b.getAttribute('aria-label').includes(direction)).click())
     expect(reps().value).toBe('')
     bump('Increase')
-    expect(reps().value).toBe('14')
-    expect(row()).toMatchObject({ r: 14, repEntered: { set: true }, adpReps: { manual: true } })
+    expect(reps().value).toBe('12')
+    expect(row()).toMatchObject({ r: 12, repEntered: { set: true }, adpReps: { manual: true } })
     expect(row()).not.toHaveProperty('adpWeight')
     expect(useStore.getState().S.active.entries[0].planned).toMatchObject({ policy: 'adp', reps: 10 })
   })
@@ -488,7 +488,7 @@ describe('Hide suggested reps — workout layouts', () => {
     mount(e, { ...pref, workouts, effort: 'none' }, 'cards')
     const fields = () => [...container.querySelectorAll('input')].filter(input => /(?:^|: )reps(?:,|$)/i.test(input.getAttribute('aria-label') || ''))
     const rows = () => useStore.getState().S.active.entries[0].sets
-    const expected = withForecast ? 11 : 10
+    const expected = withForecast ? 9 : 10
     expect(fields().map(x => x.value)).toEqual(['', '', ''])
     act(() => [...fields()[2].closest('.stp').querySelectorAll('button')].find(b => b.getAttribute('aria-label').includes('Increase')).click())
     expect(rows()[2]).toMatchObject({ r: expected, done: false, repEntered: { set: true } })

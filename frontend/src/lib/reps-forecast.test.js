@@ -16,6 +16,15 @@ const forecast = S => estimatedRepsForRow(S, 0, 0)
 const pair = (L, R) => syncSideAggregate({ sides: { L, R } })
 
 describe('estimated reps from comparable history', () => {
+  it('returns actual reps at the same load through native aliases and falls back very near failure capacity one', () => {
+    const lift = (id, w, r, done = true) => entry([row(w, r, done)], { id })
+    const hist = [session(1, lift('1066', 60, 12)), session(2, lift('3359', 60, 12))]
+    expect.soft(forecast(state([lift('3359', 60, 8, false)], hist))).toBe(12)
+    expect(forecast(state([lift('3359', 100, 8, false)], [
+      session(1, lift('1066', 97.5, 1)), session(2, lift('3359', 97.5, 1)),
+    ]))).toBeNull()
+  })
+
   it('uses the median of three most recent comparable observations without mutating state', () => {
     const S = state([entry([row(65, 8, false)])], [
       session(5, entry([row(60, 50)])), session(3, entry([row(60, 13)])),
@@ -24,7 +33,7 @@ describe('estimated reps from comparable history', () => {
       session(0.5, entry([row(65, 40)]), { id: 'active' }),
     ])
     const before = structuredClone(S)
-    expect(forecast(S)).toBe(13)
+    expect(forecast(S)).toBe(11)
     expect(S).toEqual(before)
   })
   it('does not expand the three-session window when load conversions are outside the model', () => {
@@ -34,18 +43,18 @@ describe('estimated reps from comparable history', () => {
     ])
     expect(forecast(S)).toBeNull()
     S.workouts[1] = session(2, entry([row(20, 13)]))
-    expect(forecast(S)).toBe(15)
+    expect(forecast(S)).toBe(13)
     S.workouts[3] = session(4, entry([row(20, 99)]))
-    expect(forecast(S)).toBe(15)
+    expect(forecast(S)).toBe(13)
   })
-  it.each([['0025', 25], ['0739', 28], ['0861', 23], ['1425', 23], ['1391', 23]])(
+  it.each([['0025', 23], ['0739', 26], ['0861', 21], ['1425', 21], ['1391', 21]])(
     'uses the appropriate canonical curve for %s', (id, expected) => {
       const S = state([entry([row(45, 8, false)], { id })],
         [1, 2].map(d => session(d, entry([row(60, 12)], { id }))))
       expect(forecast(S)).toBe(expected)
     },
   )
-  it.each([['0739', 82, 5, 84.5, 4], ['0025', 58.9, 15, 56.4, 19]])(
+  it.each([['0739', 82, 5, 84.5, 2], ['0025', 58.9, 15, 56.4, 17]])(
     'rounds a mathematical half up at the final median for %s', (id, w, r, load, rounded) => {
       const current = row(load, 8, false)
       for (const days of [[1, 2], [1, 2, 3]]) {
@@ -59,10 +68,10 @@ describe('estimated reps from comparable history', () => {
   )
   it('averages the two unrounded estimates', () => {
     const S = state([entry([row(65, 8, false)])], [8, 9].map((r, i) => session(i + 1, entry([row(60, r)]))))
-    // 6.64… and 7.62… average to 7.13…; rounding them to 7 and 8 first would give 8.
-    expect(forecast(S)).toBe(7)
+    // Adjusted 4.64… and 5.62… average to 5.13…; rounding to 5 and 6 first would give 6.
+    expect(forecast(S)).toBe(5)
   })
-  it.each([['0739', 13], ['1463', 13], ['1464', 13], ['1425', 14], ['1391', 14], ['0861', 14]])(
+  it.each([['0739', 11], ['1463', 11], ['1464', 11], ['1425', 12], ['1391', 12], ['0861', 12]])(
     'uses the leg curve for bilateral sled leg presses including camera views (%s)', (id, expected) => {
       const S = state([entry([row(65, 8, false)], { id })],
         [1, 2].map(d => session(d, entry([row(60, 15)], { id }))))
@@ -76,16 +85,16 @@ describe('estimated reps from comparable history', () => {
     ])
     expect(forecast(S)).toBeNull()
     S.workouts.push(session(42, entry([row(60, 12)])))
-    expect(forecast(S)).toBe(14)
+    expect(forecast(S)).toBe(12)
   })
   it('keeps the 42-day cutoff at the original start after a pause', () => {
     const S = state([entry([row(60, 8, false)])], [
       session(1, entry([row(60, 12)])), session(42, entry([row(60, 12)])),
     ])
-    expect(forecast(S)).toBe(14)
+    expect(forecast(S)).toBe(12)
     S.active.start += 3600000
     S.active.pausedMs = 3600000
-    expect(forecast(S)).toBe(14)
+    expect(forecast(S)).toBe(12)
   })
   it('never reads a row or a workout completed after the active session began', () => {
     const S = state([entry([row(60, 8, false)])], [
@@ -103,33 +112,33 @@ describe('estimated reps from comparable history', () => {
       session(2, entry([row(60, 20, false), row(60, 9)])),
     ])
     expect(forecast(S)).toBeNull()
-    expect(estimatedRepsForRow(S, 0, 1)).toBe(10)
+    expect(estimatedRepsForRow(S, 0, 1)).toBe(8)
   })
   it('keeps unilateral observations separate', () => {
     const sideRow = (l, r, done = true) => ({ w: 60, r: l + r, done, sides: { L: row(60, l, done), R: row(60, r, done) } })
     const S = state([entry([sideRow(8, 8, false)])], [
       session(1, entry([sideRow(10, 14)])), session(2, entry([sideRow(12, 16)])),
     ])
-    expect(estimatedRepsForRow(S, 0, 0, 'L')).toBe(13)
-    expect(estimatedRepsForRow(S, 0, 0, 'R')).toBe(17)
+    expect(estimatedRepsForRow(S, 0, 0, 'L')).toBe(11)
+    expect(estimatedRepsForRow(S, 0, 0, 'R')).toBe(15)
     expect(forecast(S)).toBeNull()
-    expect(estimatedRepsForKeys(S, 0, 0, ['L'], 60)).toBe(13)
+    expect(estimatedRepsForKeys(S, 0, 0, ['L'], 60)).toBe(11)
     expect(estimatedRepsForKeys(S, 0, 0, ['L','R'], 60)).toBeNull()
     expect(estimatedRepsForKeys(S, 0, 0, ['R'], 55)).toBeNull()
     S.workouts = [session(1, entry([sideRow(12, 11)])), session(2, entry([sideRow(12, 11)]))]
-    expect(estimatedRepsForKeys(S, 0, 0, ['L','R'], 60)).toBe(27)
+    expect(estimatedRepsForKeys(S, 0, 0, ['L','R'], 60)).toBe(23)
     expect(estimatedRepsForKeys(S, 0, 0, ['L','R','L'], 60)).toBeNull()
   })
   it('reads a recorded both-sides total in comparable whole reps, never as a limb result', () => {
     const target = { mode: 'reps', side: true }
     const saved = total => [1, 2].map(d => buildCompletedWorkout(session(d, entry([row(60, total)], { target })), { end: now - d * day + 1000 }))
     const S = state([entry([row(60, 8, false)])], saved(24))
-    expect.soft(forecast(S)).toBe(14)
+    expect.soft(forecast(S)).toBe(12)
     S.workouts = saved(25)
     expect.soft(forecast(S)).toBeNull()
     S.workouts = saved(24)
     S.active.entries[0].target = target
-    expect.soft(forecast(S)).toBe(28) // the scalar field itself asks for the total
+    expect.soft(forecast(S)).toBe(24) // the scalar field itself asks for the total
     S.active.entries = [entry([pair(row(60, 8, false), row(60, 8, false))], { target })]
     expect(estimatedRepsForRow(S, 0, 0, 'L')).toBeNull()
     expect(estimatedRepsForRow(S, 0, 0, 'R')).toBeNull()
@@ -142,7 +151,7 @@ describe('estimated reps from comparable history', () => {
     ])
     expect(estimatedRepsForRow(S, 0, 0, 'L')).toBeNull()
     S.workouts[1].entries[0].sets[0].sides.L.at = now - day
-    expect(estimatedRepsForRow(S, 0, 0, 'L')).toBe(14)
+    expect(estimatedRepsForRow(S, 0, 0, 'L')).toBe(12)
     expect(estimatedRepsForRow(S, 0, 0, 'R')).toBeNull()
   })
   it('keeps an unchecked limb in its own work-set position', () => {
@@ -151,10 +160,10 @@ describe('estimated reps from comparable history', () => {
       pair(row(60, 10), row(60, 8, false)), pair(row(60, 12), row(60, 14)),
     ])))
     const S = state([entry([open(), open()])], history)
-    expect(estimatedRepsForRow(S, 0, 0, 'L')).toBe(12)
+    expect(estimatedRepsForRow(S, 0, 0, 'L')).toBe(10)
     expect(estimatedRepsForRow(S, 0, 0, 'R')).toBeNull()
-    expect(estimatedRepsForRow(S, 0, 1, 'L')).toBe(14)
-    expect(estimatedRepsForRow(S, 0, 1, 'R')).toBe(16)
+    expect(estimatedRepsForRow(S, 0, 1, 'L')).toBe(12)
+    expect(estimatedRepsForRow(S, 0, 1, 'R')).toBe(14)
   })
   it('does not read a partial side record as a scalar result', () => {
     const partial = { ...row(60, 12), sides: { L: row(60, 12) } }
@@ -198,7 +207,7 @@ describe('estimated reps from comparable history', () => {
       return buildCompletedWorkout(w, { end: w.start + 60000, brandFor: () => brand })
     })
     const before = structuredClone(S)
-    expect(forecast(S)).toBe(14)
+    expect(forecast(S)).toBe(12)
     expect(S).toEqual(before)
   })
   it('pools drawing aliases but skips a repeated canonical exercise in history or today', () => {
@@ -206,7 +215,7 @@ describe('estimated reps from comparable history', () => {
     const S = state([lift('3359', 8, false)], [
       session(1, lift('3359', 10)), session(2, lift('1066', 14)), session(3, lift('0861', 40)),
     ])
-    expect(forecast(S)).toBe(14)
+    expect(forecast(S)).toBe(12)
     S.workouts[1].entries.push(lift('3359', 30))
     expect(forecast(S)).toBeNull()
     S.workouts[1].entries.pop()
@@ -223,15 +232,15 @@ describe('estimated reps from comparable history', () => {
     const custom = { id, n: 'leg press', eq: 'sled machine', bp: 'upper legs', tg: 'quads', sm: [] }
     const S = state([entry([row(65, 8, false)], { id })], [1, 2].map(d => session(d, entry([row(60, 15)], { id }))), { customEx: [custom] })
     registerCustom(S.customEx)
-    try { expect(forecast(S)).toBe(14) } finally { registerCustom([]) }
+    try { expect(forecast(S)).toBe(12) } finally { registerCustom([]) }
   })
   it('ignores actual effort metadata', () => {
     const history = [1, 2].map(d => session(d, entry([{ ...row(60, 12), rir: d, rpe: 10 - d }])))
-    expect(forecast(state([entry([row(60, 8, false)])], history))).toBe(14)
+    expect(forecast(state([entry([row(60, 8, false)])], history))).toBe(12)
   })
   it('supports ordinary unweighted bodyweight repetitions', () => {
     const bw = sets => entry(sets, { id: '0652', target: { mode: 'reps', bodyweight: true } })
-    expect(forecast(state([bw([row(0, 8, false)])], [1, 2].map(d => session(d, bw([row(0, 12)])))))).toBe(14)
+    expect(forecast(state([bw([row(0, 8, false)])], [1, 2].map(d => session(d, bw([row(0, 12)])))))).toBe(12)
   })
   it.each(['0017', '0841'])('requires a known current zero for a body-load forecast and replay (%s)', id => {
     const lift = sets => entry(sets, { id, planned: { policy: 'adp' } })
@@ -241,11 +250,11 @@ describe('estimated reps from comparable history', () => {
     S.active.bw = 80
     const replay = () => canReplayRepForecast(S, 0, 0, ['set'], 0)
     current.adpZero = true
-    expect(forecast(S)).toBe(14)
+    expect(forecast(S)).toBe(12)
     expect(replay()).toBe(true)
     delete current.adpZero
     current.adpZeroIntent = true
-    expect(forecast(S)).toBe(14)
+    expect(forecast(S)).toBe(12)
     expect(replay()).toBe(true)
     delete current.adpZeroIntent
     expect.soft(forecast(S)).toBeNull()
@@ -263,7 +272,7 @@ describe('estimated reps from comparable history', () => {
     delete current.sides.R.adpZero
     const S = state([lift(current)], [1, 2].map(d => session(d, lift(pair(12, true)), { bw: 80 })))
     S.active.bw = 80
-    expect(estimatedRepsForRow(S, 0, 0, 'L')).toBe(14)
+    expect(estimatedRepsForRow(S, 0, 0, 'L')).toBe(12)
     expect(estimatedRepsForRow(S, 0, 0, 'R')).toBeNull()
     expect(canReplayRepForecast(S, 0, 0, ['L', 'R'], 0)).toBe(false)
   })
@@ -283,7 +292,7 @@ describe('estimated reps from comparable history', () => {
   it('uses ordinary unweighted push-ups but not their unsupported added weight', () => {
     const pushup = sets => entry(sets, { id: '0259', target: { mode: 'reps', bodyweight: true } })
     const S = state([pushup([row(0, 8, false)])], [1, 2].map(d => session(d, pushup([row(0, 12)]))))
-    expect(forecast(S)).toBe(14)
+    expect(forecast(S)).toBe(12)
     S.active.entries[0].sets[0].w = 10
     S.workouts.forEach(w => { w.entries[0].sets[0].w = 10 })
     expect(forecast(S)).toBeNull()
@@ -293,7 +302,7 @@ describe('estimated reps from comparable history', () => {
     const S = state([pullup([row(15, 8, false)])], [1, 2].map(d => session(d, pullup([row(10, 12)]), { bw: 90 })))
     S.active.bw = 90
     const expected = forecast(S)
-    expect(expected).toBe(12)
+    expect(expected).toBe(10)
     expect(forecast(convertStateUnit(S, 'lb'))).toBe(expected)
     S.workouts[0].entries[0].sets[0].w = 0
     expect(forecast(S)).toBeNull()
@@ -305,13 +314,13 @@ describe('estimated reps from comparable history', () => {
     const S = state([assist([row(25, 8, false)])], [1, 2].map(d => session(d, assist([row(30, 12)]), { bw: 90 })))
     S.active.start = new Date(2026, 11, 4, 15).getTime()
     S.bodyweight = [{ d: '2026-12-04', w: 100, ins: [{ id: 'am', at: '08:00', w: 90 }, { id: 'pm', at: '20:00', w: 110 }] }]
-    expect(forecast(S)).toBe(11)
+    expect(forecast(S)).toBe(9)
     S.bodyweight[0].ins = [S.bodyweight[0].ins[1]]
     expect(forecast(S)).toBeNull()
     S.active.bw = 90
     Object.assign(S.active.entries[0].sets[0], { w: 0, adpZero: true })
     S.workouts.forEach(w => { w.entries[0].sets[0].w = 0 })
-    expect(forecast(S)).toBe(14)
+    expect(forecast(S)).toBe(12)
   })
   it('does not admit a weigh-in taken during a pause when resuming', () => {
     const assist = sets => entry(sets, { id: '0017', target: { mode: 'reps' } })
@@ -331,10 +340,10 @@ describe('estimated reps from comparable history', () => {
       S.bodyweight = [reading]
       expect(forecast(S)).toBeNull()
       S.bodyweight.unshift({ d: '2026-12-03', w: 90 })
-      expect(forecast(S)).toBe(11)
+      expect(forecast(S)).toBe(9)
     }
     S.bodyweight = [{ d: '2026-12-04', w: 90, t: new Date(2026, 11, 4, 14, 59, 59).getTime() }]
-    expect(forecast(S)).toBe(11)
+    expect(forecast(S)).toBe(9)
     S.bodyweight[0].t = new Date(2026, 11, 4, 15, 0, 1).getTime()
     expect(forecast(S)).toBeNull()
   })
@@ -344,7 +353,7 @@ describe('estimated reps from comparable history', () => {
       session(d, assist([row(30, 12)]), { bw: 90, adpBw: { value: 90, unit: 'kg' } })))
     S.active.adpBw = { value: 90, unit: 'kg' }
     S.active.bw = 100
-    expect(forecast(S)).toBe(11)
+    expect(forecast(S)).toBe(9)
     S.workouts[0].adpBw.value = 0
     expect(forecast(S)).toBeNull()
     delete S.workouts[0].adpBw
@@ -355,7 +364,7 @@ describe('estimated reps from comparable history', () => {
     S.bodyweight = [{ d: '2026-12-04', ins: [{ id: 'am', at: '08:00', w: 90 }] }]
     expect(forecast(S)).toBeNull()
     S.bodyweight.unshift({ d: '2026-12-03', w: 90 })
-    expect(forecast(S)).toBe(11)
+    expect(forecast(S)).toBe(9)
   })
   it('normalizes explicit dumbbell meanings across routines and skips ambiguous or excluded loads', () => {
     const bell = (sets, meaning, rid = 'heavy') => entry(sets, { id: '0294', rid, target: { mode: 'reps', dbLoad: meaning } })
@@ -363,7 +372,7 @@ describe('estimated reps from comparable history', () => {
       session(1, bell([row(40, 10)], 'total')), session(2, bell([row(20, 40)], 'as')),
       session(3, bell([row(20, 14)], 'each', 'light')),
     ])
-    expect(forecast(S)).toBe(14)
+    expect(forecast(S)).toBe(12)
     S.workouts[2].entries[0].noProg = true
     expect(forecast(S)).toBeNull()
   })
@@ -377,7 +386,7 @@ describe('estimated reps from comparable history', () => {
     const assist = sets => entry(sets, { id: '0017', target: { mode: 'reps' } })
     const S = state([assist([row(25, 8, false)])], [1, 2].map(d => session(d, assist([row(30, 12)]), { bw: 90 })))
     S.active.bw = 90
-    expect(forecast(S)).toBe(11)
+    expect(forecast(S)).toBe(9)
     delete S.active.bw
     S.bodyweight = [{ d: '2026-12-05', w: 90 }]
     expect(forecast(S)).toBeNull()
@@ -387,7 +396,7 @@ describe('estimated reps from comparable history', () => {
     const adp = sets => entry(sets, { id: '0017', target: { mode: 'reps' }, planned: { policy: 'adp' } })
     const S = state([assist([row(25, 8, false)])], [1, 2].map(d => session(d, assist([row(30, 12)]), { bw: 90 })))
     S.active.bw = 90
-    expect(forecast(S)).toBe(11)
+    expect(forecast(S)).toBe(9)
     S.workouts = [1, 2].map(d => session(d, assist([{ ...row(30, 12), adpUnverified: true }]), { bw: 90 }))
     expect(forecast(S)).toBeNull()
     Object.assign(S.active.entries[0].sets[0], { w: 0, adpZero: true })
@@ -396,8 +405,8 @@ describe('estimated reps from comparable history', () => {
     S.workouts.forEach(w => { w.entries[0].sets[0].adpZeroIntent = true })
     expect(forecast(S)).toBeNull()
     S.workouts = [1, 2].map(d => session(d, adp([{ ...row(0, 12), adpZero: true }]), { bw: 90 }))
-    expect(forecast(S)).toBe(14)
+    expect(forecast(S)).toBe(12)
     S.workouts = [1, 2].map(d => session(d, assist([row(0, 12)]), { bw: 90 }))
-    expect(forecast(S)).toBe(14)
+    expect(forecast(S)).toBe(12)
   })
 })

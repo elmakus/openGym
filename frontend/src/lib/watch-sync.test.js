@@ -94,10 +94,10 @@ describe('the snapshot', () => {
       entries: [{ ...S.active.entries[0], sets: [{ w: 60, r: 15, done: true }, { w: 60, r: 12, done: true }] }],
     }))
     const snap = buildSnapshot(S)
-    expect(snap.active.entries[0].sets[1]).toMatchObject({ w: 60, r: 8, hideR: true, forecastR: 14 })
+    expect(snap.active.entries[0].sets[1]).toMatchObject({ w: 60, r: 8, hideR: true, forecastR: 12 })
     expect(snap.active.entries[0].sets[0]).not.toHaveProperty('forecastR')
     expect(snap.active.entries[1].sets[0]).not.toHaveProperty('forecastR')
-    expect(garminSnapshot(snap).active.entries[0].sets[1].forecastR).toBe(14)
+    expect(garminSnapshot(snap).active.entries[0].sets[1].forecastR).toBe(12)
     expect(garminSnapshot(snap, { max: 1 }).active.entries[0].sets[1]).not.toHaveProperty('forecastR')
     S.wc.hideSuggestedReps = false
     expect(buildSnapshot(S).active.entries[0].sets[1]).not.toHaveProperty('forecastR')
@@ -117,12 +117,12 @@ describe('the snapshot', () => {
     }))
     const snap = buildSnapshot(S)
     expect(snap.active.entries[0].sets[0].sides).toMatchObject({
-      L: { w: 60, r: 8, hideR: true, forecastR: 13 },
-      R: { w: 60, r: 8, hideR: true, forecastR: 17 },
+      L: { w: 60, r: 8, hideR: true, forecastR: 11 },
+      R: { w: 60, r: 8, hideR: true, forecastR: 15 },
     })
     expect(snap.active.entries[0].sets[0]).not.toHaveProperty('forecastR')
     const garmin = garminSnapshot(snap)
-    expect(garmin.active.entries[0].sets[0].sides).toMatchObject({ L: { forecastR: 13 }, R: { forecastR: 17 } })
+    expect(garmin.active.entries[0].sets[0].sides).toMatchObject({ L: { forecastR: 11 }, R: { forecastR: 15 } })
     expect(garminSnapshot(snap, { max: 1 }).active.entries[0].sets[0].sides).toEqual({
       L: { w: 60, r: 8, hideR: true }, R: { w: 60, r: 8, hideR: true },
     })

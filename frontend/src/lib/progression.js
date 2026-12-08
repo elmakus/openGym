@@ -16,9 +16,9 @@
 //   · fewer sets than prescribed                       → miss
 // So a session that fell apart can never advance the load as though it had succeeded.
 
-import { modeOf, repStep, rerampWarmups, isBw, isPerSide, barFloor, entryExcluded, entryRoutineId, lastAcrossRoutines, lastEntryFor, restPauseGoal } from './history.js'
-import { EXIDX, isAssisted, isLoadedEq, isBodyweightEq, defaultIncrement } from './exercises.js'
-import { isWarmupRow, isSideSet, syncSideAggregate, makeSideSet, freshSetSeed, isRestPauseSet, setType, WEIGHT_ORIGIN_MANUAL } from './workout-model.js'
+import { modeOf, repStep, rerampWarmups, isBw, isPerSide, barFloor, entryExcluded, entryRoutineId, lastAcrossRoutines, lastEntryFor, restPauseGoal, adpOverridden } from './history.js'
+import { EXIDX, canonicalExId, isAssisted, isLoadedEq, isBodyweightEq, defaultIncrement } from './exercises.js'
+import { isWarmupRow, isSideSet, syncSideAggregate, makeSideSet, freshSetSeed, isRestPauseSet, modeForEntry, setType, WEIGHT_ORIGIN_MANUAL } from './workout-model.js'
 import { normalizeRepRange } from './rep-range.js'
 import { nextRung } from './ladders.js'
 import { gymSplitView, isGymSplit } from './gym-split.js'
@@ -30,6 +30,7 @@ import { bodyLoadOf, bodyweightForAdp, recordedAdpBw } from './bw-load.js'
 import { exView, viewTarget, viewRow, storedWeight, profileUnit } from './ex-unit.js'
 import { dbLoadFor, historyAs, isBellEx, ownedWeightsFor, ownedKindFor, ownedFloor, ownedUp, ownedDeload, ownedAround } from './dumbbells.js'
 import { frozenAdpValue } from '../../../api/weight-units.js'
+import { estimatedOpeningLoad, priorBodyweight } from './reps-forecast.ts'
 
 export const POLICIES = ['off', 'linear', 'greyskull', 'double', 'steady', 'triple', 'adp', 'undulating', 'density', 'ladder', 'time']
 
@@ -341,21 +342,21 @@ function adpAnchorRow(rows, cfg, bodyweight = null, strict = true) {
 
 function adpHistoryAnchor(entry, cfg, bodyweight = null) {
   const row = adpAnchorRow(entry?.sets || [], cfg, bodyweight)
-  const facts = row && adpFirstSetFacts(row, isPerSide(cfg), adpZeroAllowed(cfg), adpMaxWeight(cfg, bodyweight))
+  const facts = row && !adpBanded(row) && adpFirstSetFacts(row, isPerSide(cfg), adpZeroAllowed(cfg), adpMaxWeight(cfg, bodyweight))
   return facts ? { row, facts } : null
 }
 
-// Factual readers can use both sides of a completed anchor even without a shared ADP load.
-export function adpCompletedAnchor(S, w, entry) {
+const adpBanded = row => setBandsOf(row).length > 0
+  || (isSideSet(row) && (setBandsOf(row.sides.L).length > 0 || setBandsOf(row.sides.R).length > 0))
+
+export function adpCompletedAnchor(S, w, entry, shared = false) {
   const cfg = { ...entry.target, id: entry.id }
   if (modeOf(cfg) !== 'reps' || isPyramid(cfg)) return null
   const bw = recordedAdpBw(w, profileUnit(S))
+  if (shared) return adpHistoryAnchor(entry, cfg, bw)?.row ?? null
+  // In-workout reference and warm-up carry can read an unequal pair's actual facts.
   const row = adpAnchorRow(entry.sets || [], cfg, bw)
   return adpCompletedRow(row, adpZeroAllowed(cfg), adpMaxWeight(cfg, bw)) ? row : null
-}
-
-function adpOverridden(entry) {
-  return entry?.planned?.sessionTarget === true || entry?.planned?.programme === true || entry?.plan?.kind === 'programme' || !!entry?.sessionTarget
 }
 
 function adpLoadMatches(historical, cfg) {
@@ -368,6 +369,18 @@ function adpPlanMatches(entry, cfg, range) {
   if (planned?.policy !== 'adp' || !Number.isFinite(planned.reps) || planned.reps <= 0) return false
   const old = normalizeRepRange(planned.reps, planned.repsMin, repStep(cfg))
   return old.reps === range.reps && old.repsMin === range.repsMin && adpLoadMatches({ ...entry.target, id: entry.id }, cfg)
+}
+
+// A read-only alias view lets ADP use the native history and unit readers with their usual key.
+export function adpAliasHistory(S, id) {
+  const canonical = canonicalExId(id)
+  let changed = false
+  const workouts = (S.workouts || []).map(w => {
+    if (!w.entries?.some(e => e?.id !== id && canonicalExId(e?.id) === canonical)) return w
+    changed = true
+    return { ...w, entries: w.entries.map(e => e?.id !== id && canonicalExId(e?.id) === canonical ? { ...e, id } : e) }
+  })
+  return changed ? { ...S, workouts } : S
 }
 
 // No compatible ADP exposure can advance: use the last actual first-set load, without borrowing
@@ -384,6 +397,84 @@ function adpBaseline(sessions, cfg) {
   }
   const cfgWeight = Number.isFinite(Number(cfg.weight)) && Number(cfg.weight) > 0 ? Number(cfg.weight) : null
   return cfgWeight != null ? { policy: 'adp', kind: 'first', weight: cfgWeight } : null
+}
+
+// Seed from an actual load, never a harder one. No legal baseline means manual entry.
+function adpFactualWeight(S, cfg, weight) {
+  if (isAssisted(cfg)) return weight < adpOpeningLimit(S, cfg) ? weight : null
+  const floor = barFloor(S, cfg.id)
+  if (weight < floor) return null
+  if (weight === 0) return weight
+  const allowZero = adpZeroAllowed(cfg)
+  const loads = ownedWeightsFor(S, cfg) ?? plateLoadsAround(S, cfg, weight, weight, allowZero)
+  if (loads == null) return weight
+  const legal = loads.filter(w => Number.isFinite(w) && (w > 0 || (allowZero && w === 0)) && w >= floor && w <= weight + 1e-6)
+  return legal.length ? ownedFloor(legal, weight) : null
+}
+
+export const adpOpeningLimit = (S, cfg) => isAssisted(cfg) && bodyLoadOf(cfg.id)?.share === 1
+  ? adpMaxWeight(cfg, priorBodyweight(S, S.active ?? { start: Date.now() })) : Infinity
+
+function adpForecastWeight(S, cfg, range, maxWeight) {
+  const raw = estimatedOpeningLoad(S, cfg, (range.repsMin + range.reps) / (2 * repStep(cfg)))
+  if (raw == null) return null
+  const assisted = isAssisted(cfg)
+  const floor = assisted ? 0 : barFloor(S, cfg.id)
+  const allowZero = adpZeroAllowed(cfg)
+  const desired = Math.max(floor, raw)
+  const step = weightIncrement(cfg, S.unit)
+  const owned = assisted ? null : ownedWeightsFor(S, cfg)
+  const plates = assisted ? null : plateLoadsAround(S, cfg, desired, desired, allowZero)
+  const grid = [Math.floor(desired / step), Math.ceil(desired / step)]
+    .map(n => Math.max(floor || (allowZero ? 0 : step), roundToStep(n * step, step)))
+  const candidates = [...(owned ?? plates ?? grid), ...(allowZero && floor === 0 ? [0] : [])]
+  return candidates.filter(w => Number.isFinite(w) && w >= floor && w < maxWeight && (w > 0 || (allowZero && w === 0)))
+    .reduce((best, w) => {
+      if (best == null) return w
+      const distance = Math.abs(w - raw) - Math.abs(best - raw)
+      return distance < -1e-9 || (Math.abs(distance) <= 1e-9 && (assisted ? w > best : w < best)) ? w : best
+    }, null)
+}
+
+// Compatible history has no prescription to continue: the plan opens at the newest valid actual
+// first work set on the current unit, meaning and rack. Targetless imports can supply
+// ordinary external scalar loads, but not ambiguous resistance or side meanings.
+export function adpFactualBaseline(S, cfg) {
+  const sessions = sessionsFor(S, cfg.id, cfg, null, { withEntry: true })
+    .filter(s => s.mode === 'reps')
+  for (let i = sessions.length - 1; i >= 0; i--) {
+    const session = sessions[i]
+    const target = session.entry?.target
+    const historical = { ...target, id: session.entry.id }
+    if (!adpLoadMatches(historical, cfg)) continue
+    if (!target && (adpBodyKind(cfg) || isBw(cfg) || isPerSide(cfg) || isBellEx(cfg.id) ||
+      modeForEntry(session.entry) !== 'reps' || session.entry.sets.some(isSideSet))) continue
+    const anchor = adpHistoryAnchor(session.entry, cfg, session.adpBw)
+    if (!anchor) continue
+    const weight = adpFactualWeight(S, cfg, anchor.facts.weight)
+    return weight == null ? null : { policy: 'adp', kind: 'first', weight, weightSource: 'last_session' }
+  }
+  return null
+}
+
+// A later ordinary set at or above MIN can confirm a heavier start than the first anchor's
+// ordinary next load. Today's rack may lack that exact load: move down to a legal one, never up,
+// and never invent evidence the lifter did not demonstrate.
+function adpConfirmedLoad(S, cfg, session, range, next) {
+  if (next == null) return null
+  const assisted = isAssisted(cfg)
+  const min = range.repsMin / repStep(cfg)
+  const harder = w => (assisted ? w < next - 1e-9 : w > next + 1e-9)
+  let best = null
+  for (const row of session.entry?.sets || []) {
+    if (adpBanded(row)) continue
+    const facts = adpFirstSetFacts(row, isPerSide(cfg), adpZeroAllowed(cfg), adpMaxWeight(cfg, session.adpBw))
+    if (!facts || facts.actualReps < min - 1e-9 || !harder(facts.weight)) continue
+    if (best == null || (assisted ? facts.weight < best : facts.weight > best)) best = facts.weight
+  }
+  if (best == null) return null
+  const load = adpFactualWeight(S, cfg, best)
+  return load != null && harder(load) ? load : null
 }
 
 // The routine stamped its load at Start, whether or not any work that day could advance ADP.
@@ -410,18 +501,21 @@ function lastRoutinePlan(S, cfg, routine, last) {
  * continue; a changed target, a strategy switch or a changed item starts from the plan's
  * explicit load or the last actual first-set load. Set-count edits alone continue.
  */
-export function nextAdpPrescription(S, cfg, routine, planned = null) {
+export function nextAdpPrescription(S, cfg, routine, planned = null, useForecast = true) {
   if (!S || !cfg?.id || modeOf(cfg) !== 'reps') return null
   const viewCfg = viewTarget(S, cfg.id, cfg)
   const assisted = isAssisted(viewCfg)
-  const view = exView(S, cfg.id)
+  const view = exView(adpAliasHistory(S, cfg.id), cfg.id)
   if (!adpSupported(view, viewCfg)) return null
   const native = historyAs(view, cfg.id, dbLoadFor(view, viewCfg))
-  const history = adpHistoryView(native, viewCfg, { ...viewCfg, policy: 'adp', first: planned?.first })
+  const history = adpHistoryView(native, viewCfg, { ...viewCfg, policy: 'adp', first: planned?.first }, { shared: true })
   const range = normalizeRepRange(viewCfg.reps, viewCfg.repsMin, repStep(viewCfg))
+  const zeroGoal = { reps: range.repsMin, sets: Math.max(1, viewCfg.sets || 1) }
+  const maxWeight = adpOpeningLimit(view, viewCfg)
   const sessions = sessionsFor(history, cfg.id, viewCfg, routine?.id, { withEntry: true })
     .filter(s => s.mode === 'reps')
-  const cfgWeight = Number.isFinite(Number(viewCfg.weight)) && Number(viewCfg.weight) > 0 ? Number(viewCfg.weight) : null
+  const cfgWeight = Number.isFinite(Number(viewCfg.weight)) && Number(viewCfg.weight) > 0 && viewCfg.weight < maxWeight
+    ? Number(viewCfg.weight) : null
   if (cfgWeight != null && sessions.length) {
     const previous = lastRoutinePlan(native, viewCfg, routine, sessions.at(-1))?.weight
     if (Number.isFinite(previous) && previous >= 0 && previous !== cfgWeight) return { policy: 'adp', kind: 'first', weight: cfgWeight }
@@ -446,11 +540,29 @@ export function nextAdpPrescription(S, cfg, routine, planned = null) {
         anchor.facts.actualReps, allAtZero)
       if (climb) return climb
     }
+    const confirmed = assisted && anchor.facts.weight === 0 ? null
+      : adpConfirmedLoad(history, viewCfg, session, range, decision.next)
+    if (confirmed != null) {
+      // Positive help confirmed to zero opens at the range's bottom and planned count; the next
+      // zero-help exposure earns any climb, not this confirmation.
+      if (assisted && confirmed === 0) {
+        return { policy: 'adp', kind: 'up', weight: 0, ...zeroGoal }
+      }
+      const up = (confirmed - anchor.facts.weight) * (assisted ? -1 : 1) > 1e-9
+      return { policy: 'adp', kind: up ? 'up' : 'hold', weight: confirmed }
+    }
+    if (decision.next >= maxWeight) break
     const up = (decision.next - anchor.facts.weight) * (assisted ? -1 : 1) > 1e-9
     return { policy: 'adp', kind: up ? 'up' : 'hold', weight: decision.next,
       ...(decision.limited ? { limited: true, why: decision.why } : {}) }
   }
-  return adpBaseline(sessions, viewCfg)
+  const compatible = view.lastFrom === 'compatible'
+  if (compatible && cfgWeight != null) return { policy: 'adp', kind: 'first', weight: cfgWeight }
+  const estimate = cfgWeight == null && useForecast && !view.active?.backfill ? adpForecastWeight(view, viewCfg, range, maxWeight) : null
+  const baseline = estimate != null ? { policy: 'adp', kind: 'first', weight: estimate }
+    : compatible ? adpFactualBaseline(native, viewCfg) : adpBaseline(sessions, viewCfg)
+  if (!baseline || baseline.weight >= maxWeight) return null
+  return assisted && baseline.weight === 0 ? { ...baseline, ...zeroGoal } : baseline
 }
 
 // Reversible recommendations belong only to untouched open rows, in the stored unit.
@@ -561,8 +673,9 @@ export function applyAdpLiveWeights(S) {
     entry.sets = (entry.sets || []).map(row => {
       const d = !isWarmupRow(row) && setType(row) === 'straight' && !setBandsOf(row).length ? decision : null
       if (!isSideSet(row)) return adpOpenReps(adpOpenWeight(S, entry.id, row, d?.remaining), d ? hints.total : null)
-      const L = adpOpenReps(adpOpenWeight(S, entry.id, row.sides.L, d?.remaining), d ? hints.L : null, row.repEntered?.L)
-      const R = adpOpenReps(adpOpenWeight(S, entry.id, row.sides.R, d?.remaining), d ? hints.R : null, row.repEntered?.R)
+      const started = row.sides.L.done || row.sides.R.done
+      const L = adpOpenReps(started ? row.sides.L : adpOpenWeight(S, entry.id, row.sides.L, d?.remaining), d ? hints.L : null, row.repEntered?.L)
+      const R = adpOpenReps(started ? row.sides.R : adpOpenWeight(S, entry.id, row.sides.R, d?.remaining), d ? hints.R : null, row.repEntered?.R)
       return L === row.sides.L && R === row.sides.R ? row : syncSideAggregate({ ...row, sides: { L, R } })
     })
   }
@@ -673,8 +786,9 @@ export function plannedOf(cfg) {
  * ADP shares history across gyms, but uses today's inventory. Only Compatible workouts
  * further restricts the native readers to matching plans and planned first/later positions.
  */
-export function adpHistoryView(S, cfg, planned) {
+export function adpHistoryView(S, cfg, planned, { shared = false } = {}) {
   if (planned?.policy !== 'adp' || !adpSupported(S, cfg)) return S
+  S = adpAliasHistory(S, cfg.id)
   if (isGymSplit(S, cfg.id)) S = { ...S, exGym: { ...S.exGym, [cfg.id]: undefined } }
   if (S.lastFrom !== 'compatible') return S
   const range = typeof planned.first === 'boolean' && Number.isFinite(planned.reps) && planned.reps > 0
@@ -684,7 +798,7 @@ export function adpHistoryView(S, cfg, planned) {
     const match = entries.find(e => {
       if (!range || e?.id !== cfg.id || e.planned?.first !== planned.first || entryExcluded(w, e) || adpOverridden(e)
         || !adpPlanMatches(e, cfg, range)) return false
-      return adpCompletedAnchor(S, w, e)
+      return adpCompletedAnchor(S, w, e, shared)
     })
     const kept = entries.filter(e => e?.id !== cfg.id || e === match)
     return kept.length === entries.length ? w : { ...w, entries: kept }
@@ -1056,12 +1170,12 @@ export function adpZeroClimb(cfg, last, firstReps, allAtZero) {
  * planned sessions from the last session, in which case the rows keep last time's (see
  * startsFromLast in session-start.js).
  */
-export function nextPrescription(S, cfg, routine, { planned = null } = {}) {
+export function nextPrescription(S, cfg, routine, { planned = null, useForecast = true } = {}) {
   const mode = modeOf(cfg)
   const policy = policyFor(cfg, routine, mode, profileRule(S))
   if (policy === 'adp') {
     if (!adpSupported(S, cfg)) return { policy: 'off', kind: 'off' }
-    return nextAdpPrescription(S, cfg, routine, planned) || { policy, kind: 'first' }
+    return nextAdpPrescription(S, cfg, routine, planned, useForecast) || { policy, kind: 'first' }
   }
   // An exercise kept per gym (#988, lib/gym-split.js) progresses from this gym's (or brand's)
   // sessions only: 15 kg on one cable stack says nothing about the next weight on another.
@@ -1495,7 +1609,7 @@ export function applyPrescription(sets, p, step = 2.5, floor = 0, assisted = fal
   // and an ADP baseline's explicit starting load.
   if (!p || p.kind === 'off'
     || (p.kind === 'first' && !p.rowReps && !(p.policy === 'adp' && p.weight != null))) return sets
-  const provenZero = p.policy === 'adp' && ['first', 'up', 'hold'].includes(p.kind)
+  const provenZero = p.policy === 'adp' && ['first', 'up', 'hold', 'deloadweek'].includes(p.kind)
   const prescribeWeight = row => {
     const w = p.weight
     if (w == null) return row

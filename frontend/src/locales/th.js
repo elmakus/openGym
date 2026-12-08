@@ -1,5 +1,6 @@
 // Thai UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Exercise technique": "เทคนิคการออกกำลังกาย",
   "Structure locked": "ล็อกโครงสร้างการฝึกแล้ว",
   "Structure unlocked": "ปลดล็อกโครงสร้างการฝึกแล้ว",
   "Unlock workout structure": "ปลดล็อกโครงสร้างการฝึก",

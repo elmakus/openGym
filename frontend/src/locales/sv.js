@@ -1,5 +1,6 @@
 // Swedish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Exercise technique": "Övningsteknik",
   "Structure locked": "Strukturen är låst",
   "Structure unlocked": "Strukturen är upplåst",
   "Unlock workout structure": "Lås upp träningspassets struktur",

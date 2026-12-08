@@ -11,7 +11,7 @@ import { liveTarget } from '../lib/live-tiles.js'
 import { numberInputValue } from '../lib/number-input.js'
 import { useUI } from '../store/useUI.js'
 import { autoHoldsFor, forecastHolds, nextAutoHold } from '../lib/auto-holds.js'
-import { EXIDX, exOr, betterWeight, isAssisted } from '../lib/exercises.js'
+import { EXIDX, exOr, betterWeight, isAssisted, isCustomEx } from '../lib/exercises.js'
 import { bestsFor, lastRowFor, oddValues } from '../lib/typo-check.js'
 import { usesBar } from '../lib/bar.js'
 import { loadKindFor, baseWeightFor, inventoryFor, rowLoad, sameLoad, plateDelta, dropGrid } from '../lib/plates.js'
@@ -23,7 +23,7 @@ import { byDistance, withCardioBy, distUnitOf, distLabel, toDist, fromDist, dist
 import { clampIncline, inclineFrom, INCLINE_STEP, clampLevel, levelFrom, cardioCol } from '../lib/incline.js'
 import { beep, vibrate, unlock, prepareAudio } from '../lib/sound.js'
 import { pinState } from '../lib/queue.js'
-import { t, tn, exerciseNameFor, exerciseNameClass } from '../lib/i18n.js'
+import { t, tn, exerciseNameFor, exerciseNameClass, getLang, instrFor, instrTranslated, useLang } from '../lib/i18n.js'
 import { nameIn, said } from '../lib/a11y-name.js'
 import { api, beacon } from '../lib/api.js'
 import { pyramidRestFor, maxRecordAt, isPyramid, pyramidLabel } from '../lib/pyramid.js'
@@ -216,7 +216,32 @@ function LadderNext ({ entry, next }) {
   </div>
 }
 
-function ExerciseBlock({ entryIdx, compact, listed, dense, editing, locked, canEditRow, onToggle, onToggleSide, onField, onAddSet, onRemoveSet, onAddWarmup, onKeepWarmups, onAskCoach, onRemoveSetAt, onCopySetAt, onStartTimed, onPairPrev, onPairNext, onSetRowRef, onProgressionSettings, onRest, onNoProg, routineUpdate, onSwap, onSwapBackup, onMoveUp, onMoveDown, canMoveUp, canMoveDown, onRemoveExercise, busy }) {
+function ExerciseTechnique({ ex, sayAs }) {
+  const [open, setOpen] = useState(false)
+  const panelId = useId()
+  useLang()
+  const custom = isCustomEx(ex)
+  const lines = custom ? [ex.desc] : instrFor(ex)
+  const steps = lines.map(line => typeof line === 'string' ? line.trim() : '').filter(Boolean)
+  if (!steps.length) return null
+  const lang = custom ? '' : instrTranslated(ex) ? getLang() : 'en'
+  const label = t('Exercise technique')
+  return <div className="workout-technique">
+    <Button type="button" variant="ghost" size="sm" className="dim technique-toggle" icon="info"
+      trailingIcon={open ? 'chevronUp' : 'chevronDown'} aria-expanded={open} aria-controls={panelId}
+      aria-label={sayAs ? nameIn(sayAs, label) : undefined} onClick={() => setOpen(value => !value)}>{label}</Button>
+    <div id={panelId} hidden={!open}>
+      {open && <>
+        {lang === 'en' && getLang() !== 'en' && <div className="small muted">{t('instructions in English')}</div>}
+        {steps.length === 1
+          ? <p className="exnote" lang={lang || undefined} dir="auto">{steps[0]}</p>
+          : <ol className="steps-list" lang={lang || undefined} dir="auto">{steps.map((step, i) => <li key={i}>{step}</li>)}</ol>}
+      </>}
+    </div>
+  </div>
+}
+
+function ExerciseBlock({ entryIdx, compact, listed, dense, showTechnique, editing, locked, canEditRow, onToggle, onToggleSide, onField, onAddSet, onRemoveSet, onAddWarmup, onKeepWarmups, onAskCoach, onRemoveSetAt, onCopySetAt, onStartTimed, onPairPrev, onPairNext, onSetRowRef, onProgressionSettings, onRest, onNoProg, routineUpdate, onSwap, onSwapBackup, onMoveUp, onMoveDown, canMoveUp, canMoveDown, onRemoveExercise, busy }) {
   // The block reads the state as its exercise sees it (lib/ex-unit.js): in the exercise's own
   // weight unit when it has one (#657), so its rows, steppers, plates, owned weights, "last time"
   // and records all speak that unit. Every change goes through inEntryUnit or the parent's
@@ -1001,11 +1026,13 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, locked, canE
       {row}
     </SwipeRow>
   }
-  return <>
-    {/* Animations set to Small: a thumbnail beside the name instead of a strip above it, so the
-        first set is on screen without scrolling; a tap brings the full animation back. */}
-    {!dense && !thumb && <Media ex={ex} notes={entry.target?.notes} key={entry.id} compact={compact} minimizable sayAs={exSay} />}
-    <div className="row between exhd" style={{ marginBottom: 8 }}>
+  // Reset only the disclosure when a card changes exercise, including a turn within a superset.
+  const technique = showTechnique && !ex.missing && <ExerciseTechnique
+    key={JSON.stringify([S.active.id, S.active.cur, S.active.entries[S.active.cur]?.id, entryIdx, entry.id])}
+    ex={ex} sayAs={compact ? exSay : undefined} />
+  // Small media stays beside the name. Keep the keyed heading and disclosure when their order changes.
+  const heading = (
+    <div key="heading" className="row between exhd" style={{ marginBottom: 8 }}>
       {thumb && <WorkoutThumb ex={ex} dense={dense} sayAs={exSay} onExpand={dense ? () => exerciseDetailSheet(ex) : () => update(s => { s.gifSize = 'full' })} />}
       <div style={{ flex: 1, minWidth: 0, fontSize: (compact || dense) ? 'var(--fs-body)' : 'var(--fs-title3)', fontWeight: 600, letterSpacing: '-.02em', lineHeight: 1.2 }} className={exerciseNameClass(ex)}>{exerciseNameFor(ex)}</div>
       <div className="row" style={{ gap: 2, flex: 'none' }}>
@@ -1014,6 +1041,10 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, editing, locked, canE
         <button className="iconbtn" aria-label={inEx(t('More'))} title={t('More')} onClick={openMore}><Icon name="more" /></button>
       </div>
     </div>
+  )
+  return <>
+    {!dense && !thumb && <Media ex={ex} notes={entry.target?.notes} key={entry.id} compact={compact} minimizable sayAs={exSay} />}
+    {thumb ? [heading, technique] : [technique, heading]}
     {/* Kept out of progression: by hand for this session (the ⋯ menu, with its undo right here),
         or by a deload or rehab routine, which owns that choice and offers no undo. On in every
         view, compact included: it changes what the next session is built from. */}
@@ -1421,6 +1452,7 @@ function ActiveWorkout() {
   const listMode = workoutView === 'list' || workoutView === 'compact'
   const focusMode = workoutView === 'focus'
   const dense = workoutView === 'compact'
+  const showTechnique = workoutView === 'cards' && !editing && !A.backfill
   // A superset's heading: its own name and rest between rounds when it has them (#292).
   const ssTitle = u => {
     const m = supersetMeta(A.entries, u, { onTarget: true })
@@ -3165,10 +3197,10 @@ function ActiveWorkout() {
               </div>
               {adjacent.map((idx, k) => <div key={idx} className="ss-ex" data-exidx={idx}>
                 {k > 0 && <div className="ss-amp">+</div>}
-                <ExerciseBlock entryIdx={idx} compact {...blockProps(idx)} />
+                <ExerciseBlock entryIdx={idx} compact showTechnique={showTechnique} {...blockProps(idx)} />
               </div>)}
             </div>
-          ) : <ExerciseBlock entryIdx={adjacent[0]}
+          ) : <ExerciseBlock entryIdx={adjacent[0]} showTechnique={showTechnique}
             onPairPrev={adjacent[0] > 0 ? () => pairAt(adjacent[0] - 1, adjacent[0]) : null}
             onPairNext={adjacent[0] < A.entries.length - 1 ? () => pairAt(adjacent[0], adjacent[0] + 1) : null}
             {...blockProps(adjacent[0])} />
@@ -3188,13 +3220,13 @@ function ActiveWorkout() {
             const entry = A.entries[idx]
             return <div key={idx} ref={el => bindExRef(entry, el)} className="ss-ex" data-exidx={idx}>
               {k > 0 && <div className="ss-amp">+</div>}
-              <ExerciseBlock entryIdx={idx} compact onSetRowRef={(setIdx, el) => bindSetRef(entry, setIdx, el)}
+              <ExerciseBlock entryIdx={idx} compact showTechnique={showTechnique} onSetRowRef={(setIdx, el) => bindSetRef(entry, setIdx, el)}
                 {...blockProps(idx)} />
             </div>
           })}
         </div>
       ) : (
-        <ExerciseBlock entryIdx={cur} onPairPrev={onPairPrev} onPairNext={onPairNext} {...blockProps(cur)} />
+        <ExerciseBlock entryIdx={cur} showTechnique={showTechnique} onPairPrev={onPairPrev} onPairNext={onPairNext} {...blockProps(cur)} />
       )}
       </SwipeCards>
     </>) : <div className="empty"><div className="ico"><Icon name="shuffle" /></div>{t('Freestyle workout. Add your first exercise and off you go.')}</div>}

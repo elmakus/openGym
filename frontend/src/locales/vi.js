@@ -1,5 +1,6 @@
 // Vietnamese UI strings. Generated for openGym.
 export default {
+  "Exercise technique": "Kỹ thuật bài tập",
   "Structure locked": "Đã khóa cấu trúc buổi tập",
   "Structure unlocked": "Đã mở khóa cấu trúc buổi tập",
   "Unlock workout structure": "Mở khóa cấu trúc buổi tập",

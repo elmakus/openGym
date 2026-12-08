@@ -3,13 +3,14 @@
 // unchanged, the detail sheet tagged muscles the catalogue credits with nothing (#359), and a long
 // name could push the favourite star off a 320 px screen.
 import React, { act } from 'react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
 
 import { EXIDX, registerCustom } from './lib/exercises.js'
 import { DEF, useStore } from './store/useStore.js'
 import { useUI } from './store/useUI.js'
 import { _setLangState } from './lib/i18n-core.js'
+import { setLang } from './lib/i18n.js'
 import { bindUI } from './components/ui.jsx'
 import { customExSheet, exerciseDetailSheet } from './sheets.jsx'
 
@@ -89,6 +90,16 @@ describe('editing a custom exercise named like a catalogue one', () => {
 })
 
 describe('the exercise detail sheet', () => {
+  it('shows the Polish incline press steps once with a short summary that does not contradict the grip', async () => {
+    await act(() => setLang('pl'))
+    exerciseDetailSheet(EXIDX['1195'])
+    const host = renderTop()
+    await act(() => vi.dynamicImportSettled())
+    expect(host.querySelector('.exnote').textContent).toBe('Wyciskanie na maszynie skośnej angażuje górną część klatki piersiowej, tricepsy i przednią część barków.')
+    expect(host.querySelectorAll('.steps-list li')).toHaveLength(1)
+    expect(host.querySelector('.steps-list li').textContent).toContain('chwyć uchwyty nachwytem')
+  })
+
   it('does not tag a muscle the exercise gets no credit for', () => {
     const bench = EXIDX['0025']
     expect(bench.muscleWeights.biceps).toBe(0)

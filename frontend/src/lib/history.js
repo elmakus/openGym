@@ -166,10 +166,10 @@ const EXPLICIT_MODES = new Set(['reps', 'time', 'cardio', 'distance'])
 // is numbers and Latin, so "25×10 (RIR 2)" never turns into "10×25", and first-strong when it has
 // words of the page's script in it, with every weight×reps inside it a left-to-right run of its
 // own. Native surfaces (watch, Live Activity, tiles) take it through stripBidi.
-export function setLabel(id, s, cfg, speedUnit, wUnit, showOpenSide = false) {
-  return isoRun(setLabelText(id, s, cfg, speedUnit, wUnit, showOpenSide))
+export function setLabel(id, s, cfg, speedUnit, wUnit, showOpenSide = false, distinguishMissingLoad = false) {
+  return isoRun(setLabelText(id, s, cfg, speedUnit, wUnit, showOpenSide, distinguishMissingLoad))
 }
-function setLabelText(id, s, cfg, speedUnit, wUnit, showOpenSide) {
+function setLabelText(id, s, cfg, speedUnit, wUnit, showOpenSide, distinguishMissingLoad) {
   // The id is the caller's when the config does not carry one: a freestyle target is built
   // without it, and modeOf would then fall back to 'reps' and print a run as "0×0".
   const c = cfg ? { ...cfg, id: cfg.id ?? id } : { id }
@@ -232,7 +232,9 @@ function setLabelText(id, s, cfg, speedUnit, wUnit, showOpenSide) {
   // them, or the total includes weight nobody can see where it came from.
   const oneSide = side => {
     const drops = dropsOf(side).filter(d => (Number(d?.r) || 0) > 0)
-    return load(side.w, repsOf(side)) + drops.map(d => ' ↘ ' + load(Number(d.w) || 0, Number(d.r))).join('')
+    const base = distinguishMissingLoad && !bw && (!Number.isFinite(side.w) || (side.w === 0 && side.adpZero !== true))
+      ? ltrRun('–' + (wUnit ? ' ' + wUnit : '') + ' × ' + repsOf(side)) : load(side.w, repsOf(side))
+    return base + drops.map(d => ' ↘ ' + load(Number(d.w) || 0, Number(d.r))).join('')
   }
   // A unilateral set logged per side (issue #60) reads "L 15×8 · R 15×7" — the asymmetry is the
   // whole point, so both sides are shown rather than a single combined total.
@@ -434,6 +436,10 @@ export function unpairSuperset(items, idx) {
  */
 export function entryExcluded(w, entry) {
   return w?.excludeFromProgression === true || entry?.noProg === true
+}
+
+export function adpOverridden(entry) {
+  return entry?.planned?.sessionTarget === true || entry?.planned?.programme === true || entry?.plan?.kind === 'programme' || !!entry?.sessionTarget
 }
 
 /**

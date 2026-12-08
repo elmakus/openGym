@@ -5,7 +5,7 @@
 // either imports this file, so there is no cycle.
 import { buildSets, applyIntensifierPlan, modeOf, barFloor, isBw, isPerSide, lastEntryFor, insertWarmupRow, bandClimbReps } from './history.js'
 import { isWarmupRow, isSideSet, syncSideAggregate } from './workout-model.js'
-import { nextPrescription, applyPrescription, defaultIncrement, weightIncrement, plannedOf, deloadTo, DELOAD_FACTOR, sessionsFor, policyFor, profileRule, adpHistoryView } from './progression.js'
+import { nextPrescription, applyPrescription, defaultIncrement, weightIncrement, plannedOf, deloadTo, DELOAD_FACTOR, sessionsFor, policyFor, profileRule, adpHistoryView, adpAliasHistory, adpSupported, adpOpeningLimit, adpFactualBaseline } from './progression.js'
 import { dropGrid } from './plates.js'
 import { backoffStepOf, applyBackoff } from './backoff.js'
 import { dbLoadFor, historyAs, ownedFloor, ownedWeightsFor, rowsOnOwned, withMeaning } from './dumbbells.js'
@@ -96,6 +96,9 @@ function carriedWarmups(st, cfg, routine, noProg) {
  * `noProg` builds the routine's own numbers with no prescription, as an excluded routine does.
  */
 export function buildPlannedEntry(stored, cfg, routine, opts) {
+  if (exConverted(stored, cfg.id) && !opts?.noProg && policyFor(cfg, routine, modeOf(cfg), profileRule(stored)) === 'adp' && adpSupported(stored, cfg)) {
+    stored = adpAliasHistory(stored, cfg.id)
+  }
   return inExUnit(stored, cfg, (st, c) => planEntry(st, c, routine, opts))
 }
 
@@ -121,10 +124,13 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   const slot = noProg ? null : programmeSlot(stored, routine?.id, cfg.id, stored?.active?.d || todayISO())
   if (slot && modeOf(cfg) === 'reps') planned.programme = true
   const st = noProg || slot ? native : adpHistoryView(native, cfg, planned)
+  const iso = stored?.active?.d || todayISO()
+  const cycle = !noProg && !slot && !!routine && modeOf(cfg) === 'reps' && !(Array.isArray(cfg.pyramid) && cfg.pyramid.length)
+    && isDeloadDay(stored, iso, !!programmeStatus(stored, iso)?.current)
   // `plan` is kept on the entry purely so the workout can explain the number it chose.
   let plan = noProg ? { policy: 'off', kind: 'off' }
     : slot && policy === 'adp' ? { policy, kind: 'first', ...(cfg.weight > 0 ? { weight: cfg.weight } : {}) }
-      : nextPrescription(native, cfg, routine, { planned })
+      : nextPrescription(native, cfg, routine, { planned, useForecast: !cycle })
   if (policy === 'adp' && !noProg && plan.policy === 'off') planned.policy = 'off'
   // The warm-up ramp and the prescription snap to the exercise's own increment (1.25 kg
   // plates exist), not the unit default; a timed exercise's `inc` is seconds, so it keeps the
@@ -133,15 +139,19 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   // A deload week of your own (lib/deload-cycle.js), with no programme running: fewer work sets,
   // the weight and reps where they were, and the entry kept out of progression. Only a lifting
   // exercise of a routine; a timed hold or cardio trains as usual.
-  const iso = stored?.active?.d || todayISO()
-  const cycle = !noProg && !slot && !!routine && modeOf(cfg) === 'reps' && !(Array.isArray(cfg.pyramid) && cfg.pyramid.length)
-    && isDeloadDay(stored, iso, !!programmeStatus(stored, iso)?.current)
+  const limit = plan.policy === 'adp' && cycle ? adpOpeningLimit(st, cfg) : Infinity
+  const compatibleDeload = cycle && plan.policy === 'adp' && stored.lastFrom === 'compatible'
   if (cycle) {
-    const lastW = sessionsFor(st, cfg.id, cfg, routine?.id).filter(x => x.mode === 'reps').at(-1)?.weight
+    const lastW = compatibleDeload
+      ? adpFactualBaseline(adpHistoryView(native, cfg, planned, { shared: true }), cfg)?.weight
+      : sessionsFor(st, cfg.id, cfg, routine?.id).filter(x => x.mode === 'reps').at(-1)?.weight
+    const weight = [compatibleDeload ? lastW : lastW > 0 ? lastW : null,
+      (compatibleDeload ? plan.kind === 'first' : plan.kind !== 'up') ? plan.weight : null, cfg.weight > 0 ? cfg.weight : null]
+      .find(w => w != null && (limit === Infinity || w < limit))
     const n = deloadSets(cfg.sets)
     plan = {
       policy: plan.policy, kind: 'deloadweek', sets: n,
-      ...(lastW > 0 ? { weight: lastW } : plan.weight != null && plan.kind !== 'up' ? { weight: plan.weight } : cfg.weight > 0 ? { weight: cfg.weight } : {}),
+      ...(weight != null ? { weight } : {}),
       ...(cfg.reps > 0 ? { reps: cfg.reps } : {}),
       why: ['Deload week: {0} of {1} sets, same weight. Lighter on purpose.', n, Math.max(1, cfg.sets || 1)],
       prog: { deload: true },
@@ -175,9 +185,10 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   const owned = modeOf(cfg) === 'reps' && !decided ? ownedWeightsFor(st, cfg) : null
   // With no eligible ADP anchor, another set's load or the global remembered
   // load is not a baseline. Open at the plan's own numbers for manual entry.
-  const seed = plan.policy === 'adp' && plan.kind === 'first' && plan.weight == null
-    ? { ...st, workouts: [], exWeights: {} } : st
-  const built = rowsOnOwned(applyPrescription(buildSets(seed, warmCarry || block ? { ...rowCfg, warmupSets: 0 } : rowCfg, buildOpts), plan, ramp, barFloor(st, cfg.id), isAssisted(cfg)), owned)
+  const manual = plan.policy === 'adp' && plan.weight == null && (plan.kind === 'first' || compatibleDeload || limit < Infinity)
+  const seed = manual ? { ...st, workouts: [], exWeights: {} } : st
+  const openingCfg = manual && cfg.weight > 0 ? { ...rowCfg, weight: 0 } : rowCfg
+  const built = rowsOnOwned(applyPrescription(buildSets(seed, warmCarry || block ? { ...openingCfg, warmupSets: 0 } : openingCfg, buildOpts), plan, ramp, barFloor(st, cfg.id), isAssisted(cfg)), owned)
   const rows = backoffStep ? applyBackoff(built, backoffStep) : built
   const shaped = applyIntensifierPlan(rows, cfg, dropGrid(st, cfg))
   const sets = warmCarry ? withCarriedWarmups(shaped, warmCarry, modeOf(cfg), cfg, ramp, barFloor(st, cfg.id))
@@ -190,6 +201,7 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   // The target says what the rows open at, so it sits on the same rack (rowsOnOwned above).
   if (owned && plan.weight > 0) plan = { ...plan, weight: ownedFloor(owned, plan.weight) }
   if (plan.weight != null) target.weight = plan.weight
+  else if (manual && cfg.weight > 0) target.weight = 0
   if (plan.reps != null) target.reps = plan.reps
   if (plan.sec != null) target.sec = plan.sec
   if (plan.sets != null) target.sets = plan.sets

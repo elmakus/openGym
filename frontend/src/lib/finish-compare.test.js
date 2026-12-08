@@ -3,6 +3,8 @@ import { finishCompare, trendOf, holdTrendOf } from './finish-compare.js'
 import { buildCombinedEntries } from './session-merge.js'
 import { buildCompletedWorkout } from './finish-workout.js'
 import { syncSideAggregate } from './workout-model.js'
+import { addDeload } from './deload-cycle.js'
+import { estimatedOpeningLoad } from './reps-forecast.ts'
 
 const set = (w, r, extra = {}) => ({ w, r, done: true, ...extra })
 const routine = { id: 'r1', name: 'A', prog: 'linear', ex: [{ id: 'bench', sets: 3, reps: 5, weight: 60, mode: 'reps' }] }
@@ -26,6 +28,130 @@ describe('last time and next time on the finish summary (#324)', () => {
     expect(row.next).toBeTruthy()
     expect(row.next.w).toBeGreaterThanOrEqual(60)
   })
+  it('compares ADP with compatible earlier work, not the newest different rep range', () => {
+    const cfg = { id: '0025', mode: 'reps', sets: 2, reps: 10, repsMin: 6, weight: 0, inc: 2.5, prog: 'adp' }
+    const A = { id: 'A', ex: [cfg] }
+    const save = (d, min, max, sets) => ({ id: d, d, start: Date.parse(d + 'T10:00:00Z'), routineIds: ['A'], entries: [{
+      id: cfg.id, rid: 'A', target: { ...cfg, reps: max, repsMin: min },
+      planned: { ...cfg, policy: 'adp', first: true, reps: max, repsMin: min }, sets,
+    }] })
+    const old = save('2026-12-01', 6, 10, [set(20, 8)])
+    const incompatible = save('2026-12-03', 8, 12, [set(25, 12)])
+    const now = save('2026-12-05', 6, 10, [set(20, 9)])
+    const S = { unit: 'kg', lastFrom: 'compatible', routines: [A], workouts: [old, incompatible, now] }
+    expect(finishCompare(S, now)[0]).toMatchObject({ last: [{ w: 20, r: 8 }], trend: 1 })
+    expect(finishCompare({ ...S, workouts: [incompatible, now] }, now)[0]).toMatchObject({ last: null, trend: null })
+  })
+
+  it('excludes saved native deloads from compatible Last, Start and Forecast', () => {
+    const cfg = { id: '0025', mode: 'reps', sets: 3, reps: 10, repsMin: 6, weight: 0, inc: 2.5, prog: 'adp' }
+    const A = { id: 'A', ex: [cfg] }
+    const S = { unit: 'kg', lastFrom: 'compatible', startFrom: 'plan', weekStart: 1, routines: [A], workouts: [] }
+    const save = (d, weight, reps, deload = false) => {
+      const start = Date.parse(d + 'T10:00:00Z')
+      S.active = { d, start }
+      const { entries } = buildCombinedEntries(S, ['A'])
+      if (deload) expect(entries[0]).toMatchObject({ noProg: true, plan: { kind: 'deloadweek' } })
+      Object.assign(entries[0].sets[0], set(weight, reps))
+      const w = buildCompletedWorkout({ id: d, d, start, routineIds: ['A'], entries }, { end: start + 60000 })
+      S.workouts.push(w)
+      return w
+    }
+    save('2026-11-23', 50, 8)
+    save('2026-11-25', 50, 8)
+    addDeload(S, '2026-11-30')
+    const light = save('2026-12-02', 30, 8, true)
+    expect(light.entries[0].noProg).toBe(true)
+    expect(light.excludeFromProgression).toBe(true)
+    S.active = { d: '2026-12-07', start: Date.UTC(2026, 11, 7, 10) }
+    expect(buildCombinedEntries(S, ['A']).entries[0].sets[0].w).toBe(50)
+    expect(estimatedOpeningLoad(S, cfg, 8)).toBeCloseTo(50, 8)
+    const today = save('2026-12-07', 50, 9)
+    expect(finishCompare(S, today)[0]).toMatchObject({ last: [{ w: 50, r: 8 }], today: [{ w: 50, r: 9 }], trend: 1 })
+  })
+
+  it('preserves proven zero assistance in a native deload without inventing missing zero', () => {
+    const cfg = { id: '0017', mode: 'reps', prog: 'adp', sets: 2, reps: 10, repsMin: 6, weight: 0, inc: 2.5 }
+    const S = { unit: 'kg', lastFrom: 'compatible', startFrom: 'plan', weekStart: 1, routines: [{ id: 'A', ex: [cfg] }], workouts: [] }
+    const start = d => {
+      S.active = { id: d, d, start: Date.parse(d + 'T10:00:00Z'), adpBw: 80, bw: 80, routineIds: ['A'] }
+      S.active.entries = buildCombinedEntries(S, ['A']).entries
+      return S.active.entries[0]
+    }
+    const e = start('2026-11-25')
+    e.sets.forEach(row => Object.assign(row, set(0, 10, { adpZero: true })))
+    const w = buildCompletedWorkout(S.active, { end: S.active.start + 60000 })
+    S.workouts.push(w)
+    expect(start('2026-12-02').sets).toHaveLength(3)
+    addDeload(S, '2026-11-30')
+    const light = start('2026-12-02')
+    expect(light).toMatchObject({ noProg: true, plan: { kind: 'deloadweek', weight: 0 }, sets: [{ w: 0, r: 10, adpZero: true }] })
+    expect(finishCompare(S, w)[0].next).toMatchObject({ w: 0, sets: 1 })
+    S.workouts = []
+    const missing = start('2026-12-02')
+    expect(missing.plan.weight).toBeUndefined()
+    expect(missing.sets[0].adpZero).toBeUndefined()
+  })
+
+  it('ignores an accidental unequal pair when opening a native deload', () => {
+    const cfg = { id: '3359', mode: 'reps', side: true, prog: 'adp', sets: 2, reps: 20, repsMin: 12, weight: 0, inc: 2.5 }
+    const S = { unit: 'kg', lastFrom: 'compatible', startFrom: 'plan', weekStart: 1, routines: [{ id: 'A', ex: [cfg] }], workouts: [] }
+    const start = d => {
+      S.active = { id: d, d, start: Date.parse(d + 'T10:00:00Z'), routineIds: ['A'] }
+      S.active.entries = buildCombinedEntries(S, ['A']).entries
+      return S.active.entries[0]
+    }
+    for (const [d, l, r] of [['2026-11-23', 20, 20], ['2026-11-25', 30, 35]]) {
+      const e = start(d)
+      e.sets[0] = syncSideAggregate({ ...e.sets[0], adpAnchor: true, sides: { L: set(l, 8), R: set(r, 8) } })
+      S.workouts.push(buildCompletedWorkout(S.active, { end: S.active.start + 60000 }))
+    }
+    expect(start('2026-12-02').sets[0].w).toBe(20)
+    addDeload(S, '2026-11-30')
+    expect(start('2026-12-02').sets[0]).toMatchObject({ sides: { L: { w: 20 }, R: { w: 20 } } })
+    S.workouts.shift()
+    const missing = start('2026-12-02')
+    expect(missing.plan.weight).toBeUndefined()
+    expect(missing.sets[0].w).toBe(0)
+  })
+
+  it('uses eligible alias history and excludes a newer unequal first anchor from Last time', () => {
+    const cfg = { id: '3359', mode: 'reps', side: true, sets: 2, reps: 20, repsMin: 12, weight: 0, prog: 'adp' }
+    const pair = (L, R, extra = {}) => syncSideAggregate({ sides: { L, R }, ...extra })
+    const save = (id, d, sets) => ({ id: d, d, routineIds: ['A'], entries: [{
+      id, rid: 'A', target: cfg, planned: { ...cfg, policy: 'adp', first: true }, sets,
+    }] })
+    const old = save('1066', '2026-12-01', [pair(set(20, 8), set(20, 7))])
+    const unequal = save(cfg.id, '2026-12-02', [
+      pair(set(30, 8), set(35, 9), { adpAnchor: true }), pair(set(40, 8), set(40, 9)),
+    ])
+    const now = save(cfg.id, '2026-12-03', [pair(set(20, 9), set(20, 8))])
+    const S = { unit: 'kg', lastFrom: 'compatible', routines: [{ id: 'A', ex: [cfg] }], workouts: [old, unequal, now] }
+    expect.soft(finishCompare(S, now)[0]).toMatchObject({ last: [{ w: 20, r: 15 }], trend: 1 })
+    expect(finishCompare({ ...S, workouts: [unequal, now] }, now)[0]).toMatchObject({ last: null, trend: null })
+  })
+
+  it.each([
+    [20, 10, 30, 2, 22.5, 'up'],
+    [20, 10, 30, 7, 30, 'up'],
+    [30, 8, 30, 6, 30, 'hold'],
+    [30, 5, 25, 8, 27.5, 'down'],
+  ])('describes next starting load from actual first %i×%i and later %i×%i', (firstW, firstR, laterW, laterR, next, kind) => {
+    const cfg = { id: '0025', mode: 'reps', sets: 2, reps: 10, repsMin: 6, weight: 0, inc: 2.5, prog: 'adp' }
+    const routine = { id: 'A', ex: [cfg] }
+    const now = { id: 'w', d: '2026-12-07', start: 1, routineIds: ['A'], entries: [{
+      id: cfg.id, rid: 'A', target: cfg, planned: { ...cfg, policy: 'adp', first: true },
+      sets: [set(firstW, firstR), set(laterW, laterR)],
+    }] }
+    const S = { unit: 'kg', lastFrom: 'compatible', routines: [routine], workouts: [now] }
+    const before = structuredClone(S)
+    expect(finishCompare(S, now)[0]).toMatchObject({
+      today: [{ w: firstW, r: firstR }, { w: laterW, r: laterR }], next: { w: next, kind },
+    })
+    expect(buildCombinedEntries(S, ['A']).entries[0].sets[0].w).toBe(next)
+    expect(S).toEqual(before)
+  })
+
   it('predicts the next combined workout using the whole-session planned position', () => {
     const a = { id: 'A', ex: [{ id: '0031', sets: 1, reps: 10, weight: 20 }] }
     const b = { id: 'B', ex: [{ id: '0025', sets: 3, reps: 12, repsMin: 8, weight: 45, prog: 'adp' }] }
@@ -58,7 +184,7 @@ describe('last time and next time on the finish summary (#324)', () => {
     expect(now.entries).toMatchObject([{ id: bench.id, rid: 'A', planned: { first: false } }])
     expect(buildCombinedEntries(S, now.routineIds).entries.map(e => e.sets[0].w)).toEqual([82.5, 52.5, 20])
     expect(finishCompare(S, now)).toEqual([{
-      id: bench.id, today: [{ w: 50, r: 8 }], last: [{ w: 80, r: firstReps }], trend: -1,
+      id: bench.id, today: [{ w: 50, r: 8 }], last: null, trend: null,
       next: { w: 52.5, r: 8, sets: 1, kind: 'up' },
     }])
   })
@@ -105,7 +231,7 @@ describe('last time and next time on the finish summary (#324)', () => {
   })
   it.each([
     { leftReps: 10, rightWeight: 25, planWeight: 0, opening: [0, 0], hint: null },
-    { leftReps: 10, rightWeight: 25, opening: [20, 20], hint: { w: 20, r: 24, sets: 2, kind: 'down' } },
+    { leftReps: 10, rightWeight: 25, opening: [20, 20], hint: { w: 20, r: 24, sets: 2, kind: null } },
     { leftReps: 12, rightWeight: 20, opening: [22.5, 22.5], hint: { w: 22.5, r: 24, sets: 2, kind: 'up' } },
   ])('shows the known next load or leaves it for manual entry ($opening)', ({ leftReps, rightWeight, planWeight = 20, opening, hint }) => {
     const cfg = { id: '0007', mode: 'reps', sets: 2, reps: 24, repsMin: 16, weight: planWeight, inc: 2.5, prog: 'adp', side: true }

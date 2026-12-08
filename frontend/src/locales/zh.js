@@ -1,5 +1,6 @@
 // Simplified Chinese UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Exercise technique": "动作技巧",
   "Structure locked": "训练结构已锁定",
   "Structure unlocked": "训练结构已解锁",
   "Unlock workout structure": "解锁训练结构",

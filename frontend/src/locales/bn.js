@@ -1,5 +1,6 @@
 // Bengali UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Exercise technique": "ব্যায়ামের কৌশল",
   "Structure locked": "ওয়ার্কআউটের কাঠামো লক করা আছে",
   "Structure unlocked": "ওয়ার্কআউটের কাঠামো আনলক করা আছে",
   "Unlock workout structure": "ওয়ার্কআউটের কাঠামো আনলক করুন",

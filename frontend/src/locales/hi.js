@@ -1,5 +1,6 @@
 // Hindi UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Exercise technique": "व्यायाम तकनीक",
   "Structure locked": "वर्कआउट की संरचना लॉक है",
   "Structure unlocked": "वर्कआउट की संरचना अनलॉक है",
   "Unlock workout structure": "वर्कआउट की संरचना अनलॉक करें",

@@ -1,5 +1,6 @@
 // Indonesian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Exercise technique": "Teknik latihan",
   "Structure locked": "Struktur latihan terkunci",
   "Structure unlocked": "Struktur latihan tidak terkunci",
   "Unlock workout structure": "Buka kunci struktur latihan",

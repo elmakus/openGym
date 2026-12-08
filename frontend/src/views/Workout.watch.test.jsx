@@ -239,11 +239,11 @@ describe('hidden reps in the mounted workout', () => {
       const event = liveActionEvent('rUp', state())
       expect(event).toMatchObject({ sid: row().sid })
       if (repeated) expect(event).not.toHaveProperty('forecast')
-      else expect(event).toMatchObject({ forecast: { r: 14, w: 60, unit: 'kg' } })
+      else expect(event).toMatchObject({ forecast: { r: 12, w: 60, unit: 'kg' } })
       act(() => useStore.getState().update(s => { s.workouts = [] }))
       act(() => applyLiveEvents([event], useStore.getState))
     }
-    const expected = repeated ? 8 : 14
+    const expected = repeated ? 8 : 12
     expect(reps().value).toBe(String(expected))
     expect(row()).toMatchObject({ w: 60, r: expected, done: false, repEntered: { set: true } })
     if (repeated) expect(state().active.entries[1].sets[0]).toMatchObject({ r: 8, done: false })
@@ -273,9 +273,9 @@ describe('hidden reps in the mounted workout', () => {
       })
     }))
     step()
-    expect(reps().value).toBe(surface === 'phone' ? '14' : '8')
+    expect(reps().value).toBe(surface === 'phone' ? '12' : '8')
     toggle(); toggle()
-    expect(reps().value).toBe(surface === 'phone' ? '14' : '8')
+    expect(reps().value).toBe(surface === 'phone' ? '12' : '8')
   })
 
   it.each([

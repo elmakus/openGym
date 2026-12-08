@@ -1,5 +1,6 @@
 // Czech UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Exercise technique": "Technika provedení",
   "Structure locked": "Struktura uzamčena",
   "Structure unlocked": "Struktura odemčena",
   "Unlock workout structure": "Odemknout strukturu tréninku",

@@ -284,7 +284,7 @@ describe('an accepted deload week', () => {
     expect(reps().value).toBe('')
     expect(estimatedRepsForRow(state(), 1, 0)).toBeNull()
     act(() => markers()[0].querySelector('button').click()) // Undo the ordinary lift's manual exclusion.
-    expect.soft(estimatedRepsForRow(state(), 1, 0)).toBe(14)
+    expect.soft(estimatedRepsForRow(state(), 1, 0)).toBe(12)
     logTwoReps()
     expect.soft(added().sets[1]).toMatchObject({ w: 50, r: 6 })
   })

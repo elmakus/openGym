@@ -3,16 +3,17 @@ import { isPyramid } from './pyramid.js'
 import { bodyLoadOf, bodyweightForAdp, recordedAdpBw } from './bw-load.js'
 import { profileUnit } from './ex-unit.js'
 import { usesBands, setBandsOf } from './bands.js'
-import { entryAs, entryDbLoad, isBellEx } from './dumbbells.js'
-import { exerciseOf, isAssisted, isBuiltinEx, isLoadedEq } from './exercises.js'
-import { entryExcluded, isBw, isPerSide, repStep, sideReps, workoutAt } from './history.js'
+import { dbLoadFor, entryAs, entryDbLoad, isBellEx } from './dumbbells.js'
+import { canonicalExId, exerciseOf, isAssisted, isBuiltinEx, isLoadedEq } from './exercises.js'
+import { adpOverridden, entryExcluded, isBw, isPerSide, repStep, sideReps, workoutAt } from './history.js'
 import { isSideSet, isWarmupRow, modeForSet } from './workout-model.js'
-import { estimateRepsAtLoad } from './nuzzo.ts'
-import type { Entry, SetRow, State, Workout } from '../types/model.ts'
+import { estimateRepsAtLoad, nuzzoFraction } from './nuzzo.ts'
+import type { Entry, RoutineSlot, SetRow, State, Workout } from '../types/model.ts'
 
 type Side = 'L' | 'R'
 const isSideKey = (k: string): k is Side => k === 'L' || k === 'R'
 interface CatalogueEx { eq?: unknown; n?: unknown }
+type Exposure = Partial<Pick<Workout, 'id' | 'd' | 'start' | 'pausedMs' | 'bw' | 'adpBw'>>
 
 const DAY = 86400000
 const cfgOf = (entry: Entry) => ({ ...entry.target, id: entry.id })
@@ -50,13 +51,13 @@ export function loadMode(entry: Entry, ex: CatalogueEx, value: SetRow) {
 }
 
 // The native workout clock advances start by the accumulated pause time.
-export function forecastStart(workout: Workout): number {
+export function forecastStart(workout: Exposure): number {
   const paused = typeof workout.pausedMs === 'number' && Number.isFinite(workout.pausedMs) ? Math.max(0, workout.pausedMs) : 0
   return workoutAt(workout) - paused
 }
 
 // Reuse the native prior-only lookup; frozen ADP evidence (including unknown) wins.
-export function priorBodyweight(S: State, workout: Workout): number | null {
+export function priorBodyweight(S: State, workout: Exposure): number | null {
   const bw = Object.hasOwn(workout, 'adpBw')
     ? recordedAdpBw(workout, profileUnit(S))
     : bodyweightForAdp(Number.isFinite(workout.start) ? { ...workout, start: forecastStart(workout) } : workout, S)
@@ -75,7 +76,7 @@ function effectiveLoad(S: State, workout: Workout, value: SetRow, mode: string) 
 }
 
 function uniqueEntry(workout: Workout, id: string) {
-  const matches = workout.entries?.filter(e => exerciseOf(e?.id)?.id === id)
+  const matches = workout.entries?.filter(e => canonicalExId(e?.id) === id)
   return matches?.length === 1 ? matches[0] : undefined
 }
 
@@ -88,7 +89,7 @@ function currentForecastRow(S: State, entryIndex: number, rowIndex: number, side
   const row = entry?.sets?.[rowIndex]
   const ex = exerciseOf(entry?.id)
   if (!active || !entry || !row || !ex?.id || entryExcluded(active, entry) || active.editingWorkoutId || active.backfill) return null
-  if (uniqueEntry(active, ex.id) !== entry) return null
+  if (uniqueEntry(active, canonicalExId(entry.id)) !== entry) return null
   const value = side ? row.sides?.[side] : row
   if (!value || value.done || isSideSet(row) !== !!side || hasBands(S, entry, row, value)) return null
   const ordinal = ordinaryRows(entry).indexOf(row)
@@ -101,7 +102,7 @@ function currentForecastRow(S: State, entryIndex: number, rowIndex: number, side
   const load = effectiveLoad(S, active, value, mode)
   const meaning = entryDbLoad(entry)
   if (load === null || (meaning !== 'as' && !isBellEx(ex))) return null
-  return { active, entry, ex, value, ordinal, mode, at, load, meaning }
+  return { active, entry, ex, id: canonicalExId(entry.id), value, ordinal, mode, at, load, meaning }
 }
 
 // History selected the count at the tap. Only the current row and captured load matter on replay.
@@ -110,48 +111,100 @@ export function canReplayRepForecast(S: State, entryIndex: number, rowIndex: num
     currentForecastRow(S, entryIndex, rowIndex, key === 'set' ? null : key)?.value.w === load)
 }
 
+interface ForecastHistory {
+  active: Exposure
+  ex: CatalogueEx
+  id: string
+  ordinal: number
+  mode: string
+  at: number
+  meaning: string
+}
+
+function observations(S: State, { active, ex, id, ordinal, mode, at, meaning }: ForecastHistory,
+  side: Side | 'pair' | null, forOpening = false) {
+  const sessions = (S.workouts || []).filter(w => (active.id == null || w.id !== active.id) &&
+    workoutAt(w) < at && workoutAt(w) >= at - 42 * DAY).sort((a, b) => workoutAt(b) - workoutAt(a))
+  const out: { reps: number; load: number }[] = []
+  for (const w of sessions) {
+    const old = uniqueEntry(w, id)
+    if (!old || entryExcluded(w, old)) continue
+    if (forOpening && adpOverridden(old)) continue
+    const oldMeaning = entryDbLoad(old)
+    if (oldMeaning !== meaning && (oldMeaning === 'as' || meaning === 'as')) continue
+    const rows = ordinaryRows(entryAs(old, meaning))
+    const prior = (forOpening && rows.find(row => row.adpAnchor === true && row.done === true)) || rows[ordinal]
+    if (!prior || isSideSet(prior) !== !!side) continue
+    if (typeof w.end === 'number' && w.end > at) continue
+    const sides = prior.sides
+    const values = side === 'pair' ? [sides?.L, sides?.R] : [side ? sides?.[side] : prior]
+    const actual = values[0]
+    if (!actual || (side === 'pair' && sides?.L.w !== sides?.R.w)) continue
+    const valid = values.every((value): value is SetRow & { r: number } => {
+      if (!value || value.done !== true || value.adpUnverified === true || typeof value.r !== 'number' ||
+        !Number.isFinite(value.r) || value.r <= 0 || hasBands({}, old, prior, value) || loadMode(old, ex, value) !== mode) return false
+      const completedAt = Number.isFinite(value.at) ? value.at : prior.at
+      if (typeof completedAt === 'number' && completedAt > at) return false
+      // Legacy reveal estimates tolerate unmarked zero; an opening load needs proof.
+      return value.w !== 0 || value.adpZero === true || (!forOpening && old.planned?.policy !== 'adp')
+    })
+    if (!valid) continue
+    const combined = !side && isPerSide(old.target)
+    if (combined && forOpening) continue
+    const reps = combined ? sideReps(actual.r) : Math.min(...values.map(value => value.r))
+    if (combined && !Number.isInteger(reps)) continue
+    const load = effectiveLoad(S, w, actual, mode)
+    if (load === null) continue
+    out.push({ reps, load })
+    if (out.length === 3) break
+  }
+  return out
+}
+
+function forecastMedian(estimates: (number | null)[]) {
+  const [low, middle, high] = estimates.filter((v): v is number => Number.isFinite(v)).sort((a, b) => a - b)
+  if (low === undefined || middle === undefined) return null
+  return high === undefined ? (low + middle) / 2 : middle
+}
+
 // Read-only estimate for one unfinished ordinary row, in the profile's stored weight unit.
 // Callers keep the existing seed when the result is null.
 export function estimatedRepsForRow(S: State, entryIndex: number, rowIndex: number, side: Side | null = null): number | null {
   const current = currentForecastRow(S, entryIndex, rowIndex, side)
   if (!current) return null
-  const { active, entry, ex, ordinal, mode, at, load, meaning } = current
+  const { entry, ex, mode, load } = current
   const curve = curveFor(ex)
-  const sessions = (S.workouts || []).filter(w => (active.id == null || w.id !== active.id) &&
-    workoutAt(w) < at && workoutAt(w) >= at - 42 * DAY).sort((a, b) => workoutAt(b) - workoutAt(a))
-  const estimates: (number | null)[] = []
-  for (const w of sessions) {
-    const old = uniqueEntry(w, ex.id)
-    if (!old || entryExcluded(w, old)) continue
-    const oldMeaning = entryDbLoad(old)
-    if (oldMeaning !== meaning && (oldMeaning === 'as' || meaning === 'as')) continue
-    const prior = ordinaryRows(entryAs(old, meaning))[ordinal]
-    if (!prior || isSideSet(prior) !== !!side) continue
-    const actual = side ? prior.sides?.[side] : prior
-    if (!actual) continue
-    // Native ADP proof (progression.js validLoad): an unverified log is never factual, and an ADP
-    // zero without its explicit-edit stamp is a missing load, not a measured one. Legacy rows from
-    // before ADP carry no plan and stay valid.
-    const completedAt = Number.isFinite(actual.at) ? actual.at : prior.at
-    if (actual.adpUnverified === true || (typeof completedAt === 'number' && completedAt > at) || (typeof w.end === 'number' && w.end > at)) continue
-    if (actual.w === 0 && actual.adpZero !== true && old.planned?.policy === 'adp') continue
-    if (actual.done !== true || typeof actual.r !== 'number' || !Number.isFinite(actual.r) || actual.r <= 0 || hasBands({}, old, prior, actual) || loadMode(old, ex, actual) !== mode) continue
-    const combined = !side && isPerSide(old.target)
-    const reps = combined ? sideReps(actual.r) : actual.r
-    if (combined && !Number.isInteger(reps)) continue
-    const oldLoad = effectiveLoad(S, w, actual, mode)
-    if (oldLoad === null) continue
-    const estimate = mode === 'bodyweight' ? reps + 2 : estimateRepsAtLoad(reps, oldLoad, load, curve)
-    estimates.push(estimate)
-    if (estimates.length === 3) break
-  }
-  const valid = estimates.filter((v): v is number => Number.isFinite(v)).sort((a, b) => a - b)
-  const [low, middle, high] = valid
-  if (low === undefined || middle === undefined) return null
-  const median = high === undefined ? (low + middle) / 2 : middle
+  const capacity = forecastMedian(observations(S, current, side).map(old =>
+    mode === 'bodyweight' ? old.reps + 2 : estimateRepsAtLoad(old.reps, old.load, load, curve)))
+  if (capacity === null || capacity <= 2) return null
   // The inverse and forward interpolations can undershoot a half by 6.7e-15 reps.
-  const count = Math.round(median + 32 * Number.EPSILON)
-  return side ? count : count * repStep(entry.target)
+  const count = Math.round(capacity - 2 + 32 * Number.EPSILON)
+  return count > 0 ? count * (side ? 1 : repStep(entry.target)) : null
+}
+
+/** Unrounded opening load for the first ordinary set, in the unit the plan is being built in. */
+export function estimatedOpeningLoad(S: State, target: RoutineSlot, targetReps: number): number | null {
+  const active = S.active ?? { start: Date.now() }
+  const at = forecastStart(active)
+  const id = canonicalExId(target.id)
+  const ex = exerciseOf(id)
+  if (!ex || !Number.isFinite(at)) return null
+  const meaning = dbLoadFor(S, target)
+  if (meaning !== 'as' && !isBellEx(ex)) return null
+  const mode = loadMode({ id: target.id, target, sets: [] }, ex, {})
+  if (!mode || mode === 'bodyweight') return null
+  const bw = mode === 'external' ? null : priorBodyweight(S, active)
+  if (mode !== 'external' && bw === null) return null
+  const curve = curveFor(ex)
+  const fraction = nuzzoFraction(targetReps + 2, curve)
+  if (fraction === null) return null
+  const load = forecastMedian(observations(S, { active, ex, id, ordinal: 0, mode, at, meaning }, isPerSide(target) ? 'pair' : null, true)
+    .map(old => {
+      const previous = nuzzoFraction(old.reps + 2, curve)
+      return previous === null ? null : old.load * (fraction / previous)
+    }))
+  if (load === null || !Number.isFinite(load) || load <= 0) return null
+  return bw === null ? load : mode === 'assisted' ? bw - load : load - bw
 }
 
 // A widget has only one count and one load. Do not invent a split it cannot represent.

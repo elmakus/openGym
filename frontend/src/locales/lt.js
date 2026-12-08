@@ -1,5 +1,6 @@
 // Lithuanian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  "Exercise technique": "Pratimo technika",
   "Structure locked": "Struktūra užrakinta",
   "Structure unlocked": "Struktūra atrakinta",
   "Unlock workout structure": "Atrakinti treniruotės struktūrą",
