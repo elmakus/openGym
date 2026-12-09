@@ -2,7 +2,7 @@
 
 A non-commercial fork of [DuarteSantos8/openGym](https://github.com/DuarteSantos8/openGym). This file describes differences and potential extensions, not the complete feature list of upstream openGym. See [README](README.md), [upstream roadmap](ROADMAP.md), [upstream changelog](CHANGELOG.md), and [license](LICENSE) / [media notices](NOTICE.md).
 
-## Available in Personal 33
+## Previously released in Personal 33
 
 [Personal 33](https://github.com/elmakus/openGym/releases/tag/personal-33) is a signed Android release based on upstream v1.4.6, with matching server images published from commit `026afc9eb`. The final technical review and [Tests run 47978525929](https://github.com/elmakus/openGym/actions/runs/47978525929) passed. The separate Personal package (`ch.duartesantos.opengym.personal`) retains its signing identity and uses versionCode 33. Native Garmin Vivoactive 6 runtime verification remains deferred; static checks and protocol-model tests are not device verification. Install the matching phone and server versions together after making a backup.
 
@@ -29,9 +29,9 @@ The personal release targets Android, web and the matching server. Native watch 
 | Autoregulated Double Progression (ADP) | First-working-set-based load adjustment and next-session progression. Released in [personal-25](https://github.com/elmakus/openGym/releases/tag/personal-25) for Android; matching server images published. The matching Personal-25 server version was deployed; physical Garmin verification remains pending. |
 | Estimated reps to failure | Extends Hide suggested reps: the first +/− tap on an eligible hidden reps field reveals an editable estimate for the current load, using comparable logged work sets, a fixed assumed two-rep reserve and the Nuzzo load–reps model. No new menu or setting, actual effort monitoring, or change to ADP. Released in [personal-27](https://github.com/elmakus/openGym/releases/tag/personal-27) for Android; matching server images published, coordinated rollout and physical Garmin verification pending. Inspired by [sphr2k's load forecast](https://github.com/sphr2k/openGym/blob/main/frontend/src/lib/progression.js#L579). |
 
-## Unreleased candidate — Q1–Q80
+## Available in Personal 35 — Q1–Q80
 
-Implemented against fork base `0e1fcc1642` in commit `b1cca59cdc`. The final local frontend, API, Android debug-build and independent audit gates passed on that exact implementation; the additional Neon comparison was waived by the owner. Not yet a signed release or deployed. The released Personal 33 inventory above remains historical release evidence.
+[Personal 35](https://github.com/elmakus/openGym/releases/tag/personal-35) is the signed Android release of commit `d7d5c659f6` (implementation `b1cca59cdc`), with matching server images. [Tests run 48428905096](https://github.com/elmakus/openGym/actions/runs/48428905096), [Docker publication](https://github.com/elmakus/openGym/actions/runs/48428905407) and [Android publication](https://github.com/elmakus/openGym/actions/runs/48430174458) passed. The package and signing identity are unchanged; versionCode is 35. The APK checksum and signature and both server image revisions were independently verified. Production deployment and physical-device verification are not implied by publication. The Personal 33 inventory above is historical release evidence.
 
 Paths below are relative to `frontend/src/` unless explicitly rooted elsewhere. The named tests are representative regression entry points, not a replacement for the full native and Personal test projects. Shared files intentionally occur in several rows: a feature reversal must review those dependencies rather than revert the entire file.
 
@@ -52,7 +52,7 @@ Paths below are relative to `frontend/src/` unless explicitly rooted elsewhere. 
 | Other unused entry points and profile choices | UI/configuration/usage | `views/Settings.jsx`, `views/settings-pages.js`, `lib/integrations.js`, `lib/tour.js`, `views/Home.jsx`, `views/Plan.jsx`, `views/History.jsx`, `components/StartSheets.jsx`, `components/Tour.jsx`. Prefer existing settings and simple hiding; keep backup, export, existing history, native import parsing and programme/backfill code. No forced engine override for Your plan/Compatible workouts; verify profile configuration before rollout. Tests: `unit-b.personal.test.jsx`, `views/settings-pages.test.jsx`, `views/Settings.startfrom.test.jsx`, `sheets.backfill.test.jsx`. |
 | Build identity and documentation | Maintenance | `lib/personal-build.ts`, `frontend/vite.config.js`, `test-native-build.js`, localizations, `docs/WATCH_SYNC.md`, `docs/GARMIN.md`, `docs/WEAR_OS.md`. Keep the existing Personal identity; native reference tests run without the Personal behavior. Shared suites are run in both projects where behavior differs. Restore matching docs, translations, test expectations and generated API reference with any source change; do not change package identity, signing or the SDK merely to restore a feature. |
 
-### Maintenance of this candidate
+### Maintenance of this release
 
 Normal Android Cards/List/Compact is the personal usage scope. Browser use is excluded; retain native web and shared frontend code without dedicated Personal browser fixes, hiding or blocking. Personal notification actions, Home Screen widget logging, Focus, Tempo Guide, effort logging, keyboard logging and watch logging are excluded, whether or not native code is reachable. Preserve shared data integrity, ordinary sync, safe forward upgrade and native reference behavior. Do not develop dedicated Personal support for excluded workflows.
 
