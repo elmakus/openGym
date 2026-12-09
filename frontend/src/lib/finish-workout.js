@@ -8,6 +8,7 @@ import { is1RMRecord } from './onerm.js'
 import { entryDbLoad } from './dumbbells.js'
 import { cleanBrand } from './gym-split.js'
 import { taggedAdpBw } from '../../../api/weight-units.js'
+import { PERSONAL_BUILD } from './personal-build.ts'
 
 // planSec is live-session bookkeeping: a hold displaced before it finished puts its plan aside so
 // the row still knows what it is asking for (Workout.startTimed). A finished session keeps only
@@ -165,6 +166,7 @@ export function buildCompletedWorkout(active, { end = Date.now(), prs = [], snap
       // target the prescription moved — how the next session tells an edited plan (#275).
       ...(entry.planned ? { planned: entry.planned.policy === 'adp' && entry.sessionTarget
         ? { ...entry.planned, sessionTarget: true } : entry.planned } : {}),
+      ...(Object.hasOwn(entry, 'adpFirstSid') ? { adpFirstSid: entry.adpFirstSid } : {}),
       // The superset the exercise was done in, so the history can show the pairing. Without it
       // the workout forgot at finish what it had been all session.
       ...(entry.sg ? { sg: entry.sg } : {}),
@@ -219,6 +221,7 @@ export function buildCompletedWorkout(active, { end = Date.now(), prs = [], snap
   const omitted = canDefer ? adpDeferred : Array.isArray(active.adpDeferred) ? active.adpDeferred : []
   const allNoProg = entries.length > 0 && entries.every(e => e.noProg === true)
     && (active.noProg === true || omitted.every(e => e?.rowRemoval || e?.noProg === true))
+  const pauses = PERSONAL_BUILD && canDefer ? pauseSpans(active, stopAt(active, end)) : []
 
   return {
     id: active.id,
@@ -226,6 +229,8 @@ export function buildCompletedWorkout(active, { end = Date.now(), prs = [], snap
     start: active.start,
     // Finished while paused (#976): it ended at the pause, not while it sat waiting.
     end: stopAt(active, end),
+    ...(pauses.length ? { pauses } : {}),
+    ...(PERSONAL_BUILD && canDefer && Array.isArray(active.restUndos) && active.restUndos.length ? { restUndos: [...active.restUndos] } : {}),
     routineIds,
     routineId: routineIds[0] ?? null,
     name: active.name,

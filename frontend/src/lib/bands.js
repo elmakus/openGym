@@ -10,6 +10,7 @@
 // (`cfg.bands`), and a new session otherwise starts with last time's bands per set.
 import { t } from './i18n-core.js'
 import { EXIDX } from './exercises.js'
+import { PERSONAL_BUILD } from './personal-build.ts'
 
 export const MAX_BANDS = 12
 export const MAX_SET_BANDS = 4
@@ -182,6 +183,9 @@ export function usesBands(S, exId, cfg = null) {
   const eq = String(EXIDX[exId]?.eq || '').toLowerCase()
   return eq === 'band' || eq === 'resistance band'
 }
+
+// Browsing and existing plans still show band exercises; don't offer them for new training.
+export const canPickForTraining = (S, id) => !PERSONAL_BUILD || (!usesBands({}, id) && !usesBands(S, id))
 
 /** S.bandEx with the lifter's choice for `exId`; the equipment's own default takes the key away. */
 export function withBandEx(map, exId, on, byDefault = false) {

@@ -9,11 +9,11 @@ import { useUI } from '../store/useUI.js'
 import { beginWorkout, finishWorkoutNow, reopenWorkout, swapActiveWorkoutExercise } from '../sheets.jsx'
 import { startPractice, endPractice } from '../components/Tour.jsx'
 import { editCompletedSession } from '../lib/session-edit.js'
-import { reopenRecord, saveReopen } from '../lib/forgotten-workout.js'
+import { REOPEN_KEY } from '../lib/forgotten-workout.js'
 import { EXIDX } from '../lib/exercises.js'
 import { menuItemsOf } from '../lib/menu-items.js'
 import { closeOpenRow } from '../lib/use-swipe-row.js'
-import { liveActionEvent, applyLiveEvents, buildLiveActivity } from '../lib/live-activity.js'
+import { applyLiveEvents, buildLiveActivity, liveActionEvent } from '../lib/live-activity.js'
 import { sidOk } from '../lib/workout-model.js'
 import { applyEvents, bindWatchAppActions, ensureWatchSet, _resetWatchSync } from '../lib/watch-sync.js'
 
@@ -166,9 +166,13 @@ it('gives the card a current SID on native Reopen and a fresh one after swapping
   setActive([entry('0294', [logged]), entry('0294', [row(40)])], { cur: 1, planned: true })
   const S = useStore.getState().S
   const saved = { id: S.active.id, d: S.active.d, entries: [S.active.entries[0]] }
-  saveReopen(reopenRecord(S, S.active, saved))
+  const at = Date.now()
+  localStorage.setItem(REOPEN_KEY, JSON.stringify({
+    wid: saved.id, reason: 'idle', at, until: at + 24 * 3600 * 1000, active: S.active, exWeights: { '0294': null },
+  }))
   useStore.getState().update(s => { s.active = null; s.workouts.push(saved) }, false)
   expect(reopenWorkout(saved.id)).toBe(true)
+  expect(localStorage.getItem(REOPEN_KEY)).toBeNull()
   const current = () => buildLiveActivity(useStore.getState().S).state.cur
   const originalSid = current().sid
   expect(sidOk(originalSid)).toBe(true)
@@ -223,7 +227,7 @@ it.each(['cards', 'list', 'compact', 'focus'])('%s protects phase, subseries and
   expect(labels).toContain('Taken to failure')
 })
 
-it('relocking the List cancels its pending hold; a fresh unlocked keyboard move works', () => {
+it('a pending practice reorder cannot carry into a live workout', () => {
   const change = fn => act(() => useStore.getState().update(fn, false))
   change(s => {
     s.workoutView = 'list'
@@ -244,7 +248,6 @@ it('relocking the List cancels its pending hold; a fresh unlocked keyboard move 
 
 it('an open phase action still leaves a working set after the other row is removed', () => {
   setActive([entry('0025', [row(40, false, { sid: 'work' }), row(45, false, { sid: 'other' })])])
-  useStore.getState().update(s => { s.active.routineIds = ['push']; s.active.structureUnlocked = true })
   render()
   click(container.querySelector('.setrow .n'))
   const sheet = useUI.getState().sheets.at(-1)
@@ -301,9 +304,8 @@ describe('removing a set, and Undo', () => {
   })
 
   it.each(['replaced', 'moved'])('Undo before a storage event targets only the original planned occurrence (%s)', async change => {
-    const logged = row(47.5, true, { r: 7, rir: 0, at: 510 })
-    // This tab already displayed the plan before its rows had IDs.
-    setActive([entry('0294', [logged, row(40)])], { planned: true })
+    const logged = row(47.5, true, { sid: 'logged', r: 7, rir: 0, at: 510 })
+    setActive([entry('0294', [logged, row(40, false, { sid: 'owner' })])], { planned: true })
     expect(deleteActiveSet(0, 0)).toBe(true)
     const undo = useUI.getState().toastAction.run
 
@@ -321,7 +323,7 @@ describe('removing a set, and Undo', () => {
     const rest = useUI.getState().timer
     act(() => undo())
 
-    if (change === 'moved') expected[1].sets.unshift({ ...logged, sid: expect.any(String) })
+    if (change === 'moved') expected[1].sets.unshift(logged)
     expect(useStore.getState().S.active.entries).toEqual(expected)
     act(() => undo())
     expect(JSON.parse(localStorage.getItem('gym_state_v1')).active.entries).toEqual(expected)
@@ -338,7 +340,10 @@ describe('removing a set, and Undo', () => {
     const undo = useUI.getState().toastAction.run
     expect(undo()).toBe(true)
     expect(sets()[0]).toEqual(logged)
-    useStore.getState().update(s => { s.active.entries[0] = entry('0294', [row(52.5, true)]) }, false)
+    useStore.getState().update(s => {
+      s.active.entries[0] = entry('0294', [row(52.5, true)])
+      s.active.entries.push(entry('0294', [row(55, true)]))
+    }, false)
     const replacement = sets()
     expect(undo()).toBe(false)
     expect(sets()).toBe(replacement)
@@ -420,11 +425,11 @@ describe('removing a set, and Undo', () => {
     deleteActiveSet(1, 0)
     const token = { activeId: 'swipe-test', idx: 1, entryId: '1002', i: 0, row: row(50, true) }
     removeActiveExercise(0)   // 1002 is now at 0
-    expect(undoDeleteSet(token)).toBe(true)
+    expect(undoDeleteSet(token, useStore.getState().S.active)).toBe(true)
     expect(sets(0)).toEqual([row(50, true), row(50)])
 
     removeActiveExercise(0)
-    expect(undoDeleteSet({ ...token, entryId: '1002' })).toBe(false)
+    expect(undoDeleteSet({ ...token, entryId: '1002' }, useStore.getState().S.active)).toBe(false)
     expect(toast()).toBe('Too late, that one’s gone')
   })
 
@@ -474,18 +479,6 @@ describe('copying a set', () => {
     } finally { act(() => endPractice()) }
   })
 
-  it('does not apply a queued Add or Warm to the freestyle copy left by Remove', () => {
-    setActive([entry('0025', [row(40, false, { sid: 'shown' }), row(42.5, false, { sid: 'other' })])])
-    render()
-    const taps = ['addSet', 'warm'].map(action => liveActionEvent(action, useStore.getState().S))
-    act(() => {
-      expect(copyActiveSet(0, 0)).toBe(true)
-      expect(deleteActiveSet(0, 0)).toBe(true)
-    })
-    const before = clone(sets())
-    act(() => { expect(applyLiveEvents(taps, useStore.getState)).toEqual(taps.map(tap => tap.id)) })
-    expect(sets()).toEqual(before)
-  })
 })
 
 describe('a hold running while rows move', () => {

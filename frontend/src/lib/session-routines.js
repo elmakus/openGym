@@ -1,6 +1,7 @@
 import { uid } from './format.js'
 import { modeOf, defaultConfig, isPerSide, entryRoutineId, setsFromRows } from './history.js'
 import { isSideSet, isWarmupRow, hasCompletedWork, modeForEntry, dropsOf } from './workout-model.js'
+import { canonicalExId, hasExercise } from './exercises.js'
 
 // A saved workout is evidence of what was logged, not a live routine. Copy only its flat
 // exercise setup on this explicit action; finishing a workout never calls this helper.
@@ -191,10 +192,10 @@ export function routineAdditions(active, routines = []) {
   for (const entry of sessionEntries(active)) {
     if (entry?.addedInSession !== true || !entry.rid || !(entry.sets || []).some(hasCompletedWork)) continue
     const routine = (Array.isArray(routines) ? routines : []).find(r => r?.id === entry.rid)
-    if (!routine || !Array.isArray(routine.ex) || routine.ex.some(x => x?.id === entry.id)) continue
+    if (!routine || !Array.isArray(routine.ex) || hasExercise(routine.ex, entry.id)) continue
     if (!groups.has(routine.id)) groups.set(routine.id, { routine, entries: [] })
     const list = groups.get(routine.id).entries
-    if (!list.some(e => e.id === entry.id)) list.push(entry)
+    if (!hasExercise(list, entry.id)) list.push(entry)
   }
   // The setup copied the way Save as routine copies it (copiedEntry): sets, reps and weight as
   // done today, never what only described today's session.
@@ -206,7 +207,15 @@ export function routineAdditions(active, routines = []) {
 /** Append those exercises to the routine (a store draft), skipping any it has by now. Returns how many. */
 export function addToRoutine(routine, ex) {
   if (!routine || !Array.isArray(routine.ex)) return 0
-  const fresh = (Array.isArray(ex) ? ex : []).filter(cfg => cfg?.id != null && !routine.ex.some(x => x?.id === cfg.id))
+  const ids = new Set(routine.ex.map(e => canonicalExId(e?.id)))
+  const fresh = []
+  for (const cfg of Array.isArray(ex) ? ex : []) {
+    if (cfg?.id == null) continue
+    const id = canonicalExId(cfg.id)
+    if (ids.has(id)) continue
+    ids.add(id)
+    fresh.push(cfg)
+  }
   // groupIds again: a superset tag of the copies must not collide with one the routine has.
   routine.ex.push(...groupIds(fresh.map(cfg => structuredClone(cfg))))
   return fresh.length

@@ -5,6 +5,8 @@
 const MODES = ['reps', 'time', 'cardio', 'distance']
 const objectOf = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
 
+export const isLiveSession = active => !!active && !active.editingWorkoutId && !active.backfill
+
 function normalizedPhase(value, fallback = 'work') {
   const token = typeof value === 'string' ? value.trim().toLowerCase() : ''
   if (token === 'warmup' || token === 'warm-up' || token === 'warm_up') return 'warmup'
@@ -235,6 +237,10 @@ export const hasCompletedWork = set => isSideSet(set)
   ? set.sides.L.done === true || set.sides.R.done === true
   : set?.done === true
 
+export const isSetDone = set => isSideSet(set)
+  ? !!(set.sides.L.done && set.sides.R.done)
+  : !!set?.done
+
 /** Actual completed load x reps; the scalar maximum weight is only a summary. */
 export function completedVolumeOf(set) {
   if (isSideSet(set)) return completedVolumeOf(set.sides.L) + completedVolumeOf(set.sides.R)
@@ -347,7 +353,7 @@ export function markAdpRepEdited(row, side) {
 
 // Coach and prescription growth reuse the seed and planned shape, not the source set's facts.
 export function freshSetSeed(row) {
-  const { sid, at, eat, planSec, repEntered, weightOrigin, adpAnchor,
+  const { sid, at, eat, planSec, restPlan, repEntered, weightOrigin, adpAnchor,
     adpZero, adpZeroIntent, adpUnverified, rir, rpe, effort, failure, drops, clusters,
     hr, restHr, note, media, video, ...seed } = row
   seed.done = false
@@ -488,6 +494,16 @@ export function modeForEntry(entry, fallback = null) {
 // phone that has no ids yet. Saved with the workout like a set's `at`.
 const SID_RE = /^[A-Za-z0-9_-]{1,40}$/
 export const sidOk = v => typeof v === 'string' && SID_RE.test(v)
+
+// New ADP exposures retain the first ordinary row's identity even if history edits remove it.
+export function adpStructuralFirst(entry) {
+  const ordinary = row => row && !isWarmupRow(row) && setType(row) === 'straight'
+  const rows = entry.sets || []
+  if (!Object.hasOwn(entry, 'adpFirstSid')) return rows.find(ordinary)
+  if (!sidOk(entry.adpFirstSid)) return null
+  const matches = rows.filter(row => row?.sid === entry.adpFirstSid)
+  return matches.length === 1 && ordinary(matches[0]) ? matches[0] : null
+}
 let sidN = 0
 // Short: a Garmin's whole snapshot is 4 KB. Unique within a workout is all it needs to be.
 const newSid = () => 's' + Math.floor(Math.random() * 2176782336).toString(36).padStart(6, '0') + (++sidN).toString(36)
@@ -565,6 +581,7 @@ export function deferredAdpEntry(entry, unit) {
   return {
     id: entry.id, target: entry.target || null,
     planned: entry.sessionTarget ? { ...entry.planned, sessionTarget: true } : entry.planned,
+    ...(Object.hasOwn(entry, 'adpFirstSid') ? { adpFirstSid: entry.adpFirstSid } : {}),
     ...(unit === 'kg' || unit === 'lb' ? { adpUnit: unit } : {}),
     ...(entry.rid ? { rid: entry.rid } : {}),
     ...(entry.noProg === true ? { noProg: true } : {}),

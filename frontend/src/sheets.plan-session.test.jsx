@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 // "Saved as 2 × 10, the training day shows 2 × 15" (Discord report, #275), end to end through the
-// real store: beginWorkout → tick the rows → finishWorkout → edit the routine the way the routine
+// real store: beginWorkout → tick the rows → save the workout → edit the routine the way the routine
 // editor saves it → beginWorkout again. Nothing here calls the prescription directly: the rows are
 // what the workout screen would render.
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { beginWorkout, finishWorkout, finishWorkoutNow } from './sheets.jsx'
+import { beginWorkout, finishWorkoutNow } from './sheets.jsx'
 import { DEF, useStore } from './store/useStore.js'
 import { useUI } from './store/useUI.js'
 import { isWarmupRow, setSideField } from './lib/workout-model.js'
@@ -38,7 +38,7 @@ function trainActive(day, typedReps) {
     if (!isWarmupRow(x) && typedReps != null) x.r = typedReps
     x.done = true
   })))
-  act(() => finishWorkout())
+  act(() => finishWorkoutNow())
   useUI.setState({ sheets: [] })
 }
 

@@ -1,5 +1,12 @@
 // Korean UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Planned rest': '계획된 휴식',
+  'Actual interval': '실제 간격',
+  'Difference': '차이',
+  'Unknown': '알 수 없음',
+  'Actual intervals include the next set’s execution.': '실제 간격에는 다음 세트를 수행하는 시간도 포함됩니다.',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': '반복 횟수가 0회이면 세트를 완료할 수 없습니다. 한 번도 반복하지 않았다면 세트를 미완료 상태로 두세요.',
+  'Enter repetitions before completing the set.': '세트를 완료하기 전에 반복 횟수를 입력하세요.',
   "Exercise technique": "운동 테크닉",
   "Structure locked": "운동 구성 잠김",
   "Structure unlocked": "운동 구성 잠금 해제됨",
@@ -5609,6 +5616,9 @@ export default {
   "Still training?": "아직 운동 중?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "{0}분째 세트가 없어요. 끝났다면 {1}분 뒤에 마무리할게요. 끝은 마지막 세트예요.",
   "Looks like you left the gym": "헬스장을 나간 것 같아요",
+  "Remind me when I leave the gym": "헬스장에서 나갈 때 알림 받기",
+  "No set for {0} minutes.": "{0}분 동안 기록된 세트가 없어요.",
+  "Your workout is still running.": "운동이 아직 진행 중이에요.",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "지금 운동을 끝낼까요? 아니면 {0}분 뒤에 알아서 끝나요.",
   "Keep going": "계속하기",
   "Finish now": "지금 끝내기",

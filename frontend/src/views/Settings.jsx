@@ -13,6 +13,7 @@ import { formulaOf, FORMULA_NAMES } from '../lib/onerm.js'
 import { copyText } from '../lib/clipboard.js'
 import { useUI } from '../store/useUI.js'
 import { activeGym, gymLabel, switchGym } from '../lib/gym-inventory.js'
+import { PERSONAL_BUILD } from '../lib/personal-build.ts'
 import { startTour, TUTORIALS, TUTORIAL_COPY, tutorialDone } from '../lib/tour.js'
 import { ACCENTS, ACCENT_NAMES, todayISO, localTZ, weekStartOf, MONDAY, SUNDAY, SATURDAY, fmtPlate } from '../lib/format.js'
 import { inventoryFor, ownsPlates } from '../lib/plates.js'
@@ -24,6 +25,7 @@ import NewExDefaultsSheet, { newExLine } from '../components/NewExDefaultsSheet.
 import WarmupRampSheet, { rampLine } from '../components/WarmupRampSheet.jsx'
 import { languageOptions } from '../components/LanguageChip.jsx'
 import { figureOf } from '../lib/exercises.js'
+import { isLiveSession } from '../lib/workout-model.js'
 import { unlock, chime, playOnSilentSupported, vibrateSupported, appleTouchDevice } from '../lib/sound.js'
 import { REST_SOUND_IDS, restSoundOf } from '../lib/rest-sounds.js'
 import { setSlot, slotChoice, slotSound, toneFor, kindChoice, setKindSound, soundsOf, REST_KINDS } from '../lib/user-sounds.js'
@@ -95,7 +97,7 @@ import { liveOff } from '../lib/live-activity.js'
 import ForgottenRows from '../components/ForgottenRows.jsx'
 import { POLICIES_FOR, POLICY_NAME, POLICY_DESC, profileRule } from '../lib/progression.js'
 import { STEPS, profileStep, stepOverrides, applyStepToAll, fmtStepLabel } from '../lib/weight-step.js'
-import { PAGES, ROOT_GROUPS, WATCH_PAGES, pageVisible, onRoot, searchSettings, pageTrail } from './settings-pages.js'
+import { PAGES, ROOT_GROUPS, WATCH_PAGES, SET_SHORTCUTS_TITLE, pageVisible, onRoot, searchSettings, pageTrail } from './settings-pages.js'
 import { platformNow } from '../lib/platform-now.js'
 import { pathBefore } from '../lib/nav.js'
 import WatchSettingsPage from './WatchSettings.jsx'
@@ -630,7 +632,7 @@ export default function Settings({ page = null, find = null, via = null, entryKe
         {restRow}
         {warmupRestRow}
         {nextRestRow}
-        {restPauseRow}
+        {!PERSONAL_BUILD && restPauseRow}
       </Section>
       <Section title={t('Logging')}>
         {/* Two names for the same judgement, so the column asks in the scale you already think in.
@@ -685,7 +687,8 @@ export default function Settings({ page = null, find = null, via = null, entryKe
             unknown values read as cards. The workout's ⋯ menu can override it for one session. */}
         <Row icon="layout" iconTint="var(--blue)" title={t('Layout')}>
           <Segmented className="seg-inline"
-            options={[{ value: 'cards', label: t('Cards') }, { value: 'list', label: t('List') }, { value: 'compact', label: t('Compact') }, { value: 'focus', label: t('Focus') }]}
+            options={[{ value: 'cards', label: t('Cards') }, { value: 'list', label: t('List') }, { value: 'compact', label: t('Compact') },
+              ...(!PERSONAL_BUILD ? [{ value: 'focus', label: t('Focus') }] : [])]}
             value={layout} onChange={v => update(s => { s.workoutView = v })} />
         </Row>
         {/* The saved side of the Layout menu's "Collapse completed exercises" (#241): on here, every
@@ -788,6 +791,8 @@ export default function Settings({ page = null, find = null, via = null, entryKe
     advanced: () => {
       // S.wc overlays DEF.wc, so a profile from before these switches existed reads as the lean default.
       const wc = workoutControls(S)
+      const locked = isLiveSession(S.active)
+      const setProgression = (key, value) => update(s => { if (!isLiveSession(s.active)) s[key] = value })
       const setWc = (k, v) => update(s => { s.wc = { ...workoutControls(s), [k]: v } })
       return <>
         <Section title={t('Sessions and timed sets')}>
@@ -795,7 +800,7 @@ export default function Settings({ page = null, find = null, via = null, entryKe
               profileRule). Absent reads as linear, the way the app always behaved. A routine's or
               an exercise's own rule still wins. */}
           <SelectRow icon="chartLine" iconTint="var(--blue)" title={t('Default progression')}
-            value={profileRule(S)} onChange={v => update(s => { s.progDefault = v })}
+            value={profileRule(S)} disabled={locked} onChange={v => setProgression('progDefault', v)}
             options={POLICIES_FOR.reps.map(p => ({ value: p, label: t(POLICY_NAME[p]), subtitle: t(POLICY_DESC[p]) }))} />
           {/* A deload week every N weeks without a programme, and the suggestion (lib/deload-cycle.js). */}
           <DeloadRows />
@@ -804,22 +809,28 @@ export default function Settings({ page = null, find = null, via = null, entryKe
               weight. The other choice is the old behaviour, reps carried over from last time, and
               the weight too for an exercise with progression off. Absent (an older profile) reads
               as the plan. */}
-          <SelectRow icon="clipboard" iconTint="var(--green)" title={t('Planned sessions start from')}
-            value={S.startFrom === 'last' ? 'last' : 'plan'} onChange={v => update(s => { s.startFrom = v })}
+          {PERSONAL_BUILD
+            ? <Row icon="clipboard" iconTint="var(--green)" title={t('Planned sessions start from')}
+                value={S.startFrom === 'last' ? t('Your last session') : t('Your plan')} />
+            : <SelectRow icon="clipboard" iconTint="var(--green)" title={t('Planned sessions start from')}
+            value={S.startFrom === 'last' ? 'last' : 'plan'} disabled={locked} onChange={v => setProgression('startFrom', v)}
             options={[
               { value: 'plan', label: t('Your plan'), subtitle: t('The routine’s sets and reps. Your history decides the weight.') },
               { value: 'last', label: t('Your last session'), subtitle: t('The reps you logged last time in that routine, carried over, and any warm-ups you set up yourself. With progression off, the weight too.') },
-            ]} />
+            ]} />}
           {/* Where "last time" is read from (lib/history.js lastAcrossRoutines, #770): the routine's
               own last session by default (#216), so a heavy and a light day keep their numbers.
               'any' reads the exercise's newest session wherever it was. Absent reads as the routine. */}
-          <SelectRow icon="history" iconTint="var(--indigo)" title={t('Last time means')}
-            value={['any', 'compatible'].includes(S.lastFrom) ? S.lastFrom : 'routine'} onChange={v => update(s => { s.lastFrom = v })}
+          {PERSONAL_BUILD
+            ? <Row icon="history" iconTint="var(--indigo)" title={t('Last time means')}
+                value={S.lastFrom === 'compatible' ? t('Compatible workouts') : S.lastFrom === 'any' ? t('Any workout') : t('This routine')} />
+            : <SelectRow icon="history" iconTint="var(--indigo)" title={t('Last time means')}
+            value={['any', 'compatible'].includes(S.lastFrom) ? S.lastFrom : 'routine'} disabled={locked} onChange={v => setProgression('lastFrom', v)}
             options={[
               { value: 'routine', label: t('This routine'), subtitle: t('Your last session of the exercise in the same routine. Heavy day and light day stay apart.') },
               { value: 'any', label: t('Any workout'), subtitle: t('The last time you did the exercise, whichever routine it was in.') },
               { value: 'compatible', label: t('Compatible workouts'), subtitle: t('Autoregulated double progression: same exercise, prescribed rep range and planned position (first or later). Other rules use their usual history.') },
-            ]} />
+            ]} />}
           <Row icon="stopwatch" iconTint="var(--orange)" title={t('Keep timing after target')}
             subtitle={t('Timed sets continue up to 15 extra minutes. Tap Done to log the actual duration.')}>
             <Switch aria-label={t('Keep timing after target')} checked={!!S.timedSetOvertime}
@@ -842,8 +853,9 @@ export default function Settings({ page = null, find = null, via = null, entryKe
           <Row icon="plusCircle" iconTint="var(--green)" title={t('Weight and reps buttons')} subtitle={t('Off: tap the number and type it')}>
             <Switch checked={wc.steppers} onChange={v => setWc('steppers', v)} />
           </Row>
-          <Row icon="bolt" iconTint="var(--orange)" title={t('Drop and burst shortcuts on every set')}>
-            <Switch checked={wc.setShortcuts} onChange={v => setWc('setShortcuts', v)} />
+          <Row icon="bolt" iconTint="var(--orange)" title={t(SET_SHORTCUTS_TITLE)}
+            subtitle={PERSONAL_BUILD ? [t('Add warm-up set'), t('Remove set')].join(' · ') : undefined}>
+            <Switch aria-label={t(SET_SHORTCUTS_TITLE)} checked={wc.setShortcuts} onChange={v => setWc('setShortcuts', v)} />
           </Row>
           {/* Swipe actions (v1.3.11): not a button, but the same question of what a set row does. The
               one switch covers Plan's lists too; the stored key keeps its old name, swipeSets. */}
@@ -1007,11 +1019,11 @@ export default function Settings({ page = null, find = null, via = null, entryKe
           </Row>
         </>}
       </Section>
-      <Section footer={t('Switching the unit offers to convert every stored weight.')}>
+      <Section footer={!PERSONAL_BUILD && t('Switching the unit offers to convert every stored weight.')}>
         <Row icon="scale" iconTint="var(--teal)" title={t('Weight unit')}>
-          <Segmented className="seg-inline"
+          {PERSONAL_BUILD ? <span className="lrow-v">{S.unit}</span> : <Segmented className="seg-inline"
             options={[{ value: 'kg', label: 'kg' }, { value: 'lb', label: 'lb' }]}
-            value={S.unit} onChange={v => switchUnit(v)} />
+            value={S.unit} disabled={isLiveSession(S.active)} onChange={v => switchUnit(v)} />}
         </Row>
         {/* Display only: one decimal reads fine for plate-loadable numbers, two for anyone whose
             per-side figure lands on .25 or .75, or who loads microplates (issue #139). Nothing is
@@ -1026,13 +1038,16 @@ export default function Settings({ page = null, find = null, via = null, entryKe
             wins; "Apply to all exercises" clears those after asking, naming how many change. */}
         <SelectRow icon="steps" iconTint="var(--teal)" title={t('Weight step')} sheetTitle={t('Weight step')}
           value={profileStep(S) ?? 0}
-          onChange={v => update(s => { s.wstep = { ...(s.wstep || {}), [S.unit === 'lb' ? 'lb' : 'kg']: v > 0 ? v : 0 } })}
+          disabled={isLiveSession(S.active)}
+          onChange={v => update(s => {
+            if (!isLiveSession(s.active)) s.wstep = { ...(s.wstep || {}), [s.unit === 'lb' ? 'lb' : 'kg']: v > 0 ? v : 0 }
+          })}
           options={[{ value: 0, label: t('Automatic'), subtitle: t('Each lift steps by its usual amount, a bigger one for legs.') },
             ...STEPS[S.unit === 'lb' ? 'lb' : 'kg'].map(v => ({ value: v, label: fmtStepLabel(v, S.unit) }))]} />
         {(() => {
           const step = profileStep(S)
           const n = step ? stepOverrides(S, step) : 0
-          if (!n) return null
+          if (!n || isLiveSession(S.active)) return null
           return <Row icon="repeat" iconTint="var(--teal)" title={t('Apply to all exercises')}
             subtitle={tn('{0} exercise has a step of its own.', '{0} exercises have a step of their own.', n)} accessory="chevron"
             onClick={() => confirmSheet({
@@ -1041,6 +1056,7 @@ export default function Settings({ page = null, find = null, via = null, entryKe
                 '{0} exercises in your routines change to it. You can still give any of them its own step later.', n),
               confirmText: t('Apply to all'),
               onConfirm: () => {
+                if (isLiveSession(useStore.getState().S.active)) { toast(t('Finish the current workout first.')); return }
                 update(s => { Object.assign(s, applyStepToAll(s)) })
                 toast(tn('{0} exercise now steps by {1}.', '{0} exercises now step by {1}.', n, fmtStepLabel(step, S.unit)))
               },
@@ -1298,10 +1314,10 @@ export default function Settings({ page = null, find = null, via = null, entryKe
       {MOBILE && on('health') && <HealthLinkRow android={android} nav={nav} />}
       <Section title={t('Bring data in')}>
         <Row icon="download" iconTint="var(--teal)" title={t('Import backup')} accessory="chevron" onClick={() => fileRef.current.click()} tour="data-import" />
-        <Row icon="download" iconTint="var(--teal)" title={t('Import from another app')}
+        {!PERSONAL_BUILD && <Row icon="download" iconTint="var(--teal)" title={t('Import from another app')}
           subtitle={t('Strong, Hevy, FitNotes, Liftosaur, Fitbod, StrongLifts, JEFIT and more, or body weight from Apple Health')}
-          accessory="chevron" onClick={() => importRef.current.click()} tour="data-apps" />
-        {!offline && <Row icon="key" iconTint="var(--teal)" title={t('Import from Hevy')}
+          accessory="chevron" onClick={() => importRef.current.click()} tour="data-apps" />}
+        {!PERSONAL_BUILD && !offline && <Row icon="key" iconTint="var(--teal)" title={t('Import from Hevy')}
           subtitle={t('Pull your history with a Hevy Pro API key')}
           accessory="chevron" onClick={importFromHevy} />}
       </Section>
@@ -1314,8 +1330,8 @@ export default function Settings({ page = null, find = null, via = null, entryKe
       </Section>
       <input ref={fileRef} type="file" accept=".json,.zip,application/json,application/zip" style={{ display: 'none' }} onChange={doImport} />
       {/* Reset after reading so picking the same file twice still fires onChange. */}
-      <input ref={importRef} type="file" accept=".csv,.xml,.json,text/csv,text/xml,application/json" style={{ display: 'none' }}
-        onChange={ev => { const f = ev.target.files[0]; if (f) importFromApp(f); ev.target.value = '' }} />
+      {!PERSONAL_BUILD && <input ref={importRef} type="file" accept=".csv,.xml,.json,text/csv,text/xml,application/json" style={{ display: 'none' }}
+        onChange={ev => { const f = ev.target.files[0]; if (f) importFromApp(f); ev.target.value = '' }} />}
     </>,
 
     about: () => <>
@@ -1572,7 +1588,7 @@ function SettingsRoot({ ctx, preview, open, user, sync, home, go, entryKey }) {
             value={t('Admin')} accessory="chevron" onClick={() => nav('/admin', { state: { section: 'coach' } })} className="sp-root-row" />}
           {/* Claude, ChatGPT or Gemini on the plan people already pay for, with openGym as their
               connector (views/Assistants.jsx). Everywhere but the offline build and the demo. */}
-          {g.title === 'Connections' && !DEMO && !ctx.offline && <Row icon="chat" iconTint="var(--acc)" title={t('Use your subscription')}
+          {g.title === 'Connections' && !PERSONAL_BUILD && !DEMO && !ctx.offline && <Row icon="chat" iconTint="var(--acc)" title={t('Use your subscription')}
             accessory="chevron" onClick={() => nav('/assistants')} className="sp-root-row" />}
         </Section>
       ))}
@@ -2036,6 +2052,7 @@ function EquipmentCard({ S, update }) {
     title: t('Delete profile?'), message: t('"{0}" and its equipment list will be removed.', p.name),
     confirmText: t('Delete'), danger: true,
     onConfirm: () => update(s => {
+      if (PERSONAL_BUILD && s.activeEquipId === p.id) return
       const rest = (s.equipProfiles || []).filter(x => x.id !== p.id)
       if (s.activeEquipId === p.id && rest[0]) switchGym(s, rest[0].id)
       s.equipProfiles = (s.equipProfiles || []).filter(x => x.id !== p.id)
@@ -2059,7 +2076,7 @@ function EquipmentCard({ S, update }) {
     ? ownBars.map(eq => { const n = t(eq); return n.charAt(0).toLocaleUpperCase() + n.slice(1) + ' ' + fmtPlate(ownBarDefault(S, eq)) + ' ' + unit }).join(' · ')
     : t('Standard bars. Tap if yours are lighter.')
   return <>
-  {profiles.length > 0 && <Section title={t('Your gym')} footer={t('Plates, dumbbells, bars and machine stacks are kept per gym. Switch gyms and all of it switches.')}>
+  {!PERSONAL_BUILD && profiles.length > 0 && <Section title={t('Your gym')} footer={t('Plates, dumbbells, bars and machine stacks are kept per gym. Switch gyms and all of it switches.')}>
     <SelectRow icon="house" iconTint="var(--blue)" title={t('Active gym')} value={gym?.id || ''} onChange={pickGym}
       options={[...(gym ? [] : [{ value: '', label: t('Pick a gym') }]), ...profiles.map(p => ({ value: p.id, label: gymLabel(p) }))]} />
   </Section>}
@@ -2068,8 +2085,8 @@ function EquipmentCard({ S, update }) {
     <Row icon="dumbbell" iconTint="var(--teal)" title={t('Dumbbells')} subtitle={dumbbellSummary} accessory="chevron" onClick={() => dumbbellInventorySheet()} />
     <Row icon="barbell" iconTint="var(--blue)" title={t('Your bars')} subtitle={barSummary} accessory="chevron" onClick={() => barDefaultsSheet()} />
     {/* Resistance bands (lib/bands.js, Reddit): your own, lightest first, picked per set. */}
-    <Row icon="kettlebell" iconTint="var(--pink)" title={t('Resistance bands')} accessory="chevron" onClick={() => bandsSheet()}
-      subtitle={bandsOf(S).length ? bandsOf(S).map(b => b.name).join(' · ') : t('None yet. Add yours to log a set by its colour.')} />
+    {!PERSONAL_BUILD && <Row icon="kettlebell" iconTint="var(--pink)" title={t('Resistance bands')} accessory="chevron" onClick={() => bandsSheet()}
+      subtitle={bandsOf(S).length ? bandsOf(S).map(b => b.name).join(' · ') : t('None yet. Add yours to log a set by its colour.')} />}
     {/* Flat or adjustable (1.4.5): incline and decline work needs a bench that tilts. With a
         profile filtering, it is that gym's bench; without one, a switch of its own like the
         dumbbells' (lib/equipment.js benchKindOf). */}
@@ -2086,12 +2103,12 @@ function EquipmentCard({ S, update }) {
       <Row key={p.id} icon="house" iconTint="var(--teal)" title={p.name}
         subtitle={profileLine(p)} accessory="chevron"
         onClick={() => equipmentProfileSheet(p)}>
-        <button className="iconbtn" aria-label={t('Delete {0}', said(p.name))} onClick={ev => { ev.stopPropagation(); remove(p) }}><Icon name="trash" /></button>
+        {(!PERSONAL_BUILD || p.id !== S.activeEquipId) && <button className="iconbtn" aria-label={t('Delete {0}', said(p.name))} onClick={ev => { ev.stopPropagation(); remove(p) }}><Icon name="trash" /></button>}
       </Row>
     ))}
-    <Row icon="plus" iconTint="var(--acc)" title={t('Add equipment profile')} accessory="chevron" onClick={() => equipmentProfileSheet(null)} />
+    {!PERSONAL_BUILD && <Row icon="plus" iconTint="var(--acc)" title={t('Add equipment profile')} accessory="chevron" onClick={() => equipmentProfileSheet(null)} />}
   </Section>
-  {!profiles.length && <p className="sect-f">{t('Train in more than one place? Add a profile for each gym and each keeps its own plates, dumbbells and bars.')}</p>}
+  {!PERSONAL_BUILD && !profiles.length && <p className="sect-f">{t('Train in more than one place? Add a profile for each gym and each keeps its own plates, dumbbells and bars.')}</p>}
   </>
 }
 

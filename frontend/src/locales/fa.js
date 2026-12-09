@@ -1,5 +1,12 @@
 // Persian UI strings. Keys are the English source strings.
 export default {
+  'Planned rest': 'استراحت برنامه‌ریزی‌شده',
+  'Actual interval': 'فاصلهٔ واقعی',
+  'Difference': 'اختلاف',
+  'Unknown': 'نامشخص',
+  'Actual intervals include the next set’s execution.': 'فاصلهٔ واقعی زمان اجرای ست بعدی را هم شامل می‌شود.',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': 'نمی‌توانید یک ست را با ۰ تکرار کامل کنید. اگر هیچ تکراری انجام نداده‌اید، ست را ناتمام بگذارید.',
+  'Enter repetitions before completing the set.': 'پیش از تکمیل ست، تعداد تکرارها را وارد کنید.',
   "Exercise technique": "تکنیک تمرین",
   "Structure locked": "ساختار تمرین قفل است",
   "Structure unlocked": "ساختار تمرین باز است",
@@ -5575,6 +5582,9 @@ export default {
   "Still training?": "هنوز تمرین می‌کنی؟",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "{0} دقیقه است ستی نیست. اگر تمام شد، {1} دقیقهٔ دیگر می‌بندمش و پایانش آخرین ستت است.",
   "Looks like you left the gym": "به نظر می‌رسد باشگاه را ترک کرده‌ای",
+  "Remind me when I leave the gym": "هنگام خروج از باشگاه یادآوری کن",
+  "No set for {0} minutes.": "در {0} دقیقهٔ گذشته هیچ ستی ثبت نشده است.",
+  "Your workout is still running.": "تمرینت هنوز در حال اجراست.",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "تمرین را الان تمام کنیم؟ وگرنه {0} دقیقهٔ دیگر خودش تمام می‌شود.",
   "Keep going": "ادامه بده",
   "Finish now": "الان تمام کن",

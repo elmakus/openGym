@@ -82,10 +82,11 @@ on some, MIP and black-and-white screens, and as little as 92 KB for the whole a
   Apple Watch and Wear OS send, so the phone shows it per set the same way.
 
 Not here (the Apple Watch has them): the weigh-in before a start, the keypad, music (Garmin has its
-own music controls), exercise pictures, a glance. The forgotten-workout check only asks, it never
-ends a workout by itself (the other watches end it after asking, with `finish { idle }`; the
-Garmin leaves that to the phone). The language is the watch's own (Connect IQ picks resources by the
-watch's system language; the phone's `lang` is sent but not used).
+own music controls), exercise pictures, a glance. Garmin keeps its reminder-only forgotten-workout
+prompt. The phone also reminds and leaves the workout running until the lifter chooses what to do;
+it acknowledges and ignores companion `finish` events tagged `idle: true`. The language is the
+watch's own (Connect IQ picks resources by the watch's system language; the phone's `lang` is sent
+but not used).
 
 ### Design
 

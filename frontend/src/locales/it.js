@@ -2,6 +2,13 @@
 export const metadata = { description: 'Diario personale di allenamento e peso corporeo' }
 
 export default {
+  'Planned rest': 'Recupero previsto',
+  'Actual interval': 'Intervallo effettivo',
+  'Difference': 'Differenza',
+  'Unknown': 'Sconosciuto',
+  'Actual intervals include the next set’s execution.': 'L’intervallo effettivo comprende il tempo di esecuzione della serie successiva.',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': 'Non puoi completare una serie con 0 ripetizioni. Se non hai eseguito alcuna ripetizione, lascia la serie incompleta.',
+  'Enter repetitions before completing the set.': 'Inserisci le ripetizioni prima di completare la serie.',
   "Exercise technique": "Tecnica dell’esercizio",
   "Structure locked": "Struttura bloccata",
   "Structure unlocked": "Struttura sbloccata",
@@ -5619,6 +5626,9 @@ export default {
   "Still training?": "Ti stai ancora allenando?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "Nessuna serie da {0} min. Se hai finito, lo chiudo tra {1} min, con fine alla tua ultima serie.",
   "Looks like you left the gym": "Sembra che tu sia uscito dalla palestra",
+  "Remind me when I leave the gym": "Ricordamelo quando esco dalla palestra",
+  "No set for {0} minutes.": "Nessuna serie registrata da {0} minuti.",
+  "Your workout is still running.": "Il tuo allenamento è ancora in corso.",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "Terminare l’allenamento ora? Altrimenti finisce da solo tra {0} min.",
   "Keep going": "Continua",
   "Finish now": "Termina ora",

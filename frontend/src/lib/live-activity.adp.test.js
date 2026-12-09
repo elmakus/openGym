@@ -107,6 +107,7 @@ describe('ADP live event identity', () => {
 
   it('finds the set to adjust by sid after the rows moved', () => {
     state.active.entries[0].sets.reverse()
+    state.active.entries[0].sets[0].done = true
     const withStore = () => ({ S: state, update: fn => fn(state) })
     L.applyLiveEvents([{ id: 'e1', type: 'adjust', wid: 'w1', sid: 'a', entryIdx: 0, setIdx: 0, field: 'w', value: 70 }], withStore)
     expect(state.active.entries[0].sets[1]).toMatchObject({ w: 70, weightOrigin: 'manual' })
@@ -114,6 +115,7 @@ describe('ADP live event identity', () => {
   })
 
   it('still takes a legacy event with no sid at its position', () => {
+    state.active.entries[0].sets[0].done = true
     L.applyLiveEvents([{ id: 'e1', type: 'setDone', wid: 'w1', exId: '0025', entryIdx: 0, setIdx: 1, at: 5 }], getState)
     expect(calls.map(c => c.slice(0, 2))).toEqual([[0, 1]])
   })
@@ -125,6 +127,7 @@ describe('ADP live event identity', () => {
   })
 
   it('hands a captured snapshot to the screen atomically', () => {
+    state.active.entries[0].sets[0].done = true
     const adp = { w: 62.5, r: 8, u: 'kg' }
     L.applyLiveEvents([{ id: 'e1', type: 'setDone', wid: 'w1', sid: 'b', at: 5, adp }], getState)
     expect(calls[0][2].beforeTick).toBeTypeOf('function')

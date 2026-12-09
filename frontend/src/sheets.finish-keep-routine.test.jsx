@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
-// #592: an exercise added during a routine's session is offered to that routine on the finish
-// summary. One tap adds it; closing the summary without the tap leaves the routine as it was.
+// Even a restored live workout carrying the old #592 marker keeps its additions session-only.
 import React, { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createRoot } from 'react-dom/client'
@@ -23,7 +22,6 @@ function renderTopSheet() {
 }
 // The photo section asks the media store whether it can keep files; let that answer land.
 const settle = () => act(async () => {})
-const button = text => [...host.querySelectorAll('button')].find(b => b.textContent.trim() === text)
 
 function install(entries) {
   const st = clone(DEF)
@@ -48,18 +46,14 @@ afterEach(() => {
 })
 
 describe('finish summary: keep an added exercise in the routine', () => {
-  it('offers it, and one tap adds it with the setup of the session', async () => {
+  it('saves the logged exercise without offering to change the routine', async () => {
     install([clone(bench), clone(raise)])
     act(() => finishWorkoutNow())
     renderTopSheet()
     await settle()
-    expect(host.querySelector('[data-keep-in-routine]')).toBeTruthy()
-    // Nothing changed yet: the offer is only an offer.
+    expect(host.querySelector('[data-keep-in-routine]')).toBeNull()
     expect(S().routines[0].ex.map(x => x.id)).toEqual(['0025'])
-    act(() => button('Add it to “Push A”').click())
-    expect(S().routines[0].ex.map(x => x.id)).toEqual(['0025', '0334'])
-    expect(S().routines[0].ex[1]).toMatchObject({ sets: 2, reps: 12, weight: 8 })
-    expect(host.textContent).toContain('Added to “Push A”')
+    expect(S().workouts.at(-1).entries[1]).toMatchObject({ id: '0334', sets: raise.sets })
     // The saved workout carries no trace of the marker.
     expect(JSON.stringify(S().workouts.at(-1))).not.toContain('addedInSession')
   })

@@ -98,6 +98,15 @@ describe('kept, synced and merged like every other photo', () => {
 describe('moving a photo to another day', () => {
   const wk = (id, d, media = []) => ({ id, d, start: 1, entries: [], media })
   const entryOf = (S, h) => ({ d: S.dayPhotos[h].d, m: S.dayPhotos[h].m, day: true })
+  it('does not duplicate a workout photo into another day during a live workout', () => {
+    const m = photo(H(1))
+    const w = wk('w1', '2026-10-02', [m])
+    const S = state({ active: { id: 'live' }, workouts: [w] })
+    const before = structuredClone(S)
+    expect(moveProgressPhoto(S, { d: w.d, m, w }, '2026-09-30')).toBe('active')
+    expect(S).toEqual(before)
+    expect(fileProgressPhoto(S, '2026-09-30', photo(H(2)))).toBe('day')
+  })
   it('a day photo to a day without a workout keeps its entry, with the new day and a new stamp', () => {
     const S = state()
     addDayPhoto(S, '2026-10-02', photo(H(1)), 5)

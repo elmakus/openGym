@@ -14,7 +14,7 @@ import EmptyState from '../components/EmptyState.jsx'
 import { SeasonDeco } from '../components/Seasonal.jsx'
 import { Button, Row, Section, Segmented } from '../components/ui.jsx'
 import SwipeRow from '../components/SwipeRow.jsx'
-import { copyRoutine, deleteRoutine, restoreRoutine, routineSnapshot } from '../lib/routines.js'
+import { copyRoutine, deleteRoutine, restoreRoutine, routineSnapshot, routineInLiveSession } from '../lib/routines.js'
 import MiniBodyMap from '../components/MiniBodyMap.jsx'
 import { workoutControls } from '../lib/workout-controls.js'
 import { tappable } from '../lib/use-sheet-keyboard.js'
@@ -26,6 +26,7 @@ import { coachAvailable } from '../lib/coach.js'
 import { queueOf, queueView } from '../lib/queue.js'
 import { deriveSessionName } from '../lib/session-merge.js'
 import { programmeChip } from '../lib/programmes.js'
+import { PERSONAL_BUILD } from '../lib/personal-build.ts'
 import { markUndone, undoMarks } from '../lib/sync-merge.js'
 import {
   scheduleModeOf, queueRecovery, rotationIds, saveRotation, startNewPass, startPass, stopPass,
@@ -52,6 +53,10 @@ const readView = () => {
  *  list place, weekdays, reschedules and loop included (lib/routines.js routineSnapshot). */
 export function deleteRoutineWithUndo(id) {
   const st = useStore.getState()
+  if (routineInLiveSession(st.S.active, id)) {
+    useUI.getState().toast(t('Finish the current workout first.'))
+    return false
+  }
   const snap = routineSnapshot(st.S, id)
   if (!snap) return false
   const before = st.S
@@ -63,6 +68,7 @@ export function deleteRoutineWithUndo(id) {
   return true
 }
 export function undoDeleteRoutine(snap) {
+  if (routineInLiveSession(useStore.getState().S.active, snap?.routine?.id)) return false
   let ok = false
   useStore.getState().update(s => { ok = restoreRoutine(s, snap); if (ok && snap.marks) markUndone(s, snap.marks) })
   // False when a sync brought it back first (another device's Undo, or its later edit).
@@ -170,7 +176,7 @@ export default function Plan() {
         { icon: 'qr', label: t('Scan a QR code'), sub: t('A routine from a friend’s phone, the website or the poster by the squat rack.'), onClick: () => import('../components/ScanCode.jsx').then(m => m.scanQrCode()) },
         { icon: 'clipboard', label: t('Load starter plan'), onClick: starterPlanSheet },
         { icon: 'history', label: t('Routine from a past workout'), disabled: !routineSources(S.workouts, 1).length, onClick: () => routineFromWorkoutSheet(id => nav('/plan/r/' + id)) },
-        { icon: 'calendar', label: t('Programmes'), sub: t('Your routines as a block of weeks, with starter programmes to try.'), onClick: () => nav('/plan/programmes') },
+        !PERSONAL_BUILD && { icon: 'calendar', label: t('Programmes'), sub: t('Your routines as a block of weeks, with starter programmes to try.'), onClick: () => nav('/plan/programmes') },
       ],
     })
   }
@@ -192,7 +198,7 @@ export default function Plan() {
     <input ref={fileRef} type="file" accept="application/json,.json" onChange={pickFile} hidden />
     <Segmented className="plan-views" tour="plan-views" value={view} onChange={setView}
       options={[{ value: 'schedule', label: t('Schedule') }, { value: 'routines', label: t('Routines') }]} />
-    {progChip && <button type="button" className="prog-strip" onClick={() => nav('/plan/programmes')}>
+    {!PERSONAL_BUILD && progChip && <button type="button" className="prog-strip" onClick={() => nav('/plan/programmes')}>
       <Icon name="calendar" /><span className="grow">{S.programmes?.[S.programme?.id]?.name || t('Programme')}</span><span className="tag acc">{progChip}</span>
     </button>}
     {view === 'routines'
@@ -451,7 +457,7 @@ function HeldRoutines({ list, className, data, update, children }) {
 }
 
 /** One folder's routines in Edit: the minus deletes, the handle moves it inside its folder. */
-function EditRoutines({ list, update, sub, remove, folder }) {
+function EditRoutines({ list, update, sub, remove, folder, active }) {
   const ids = list.map(r => r.id)
   const r = useListReorder(list.length, (from, to) => update(s => {
     const a = s.routines.findIndex(x => x.id === ids[from]), b = s.routines.findIndex(x => x.id === ids[to])
@@ -461,7 +467,7 @@ function EditRoutines({ list, update, sub, remove, folder }) {
   }))
   return <div className="list routine-list plan-routines is-editing" ref={r.listRef} data-folder={folder || undefined}>{list.map((x, i) =>
     <div key={x.id} data-reorder-row data-reorder-key={x.id} className="item plan-routine" style={r.rowStyle(i)} {...r.press(i)}>
-      <button className="plan-minus" aria-label={t('Delete {0}', x.name)} title={t('Delete routine')} onClick={() => remove(x)}><Icon name="minus" /></button>
+      <button className="plan-minus" aria-label={t('Delete {0}', x.name)} title={t('Delete routine')} disabled={routineInLiveSession(active, x.id)} onClick={() => remove(x)}><Icon name="minus" /></button>
       <span className="lrow-i"><Icon name={glyphOf(x.emoji)} /></span>
       <div className="grow"><div className="tt">{x.name}</div><div className="ss">{sub(x)}</div></div>
       {list.length > 1 && <button className="plan-handle" aria-label={t('Move {0}', x.name)} title={t('Drag to reorder')}
@@ -497,7 +503,7 @@ function Routines({ S, update, nav }) {
     // With its own Undo: the toast takes the place of any Undo still showing (one toast at a
     // time), so the newest swipe is at least the one you can take back.
     useUI.getState().toast(t('Copied as “{0}”.', copy.name), { action: t('Undo'), onAction: () => {
-      update(s => { if (s.routines.some(x => x.id === copy.id)) deleteRoutine(s, copy.id) })
+      update(s => { if (!routineInLiveSession(s.active, copy.id) && s.routines.some(x => x.id === copy.id)) deleteRoutine(s, copy.id) })
     } })
   }
   // The weekdays a routine is on, short, in the order the week runs.
@@ -519,7 +525,7 @@ function Routines({ S, update, nav }) {
         // you edit, a drag moving a routine within its folder as the hold does outside Edit.
         ? groupRoutines(routines).map(g => {
           if (!g.routines.length) return null
-          const list = <EditRoutines key={'e' + g.folder} list={g.routines} update={update} sub={sub} remove={remove} folder={g.folder} />
+          const list = <EditRoutines key={'e' + g.folder} list={g.routines} update={update} sub={sub} remove={remove} folder={g.folder} active={S.active} />
           if (!g.folder) return list
           return <div key={'ef' + g.folder} className="plan-folder-sect">
             <div className="plan-folder is-static" role="heading" aria-level={4}>
@@ -546,7 +552,7 @@ function Routines({ S, update, nav }) {
           // for a keyboard and a screen reader.
           return swipe
             ? <SwipeRow className="swrow-item" copyLabel={t('Duplicate')} deleteName={t('Delete {0}', said(r.name))} copyName={nameIn(r.name, t('Duplicate'))}
-              onDelete={() => remove(r)} onCopy={() => duplicate(r)} canSwipe={canSwipe}
+              canDelete={!routineInLiveSession(S.active, r.id)} onDelete={() => remove(r)} onCopy={() => duplicate(r)} canSwipe={canSwipe}
               flash={flash?.id === r.id ? flash.n : 0}>{row}</SwipeRow>
             : row
         }}</HeldRoutines>

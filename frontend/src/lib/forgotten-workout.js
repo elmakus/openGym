@@ -9,7 +9,7 @@
 //   left the gym (geofence)      "Looks like you left the gym"  Finish now / Keep going / Discard,
 //                                at once, whatever the clock says (only with the gym reminder set
 //                                up on this phone and "End by itself when I leave the gym" on)
-//   nobody answers for `graceMin` it finishes by itself. Never discards: a forgotten workout is a
+//   Native only: nobody answers for `graceMin` it finishes by itself. Never discards: a forgotten workout is a
 //                                real one, and Reopen brings it back for 24 hours.
 //
 // A rest or a hold running is a workout going on, however long. The end that is saved is the last
@@ -18,6 +18,7 @@
 //
 // Times in ms. The choices are this device's (localStorage), like the gym reminder they lean on:
 // the places only exist on this phone, and a laptop has no business ending a phone's workout.
+import { PERSONAL_BUILD } from './personal-build.ts'
 import { sessionEnd } from './finish-workout.js'
 import { hasCompletedWork } from './workout-model.js'
 
@@ -31,7 +32,7 @@ export const REOPEN_MS = 24 * 3600 * 1000
 
 export const ASK_CHOICES = Object.freeze([30, 45, 60, 90, 0])
 export const GRACE_CHOICES = Object.freeze([2, 5, 10])
-export const FORGOTTEN_DEFAULTS = Object.freeze({ askMin: 45, graceMin: 5, leaveGym: null })
+export const FORGOTTEN_DEFAULTS = Object.freeze({ askMin: 45, ...(PERSONAL_BUILD ? {} : { graceMin: 5 }), leaveGym: null })
 // A rest nobody set: the app's own default.
 const DEFAULT_REST_SEC = 90
 const MIN = 60 * 1000
@@ -55,7 +56,7 @@ export function readForgottenPrefs(storage = globalThis.localStorage) {
   const v = read(FORGOTTEN_KEY, storage) || {}
   return {
     askMin: ASK_CHOICES.includes(v.askMin) ? v.askMin : FORGOTTEN_DEFAULTS.askMin,
-    graceMin: GRACE_CHOICES.includes(v.graceMin) ? v.graceMin : FORGOTTEN_DEFAULTS.graceMin,
+    ...(PERSONAL_BUILD ? {} : { graceMin: GRACE_CHOICES.includes(v.graceMin) ? v.graceMin : FORGOTTEN_DEFAULTS.graceMin }),
     leaveGym: typeof v.leaveGym === 'boolean' ? v.leaveGym : null,
   }
 }
@@ -72,7 +73,7 @@ export const leaveGymOn = (prefs, gymReminderOn) => (prefs?.leaveGym == null ? !
 
 /** For the watches (snapshot settings.forgotten): minutes, 0 = never asks. */
 export const forgottenForWatch = (prefs = readForgottenPrefs(), gymReminderOn = false) =>
-  ({ askMin: prefs.askMin, graceMin: prefs.graceMin, leaveGym: leaveGymOn(prefs, gymReminderOn) })
+  PERSONAL_BUILD ? { askMin: 0, graceMin: 5, leaveGym: false } : { askMin: prefs.askMin, graceMin: prefs.graceMin, leaveGym: leaveGymOn(prefs, gymReminderOn) }
 
 /* ---------- the workout ---------- */
 
@@ -139,6 +140,7 @@ export function decideForgotten({ A, now = Date.now(), prefs = FORGOTTEN_DEFAULT
   // Left the gym after the last thing that counts: asked at once, ends after the grace.
   const left = num(leftAt)
   if (leaveGym && left && left > since) {
+    if (PERSONAL_BUILD) return { state: 'left' }
     const deadline = left + grace
     return now >= deadline ? end('left') : { state: 'left', reason: 'left', deadline }
   }
@@ -146,6 +148,7 @@ export function decideForgotten({ A, now = Date.now(), prefs = FORGOTTEN_DEFAULT
   if (!askMin) return { state: 'active' }
   const askAt = since + askMin * MIN
   if (now < askAt) return { state: 'active', askAt }
+  if (PERSONAL_BUILD) return { state: 'ask', askAt }
   // Asked before the last thing that counts is a question already answered.
   const asked = num(askedAt) >= askAt ? num(askedAt) : 0
   if (!asked) return { state: 'ask', reason: 'idle', askAt, deadline: now + grace, askNow: true }
@@ -161,8 +164,8 @@ export function decideForgotten({ A, now = Date.now(), prefs = FORGOTTEN_DEFAULT
  */
 export function readForgottenState(wid, storage = globalThis.localStorage) {
   const v = read(FORGOTTEN_STATE_KEY, storage)
-  if (!wid || !v || v.wid !== wid) return { wid: wid || null, askedAt: 0, snoozeAt: 0, leftAt: 0, notifyAt: 0 }
-  return { wid, askedAt: num(v.askedAt), snoozeAt: num(v.snoozeAt), leftAt: num(v.leftAt), notifyAt: num(v.notifyAt) }
+  if (!wid || !v || v.wid !== wid) return { wid: wid || null, snoozeAt: 0, leftAt: 0, ...(PERSONAL_BUILD ? {} : { askedAt: 0, notifyAt: 0 }) }
+  return { wid, snoozeAt: num(v.snoozeAt), leftAt: num(v.leftAt), ...(PERSONAL_BUILD ? {} : { askedAt: num(v.askedAt), notifyAt: num(v.notifyAt) }) }
 }
 
 export function writeForgottenState(wid, patch, storage = globalThis.localStorage) {
@@ -175,7 +178,7 @@ export function writeForgottenState(wid, patch, storage = globalThis.localStorag
 }
 
 /** "Keep going": idle counts from now, the question and a gym leave are answered. */
-export const keepGoingPatch = (now = Date.now()) => ({ snoozeAt: now, askedAt: 0 })
+export const keepGoingPatch = (now = Date.now()) => ({ snoozeAt: now, ...(PERSONAL_BUILD ? {} : { askedAt: 0 }) })
 
 /* ---------- Reopen (24 hours) ---------- */
 
@@ -200,6 +203,7 @@ export function reopenRecord(st, A, w, { now = Date.now(), reason = 'idle' } = {
 }
 
 export const saveReopen = (rec, storage = globalThis.localStorage) => write(REOPEN_KEY, rec, storage)
+export const clearReopen = () => saveReopen(null)
 
 export function readReopen(storage = globalThis.localStorage, now = Date.now()) {
   const r = read(REOPEN_KEY, storage)

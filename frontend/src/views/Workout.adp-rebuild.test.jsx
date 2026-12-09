@@ -59,7 +59,7 @@ afterEach(() => {
 async function mount(sets, custom, extra = {}) {
   const S = clone(DEF)
   S.unit = 'kg'
-  S.active = { id: 'adp-rebuild', d: '2026-12-03', start: Date.now(), name: 'ADP', cur: 0, entries: [custom || entry(sets)] }
+  S.active = { id: 'adp-rebuild', d: '2026-12-03', start: Date.now(), name: 'ADP', cur: 0, tour: true, entries: [custom || entry(sets)] }
   Object.assign(S, clone(extra))
   useStore.setState({ S, user: null, ready: true })
   container = document.createElement('div')
@@ -137,8 +137,13 @@ describe('a settings save with live ADP', () => {
 
   it('keeps only the revealed limb when its partner and both loads are rebuilt', async () => {
     await mountHidden('0190', SIDE)
+    // Resume a left limb logged blank by the previous version; it can still be undone.
+    act(() => useStore.getState().update(s => {
+      const row = s.active.entries[0].sets[0]
+      row.repEntered = { L: { beforeBlank: row.sides.L.r } }
+      Object.assign(row.sides.L, { r: 0, done: true })
+    }))
     const toggleLeft = () => act(() => container.querySelector('[aria-label="Set 1 (Left) done"]').click())
-    toggleLeft()
     expect(widgetStep('rUp')).toMatchObject({ value: 12, revealR: ['R'] })
     toggleLeft()
     const sid = rows()[0].sid

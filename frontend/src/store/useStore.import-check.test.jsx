@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { PERSONAL_BUILD } from '../lib/personal-build.ts'
 
 /* QA, v1.3.9: importing a backup replaced the server copy outright, and a workout another device
    had synced meanwhile was gone. The import stays a deliberate replace, but the server is asked
@@ -95,22 +96,26 @@ describe('importing a backup over a profile that moved on', () => {
 // server copy can stand in for it: it stays, in the unit of the copy that replaces this one.
 describe('a backup imported while a workout is running', () => {
   const running = { start: 1000, entries: [{ id: 'bench', sets: [{ w: 100, r: 5, done: true }] }] }
+  // A-D gives the carried live rows stable ids on the first store write; the facts stay the same.
+  const withIds = a => PERSONAL_BUILD ? ({ ...a, entries: a.entries.map(e => ({ ...e, sets: e.sets.map(s => ({ ...s, sid: expect.any(String) })) })) }) : a
   it('"Merge them in" keeps the running workout', async () => {
     signedIn({ ...clone(DEF), _ts: 200, workouts: [workout('w1')], active: clone(running) }, 6)
     api.mockResolvedValueOnce({ state: clone(SERVER), rev: 7 })
     const c = await useStore.getState().importConflict(BACKUP)
     useStore.getState().importBackup(BACKUP, { mergeWith: c })
-    expect(useStore.getState().S.active).toEqual(running)
+    expect(useStore.getState().S.active).toEqual(withIds(running))
   })
   it('"Replace anyway" and the plain import keep it too', async () => {
     signedIn({ ...clone(DEF), _ts: 200, workouts: [workout('w1')], active: clone(running) }, 6)
     api.mockResolvedValueOnce({ state: clone(SERVER), rev: 7 })
     await useStore.getState().importConflict(BACKUP)
     useStore.getState().importBackup(BACKUP)
-    expect(useStore.getState().S.active).toEqual(running)
+    expect(useStore.getState().S.active).toEqual(withIds(running))
+    const sid = useStore.getState().S.active.entries[0].sets[0].sid
     useStore.setState({ user: null })
     useStore.getState().importBackup({ ...BACKUP, active: null })
-    expect(useStore.getState().S.active).toEqual(running)
+    expect(useStore.getState().S.active).toEqual(withIds(running))
+    expect(useStore.getState().S.active.entries[0].sets[0].sid).toBe(sid)
   })
   it('in the backup\'s unit when the backup is in another one', async () => {
     signedIn({ ...clone(DEF), _ts: 200, unit: 'kg', workouts: [workout('w1')], active: clone(running) }, 6)
@@ -125,7 +130,7 @@ describe('a backup imported while a workout is running', () => {
     signedIn({ ...clone(DEF), _ts: 200, workouts: [workout('w1')] }, 6)
     useStore.setState({ user: null })
     useStore.getState().importBackup({ ...BACKUP, active: clone(running) })
-    expect(useStore.getState().S.active).toEqual(running)
+    expect(useStore.getState().S.active).toEqual(withIds(running))
   })
 })
 

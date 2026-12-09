@@ -18,6 +18,7 @@ import RoutineEdit from './RoutineEdit.jsx'
 import { DEF, useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { EXIDX } from '../lib/exercises.js'
+import { EXALIAS } from '../lib/exercises-data.js'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const clone = value => JSON.parse(JSON.stringify(value))
@@ -46,7 +47,7 @@ function openReplace() {
   expect(sheets.exercisePicker).toHaveBeenCalledOnce()
   const [onPick, opts] = sheets.exercisePicker.mock.calls[0]
   // #473: the picker is told what it replaces, so it opens on the same muscle.
-  expect(opts).toEqual({ title: 'Replace exercise', like: BENCH })
+  expect(opts).toEqual({ title: 'Replace exercise', like: BENCH, training: true })
   return onPick
 }
 
@@ -55,7 +56,7 @@ beforeEach(() => {
   Object.values(sheets).forEach(mock => mock.mockReset())
   picker = { close: vi.fn() }
   sheets.exercisePicker.mockImplementation(() => picker)
-  useUI.setState({ toastMsg: '' })
+  useUI.setState({ toastMsg: '', sheets: [] })
 })
 afterEach(() => {
   act(() => root.unmount())
@@ -63,6 +64,26 @@ afterEach(() => {
 })
 
 describe('RoutineEdit — Replace exercise', () => {
+  it.each([true, false])('does not replace a slot with another slot’s canonical identity (quick: %s)', quick => {
+    mount()
+    const [alias, canonical] = Object.entries(EXALIAS).find(([, id]) => id !== BENCH)
+    act(() => useStore.getState().update(s => { s.routines[0].ex[1].id = alias }))
+    const onPick = openReplace()
+    act(() => onPick(EXIDX[canonical], quick))
+    expect(slots().map(e => e.id)).toEqual([BENCH, alias])
+    expect(sheets.exConfigSheet).toHaveBeenCalledOnce()
+  })
+
+  it('blocks a configuration save opened before this routine went live', () => {
+    mount()
+    act(() => host.querySelector('[data-routine-row] .item .tap-main').click())
+    const onSave = sheets.exConfigSheet.mock.calls[0][2]
+    act(() => useStore.setState(s => ({ S: { ...s.S, active: { routineIds: ['r1'], entries: [] } } })))
+    expect(host.querySelector('[data-tour="routine-add"]').disabled).toBe(true)
+    act(() => onSave({ sets: 8, mode: 'reps', reps: 6, weight: 80 }))
+    expect(slots()).toEqual([benchSlot, rowSlot])
+  })
+
   it('"+" on a picker row swaps the exercise in place and keeps the slot\'s numbers', () => {
     mount()
     const onPick = openReplace()
@@ -132,4 +153,38 @@ describe('RoutineEdit — Replace exercise', () => {
     expect(slots().map(e => e.id)).toEqual([ROW, BENCH])
     expect(useUI.getState().toastMsg).toBe('')
   })
+})
+
+
+it('locks routine metadata and rejects a glyph or folder edit opened before Start', () => {
+  mount()
+  const get = () => useStore.getState().S.routines[0]
+  const before = clone(get())
+  const folder = () => [...host.querySelectorAll('.lrow')].find(x => x.querySelector('.lrow-t')?.textContent === 'Folder')
+  act(() => host.querySelector('[aria-label="Pick an icon"]').click())
+  const pick = sheets.glyphPicker.mock.calls[0][1]
+  act(() => folder().click())
+  const sheet = useUI.getState().sheets.at(-1)
+  const h = document.createElement('div')
+  document.body.append(h)
+  const folderRoot = createRoot(h)
+  try {
+    act(() => folderRoot.render(sheet.render(() => useUI.getState().closeSheet(sheet.id))))
+    act(() => useStore.setState(s => ({ S: { ...s.S, active: { routineIds: ['r1'], entries: [] } } })))
+    expect(host.querySelector('[aria-label="Routine name"]').disabled).toBe(true)
+    expect(host.querySelector('[data-routine-fav]').disabled).toBe(true)
+    expect(host.querySelector('[aria-label="Pick an icon"]').disabled).toBe(true)
+    expect(folder().tagName).toBe('DIV')
+    act(() => pick('star'))
+    act(() => [...h.querySelectorAll('button')].find(b => b.textContent === 'Archive').click())
+    expect(get()).toEqual(before)
+    act(() => useStore.setState(s => ({ S: { ...s.S, active: null } })))
+    expect(host.querySelector('[aria-label="Routine name"]').disabled).toBe(false)
+    expect(folder().tagName).toBe('BUTTON')
+    act(() => host.querySelector('[data-routine-fav]').click())
+    expect(get().fav).toBe(true)
+  } finally {
+    act(() => folderRoot.unmount())
+    h.remove()
+  }
 })

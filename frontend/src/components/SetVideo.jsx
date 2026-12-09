@@ -21,6 +21,7 @@ import { limitsFrom } from '../lib/media-limits.js'
 import { setLabel } from '../lib/history.js'
 import { speedUnitOf } from '../lib/speed.js'
 import { exOr } from '../lib/exercises.js'
+import { isLiveSession } from '../lib/workout-model.js'
 import { fmtDate, exerciseNameText } from '../lib/format.js'
 import {
   attachSetVideo, detachSetVideo, removeSavedSetVideo, filmsLocally, filmSecCap, formVideosFor,
@@ -211,7 +212,7 @@ function SavedVideo({ it, exId, close }) {
     <h3 style={{ marginBottom: 2 }}>{fmtDate(it.d, true, true)}</h3>
     <div className="muted small" style={{ marginBottom: 10 }}>{exerciseNameText(exOr(exId))} · {itemLabel(it, exId, S)}</div>
     <FormVideoPlayer m={it.m} label={fmtDate(it.d, true, true)}
-      onRemove={() => { update(s => { removeSavedSetVideo(s, it.w, it.m.hash) }); close() }} />
+      onRemove={isLiveSession(S.active) ? undefined : () => { update(s => { removeSavedSetVideo(s, it.w, it.m.hash) }); close() }} />
   </>
 }
 

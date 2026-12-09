@@ -112,7 +112,7 @@ export function routeTag(S, tag, { today, hasExercise = () => false } = {}) {
   if (tag.kind === 'exercise') {
     const id = canonicalExId(tag.id)
     if (liveSession(S)) {
-      const idx = (S.active.entries || []).findIndex(e => e && (e.id === id || e.id === tag.id))
+      const idx = (S.active.entries || []).findIndex(e => e && canonicalExId(e.id) === id)
       if (idx >= 0) return { do: 'jump', idx }
       return hasExercise(id) ? { do: 'offer-add', id } : { do: 'unknown-exercise' }
     }

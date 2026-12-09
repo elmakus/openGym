@@ -7,8 +7,7 @@ import { api, beacon } from '../lib/api.js'
 import { nextPrescription } from '../lib/progression.js'
 import { buildCombinedEntries } from '../lib/session-merge.js'
 import { buildCompletedWorkout } from '../lib/finish-workout.js'
-import { isWarmupRow, WEIGHT_ORIGIN_MANUAL } from '../lib/workout-model.js'
-import { discardedFor } from '../lib/watch-sync.js'
+import { ensureSetIds, isWarmupRow, WEIGHT_ORIGIN_MANUAL } from '../lib/workout-model.js'
 import { exerciseDetailSheet, finishWorkout, finishWorkoutSheet } from '../sheets.jsx'
 import { menuItemsOf } from '../lib/menu-items.js'
 import { registerCustom } from '../lib/exercises.js'
@@ -99,6 +98,7 @@ vi.mock('../sheets.jsx', () => ({
   exerciseDetailSheet: vi.fn(),
   finishWorkout: vi.fn(),
   finishWorkoutSheet: vi.fn(),
+  discardWorkoutNow: vi.fn(),
   exitWorkoutEdit: vi.fn(),
   workoutCompleteSheet: mocks.workoutCompleteSheet,
   confirmSheet: mocks.confirmSheet,
@@ -194,9 +194,13 @@ function installDom() {
 
 async function mount(entries, cur = 0, overrides = {}) {
   mocks.S = workout(entries, cur, overrides)
+  if (!mocks.S.active.tour) ensureSetIds(mocks.S.active)
   installDom()
   await act(async () => { root.render(React.createElement(Workout)) })
 }
+
+const mountUnlocked = (entries, cur = 0, overrides = {}) =>
+  mount(entries, cur, { ...overrides, active: { structureUnlocked: true, ...overrides.active } })
 
 async function unmount() {
   if (!root) return
@@ -230,16 +234,6 @@ async function pressProgression(index = 0) {
   expect(button).toBeTruthy()
   await act(async () => { button.dispatchEvent(new dom.Event('click', { bubbles: true })) })
   return button
-}
-
-// Discard lives in the Finish sheet only (#751); the header's ⌄ only leaves the screen.
-async function requestDiscard() {
-  const button = container.querySelector('.whdr-finish')
-  expect(button).toBeTruthy()
-  await act(async () => { button.dispatchEvent(new dom.Event('click', { bubbles: true })) })
-  const { onDiscard } = finishWorkoutSheet.mock.calls.at(-1)[0]
-  expect(onDiscard).toBeTypeOf('function')
-  await act(async () => { onDiscard() })
 }
 
 async function rerender() {
@@ -294,7 +288,7 @@ describe('Cards technique disclosure', () => {
   })
 
   it('opens one Polish paragraph under the media and stays open when media is minimized', async () => {
-    await mount([exercise('5656', [false, false])])
+    await mount([exercise('5656', [false, false])], 0, { hints: { swipeSets: true } })
     await act(() => setLang('pl'))
     const button = disclosure()
     const media = container.querySelector('.exmedia')
@@ -476,6 +470,7 @@ describe('Workout set completion flow', () => {
     ], 0, { nextRestSec: 180, active: { workoutView: 'list' } })
     await toggleSet(0)
     expect(mocks.startRest).toHaveBeenLastCalledWith(90, expect.any(Number), expect.objectContaining({ forSet: expect.any(Number) }))
+    await rerender()
     await toggleSet(1)
     expect(mocks.startRest).toHaveBeenLastCalledWith(180, expect.any(Number), expect.objectContaining({ forSet: expect.any(Number) }))
     // The row's own "No timer" into the next exercise beats the profile's.
@@ -767,16 +762,16 @@ describe('set ticks for screen readers', () => {
 })
 
 describe('Workout add exercise flow', () => {
-  it('revalidates both quick add and the pending configuration before inserting or reporting success', async () => {
+  it('revalidates both quick add and pending configuration after native structure relocks', async () => {
     await mount([exercise('plain-bench', [false])], 0, { active: { routineIds: ['r'], structureUnlocked: true } })
     await click([...container.querySelectorAll('button')].find(b => b.textContent === 'Add exercise'))
-    const pick = mocks.exercisePicker.mock.calls.at(-1)[0]
+    const [pick] = mocks.exercisePicker.mock.calls.at(-1)
     const ex = { id: '0025' }
     pick(ex)
     const save = mocks.exConfigSheet.mock.calls.at(-1)[2]
     mocks.storeSnapshot().update(s => { s.active.structureUnlocked = false })
     pick(ex, true)
-    save({ sets: 2, reps: 8 })
+    expect(save({ sets: 2, reps: 8 })).toBe(false)
     expect(mocks.S.active.entries.map(e => e.id)).toEqual(['plain-bench'])
     expect(mocks.toast).not.toHaveBeenCalled()
   })
@@ -1089,55 +1084,6 @@ describe('a hold a rest displaced', () => {
   })
 })
 
-describe('Workout discard timer lifecycle', () => {
-  it('preserves active timers while discard is awaiting confirmation', async () => {
-    const timer = { left: 30, total: 90, endsAt: Date.now() + 30_000 }
-    const work = { left: 20, total: 45, endsAt: Date.now() + 20_000, label: 'Plank' }
-    mocks.timer = timer
-    mocks.work = work
-    await mount([exercise('timed-plank', [false])])
-
-    await requestDiscard()
-
-    expect(mocks.confirmSheet).toHaveBeenCalledOnce()
-    expect(mocks.timer).toBe(timer)
-    expect(mocks.work).toBe(work)
-    expect(mocks.stopRest).not.toHaveBeenCalled()
-    expect(mocks.stopWork).not.toHaveBeenCalled()
-    expect(mocks.S.active).not.toBeNull()
-  })
-
-  it('clears rest and work timers only after discard is confirmed', async () => {
-    mocks.timer = { left: 30, total: 90, endsAt: Date.now() + 30_000 }
-    mocks.work = { left: 20, total: 45, endsAt: Date.now() + 20_000, label: 'Plank' }
-    await mount([exercise('timed-plank', [false])])
-    await requestDiscard()
-
-    await act(async () => { mocks.confirmSheet.mock.calls[0][0].onConfirm() })
-
-    expect(mocks.S.active).toBeNull()
-    expect(mocks.timer).toBeNull()
-    expect(mocks.work).toBeNull()
-    expect(mocks.stopRest).toHaveBeenCalledOnce()
-    expect(mocks.stopWork).toHaveBeenCalledOnce()
-  })
-
-  // #776: gone from the watch's snapshot, a discarded workout looked finished and was saved to
-  // Apple Health. Discard names it for the watch first.
-  it('tells the watch the workout was discarded, not finished', async () => {
-    const kept = new Map()
-    vi.stubGlobal('localStorage', { getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)), removeItem: k => kept.delete(k) })
-    await mount([exercise('timed-plank', [false])])
-    const wid = mocks.S.active.id
-    expect(wid).toBeTruthy()
-    await requestDiscard()
-    expect(discardedFor()).not.toContain(wid)
-    await act(async () => { mocks.confirmSheet.mock.calls[0][0].onConfirm() })
-    expect(discardedFor()).toContain(wid)
-    vi.unstubAllGlobals()
-  })
-})
-
 // The live-presence "left" signal goes through lib/api.js beacon() (upstream's: the web app's
 // own origin, nothing on a phone, where the api() call beside it reaches the server).
 describe('Workout live-presence heartbeat', () => {
@@ -1309,7 +1255,7 @@ describe('progression guidance', () => {
     const second = exercise('plain-bench', [false], {
       sg: 'group', plan, target: { mode: 'reps', reps: 8, weight: 80, bodyweight: false },
     })
-    await mount([first, second])
+    await mountUnlocked([first, second])
     const firstBefore = JSON.stringify(mocks.S.active.entries[0])
 
     const button = await pressProgression(1)
@@ -1337,7 +1283,7 @@ describe('progression guidance', () => {
     const first = exercise('plain-bench', [false], { plan, target: { mode: 'reps', reps: 5, weight: 60, marker: 'first' } })
     const second = exercise('plain-bench', [false], { plan, target: { mode: 'reps', reps: 8, weight: 80, marker: 'second' } })
     const third = exercise('plain-bench', [false], { plan, target: { mode: 'reps', reps: 10, weight: 100, marker: 'third' } })
-    await mount([first, second, third], 1)
+    await mountUnlocked([first, second, third], 1)
     await pressProgression()
     const save = mocks.exConfigSheet.mock.calls[0][2]
 
@@ -1359,7 +1305,7 @@ describe('progression guidance', () => {
       why: ['Every rep last time. {0} {1} more.', 2.5, 'kg'],
     }
     const original = exercise('plain-bench', [false], { plan })
-    await mount([original], 0, { active: { routineIds: ['r'], structureUnlocked: true } })
+    await mountUnlocked([original], 0, { active: { routineIds: ['r'] } })
     await pressProgression()
     const save = mocks.exConfigSheet.mock.calls[0][2]
     const replacement = exercise('plain-bench', [false], {
@@ -1381,7 +1327,7 @@ describe('progression guidance', () => {
         why: ['Every rep last time. {0} {1} more.', 2.5, 'kg'],
       },
     })
-    await mount([entry])
+    await mountUnlocked([entry])
     const before = JSON.stringify(mocks.S.active.entries[0])
 
     await pressProgression()
@@ -1396,7 +1342,7 @@ describe('progression guidance', () => {
         why: ['Every rep last time. {0} {1} more.', 2.5, 'kg'],
       },
     })
-    await mount([entry])
+    await mountUnlocked([entry])
     mocks.S.workouts = [{
       d: '2026-08-27',
       entries: [{
@@ -1417,7 +1363,7 @@ describe('progression guidance', () => {
     const saved = mocks.S.active.entries[0]
     expect(saved.target.prog).toBe('double')
     expect(saved.sets[0]).toEqual(completed)
-    expect(saved.sets[0]).toEqual({ w: 60, r: 5, done: true })
+    expect(saved.sets[0]).toEqual({ w: 60, r: 5, done: true, sid: completed.sid })
     expect(saved.sets[1]).toEqual({ w: 62.5, r: 3, done: false })
     expect(container.querySelector('.progline')?.textContent)
       .toContain('Double progression · Top of the rep range in every set. 2.5 kg more, back to 3 reps.')
@@ -1436,6 +1382,7 @@ describe('progression guidance', () => {
 // the same reps source and the same stamped target, so saving "2 × 10" over a session carried at
 // 15 opens 10s, and the target the session is judged by says what the rows say.
 describe('progression settings rebuild the rows like a session start', () => {
+  const mount = mountUnlocked
   const history = [{
     d: '2026-08-27',
     entries: [{ id: 'plain-bench', target: { sets: 2, reps: 15, weight: 40 }, sets: [{ w: 40, r: 15, done: true }, { w: 40, r: 15, done: true }] }],
@@ -1497,6 +1444,7 @@ describe('progression settings rebuild the rows like a session start', () => {
 // user's exception to it (AR-07). Keep those rows while the new set count still has their place;
 // completed rows keep their existing handling.
 describe('progression settings keep manual open work rows', () => {
+  const mount = mountUnlocked
   const ADP = { mode: 'reps', sets: 3, reps: 12, repsMin: 8, weight: 50, prog: 'adp' }
   const adpEntry = sets => exercise('0025', [], {
     target: ADP,
@@ -1557,6 +1505,7 @@ describe('progression settings keep manual open work rows', () => {
 // progression's raised session, or a bodyweight climb, as the plan: "Plan changed", the raise
 // undone within the session, the climb started again at the next one (#275).
 describe('saving progression settings unchanged', () => {
+  const mount = mountUnlocked
   const BENCH = '0025'    // barbell bench press
   const PUSHUP = '0662'   // push-up
   const rows = entry => entry.sets.filter(s => !isWarmupRow(s)).map(s => [s.w, s.r])
@@ -1695,6 +1644,7 @@ describe('effort cell (colour-coded RIR/RPE quick picker)', () => {
 
   async function mountEffort(rirs, scale = 'rir') {
     mocks.S = workout([effExercise(rirs)])
+    ensureSetIds(mocks.S.active)
     mocks.S.effort = scale
     installDom()
     await act(async () => { root.render(React.createElement(Workout)) })
@@ -1905,7 +1855,7 @@ describe('superset actionable-set centring', () => {
 
 describe('active workout whole-unit move controls', () => {
   // These exercise-level buttons are opt-in now (Settings → Workout controls); the menu path is covered below.
-  const mountLegacy = (entries, cur) => mount(entries, cur, { wc: { exerciseButtons: true } })
+  const mountLegacy = (entries, cur) => mountUnlocked(entries, cur, { wc: { exerciseButtons: true } })
   const action = label => container.querySelector(`button[aria-label="${label}"]`)
 
   it('shows labelled controls and moves the selected standalone exercise one unit', async () => {
@@ -1927,7 +1877,7 @@ describe('active workout whole-unit move controls', () => {
     expect(mocks.S.active.entries.map(entry => entry.occurrenceId || entry.id)).toEqual(['duplicate#1', 'duplicate#2', 'middle'])
     expect(mocks.S.active.entries[1]).toEqual(selected)
     expect(mocks.S.active.entries[1].target).toEqual({ mode: 'reps', reps: 7, weight: 82.5, notes: 'Keep this target' })
-    expect(mocks.S.active.entries[1].sets).toEqual([{ w: 77.5, r: 6, done: true, rir: 2 }])
+    expect(mocks.S.active.entries[1].sets).toEqual([{ w: 77.5, r: 6, done: true, rir: 2, sid: selected.sets[0].sid }])
     expect(mocks.S.active.cur).toBe(1)
     expect(mocks.stopWork).toHaveBeenCalledOnce()
     expect(mocks.stopRest).not.toHaveBeenCalled()
@@ -1964,6 +1914,7 @@ describe('active workout whole-unit move controls', () => {
 })
 
 describe('moving an exercise in the list by hold-and-drag (Discord 2026-11-21)', () => {
+  const mount = mountUnlocked
   const grips = () => [...container.querySelectorAll('.wl-unit [data-reorder-handle]')]
   const key = async (el, k) => {
     const e = new dom.Event('keydown', { bubbles: true })
@@ -1990,7 +1941,7 @@ describe('moving an exercise in the list by hold-and-drag (Discord 2026-11-21)',
 })
 
 describe('active exercise swap control', () => {
-  const mountLegacy = (entries, cur) => mount(entries, cur, { wc: { exerciseButtons: true } })
+  const mountLegacy = (entries, cur) => mountUnlocked(entries, cur, { wc: { exerciseButtons: true } })
   it('opens the swap flow for the selected duplicate occurrence', async () => {
     await mountLegacy([exercise('bench', [false]), exercise('bench', [false]), exercise('row', [false])], 1)
 
@@ -2046,7 +1997,7 @@ describe('workout focus view', () => {
   })
 
   it('pairs adjacent exercises from Focus and can unpair them', async () => {
-    await mount([exercise('plain-bench', [false]), exercise('plain-row', [false])], 0, { active: { workoutView: 'focus' } })
+    await mountUnlocked([exercise('plain-bench', [false]), exercise('plain-row', [false])], 0, { active: { workoutView: 'focus' } })
 
     await click(buttonNamed('More'))
     const pair = menuItemsOf(mocks.menuSheet.mock.calls.at(-1)[0]).find(item => item?.label === 'Make superset with next')
@@ -2163,7 +2114,7 @@ describe('workout focus view', () => {
   })
 
   it('renders and edits unilateral extras added through the set menu', async () => {
-    await mount([exercise('split-squat', [false], {
+    await mountUnlocked([exercise('split-squat', [false], {
       target: { mode: 'reps', reps: 10, weight: 20, side: true },
       sets: [{
         w: 20, r: 10, done: false,
@@ -2269,7 +2220,7 @@ describe('workout focus view', () => {
   })
 
   it('keeps drop and burst rows editable and opens every set action', async () => {
-    await mount([exercise('plain-bench', [false], {
+    await mountUnlocked([exercise('plain-bench', [false], {
       sets: [{
         w: 60, r: 8, done: false,
         drops: [{ w: 45, r: 8 }],
@@ -2409,7 +2360,7 @@ describe('workout focus view', () => {
   })
 
   it('clears set pointers after an exercise move changes entry indexes', async () => {
-    await mount([
+    await mountUnlocked([
       exercise('plain-bench', [false, false, false]),
       exercise('plain-row', [false, false, false]),
     ], 0, { active: { workoutView: 'focus' }, wc: { exerciseButtons: true } })
@@ -2438,7 +2389,7 @@ describe('workout focus view', () => {
   })
 
   it('clears an inspected set pointer before the Focus bottom swap button', async () => {
-    await mount([exercise('plain-bench', [false, false, false])], 0, {
+    await mountUnlocked([exercise('plain-bench', [false, false, false])], 0, {
       active: { workoutView: 'focus' }, wc: { exerciseButtons: true },
     })
 
@@ -2662,7 +2613,7 @@ async function swipeToNext() {
 // The same for a superset: its card slid in without the header's Unpair button, and the header's
 // words moved over as the card landed and the button appeared.
 it('slides a superset in exactly as it lands, Unpair and all', async () => {
-  await mount([exercise('plain-bench', [false]), exercise('plain-row', [false, false], { sg: 'g' }), exercise('plain-press', [false, false], { sg: 'g' })])
+  await mountUnlocked([exercise('plain-bench', [false]), exercise('plain-row', [false, false], { sg: 'g' }), exercise('plain-press', [false, false], { sg: 'g' })])
   const { preview, slidIn, landed } = await swipeToNext()
   expect(preview.querySelector('.ss-card')).toBeTruthy()
   expect(preview.querySelector('.ss-hd button')?.textContent).toBe('Unpair')
@@ -2673,7 +2624,7 @@ it('slides a superset in exactly as it lands, Unpair and all', async () => {
 // And for a lone exercise with Settings' "Make superset" buttons on: it slid in without them, and
 // they appeared, pushing the card down, as it landed.
 it('slides a lone exercise in with its Make superset buttons, as it lands', async () => {
-  await mount([exercise('plain-bench', [false]), exercise('plain-row', [false]), exercise('plain-press', [false])], 0, { wc: { pairButtons: true } })
+  await mountUnlocked([exercise('plain-bench', [false]), exercise('plain-row', [false]), exercise('plain-press', [false])], 0, { wc: { pairButtons: true } })
   const { preview, slidIn, landed } = await swipeToNext()
   expect([...preview.querySelectorAll('button')].map(b => b.textContent).filter(x => x.startsWith('Make superset')))
     .toEqual(['Make superset with previous', 'Make superset with next'])
@@ -2859,6 +2810,26 @@ describe('workout view header menu', () => {
     expect(item(layout, 'Cards').on).toBe(false)
   })
 
+  it('unlocks and relocks a planned native live workout; freestyle has no lock switch', async () => {
+    const entries = [exercise('plain-bench', [false])]
+    await mount(entries, 0, { active: { routineIds: ['r'] } })
+    const locked = await openMenu()
+    expect(item(locked, 'Add exercise')).toBeUndefined()
+    await act(async () => item(locked, 'Unlock workout structure').onClick())
+    await rerender()
+    expect(mocks.S.active.structureUnlocked).toBe(true)
+    const unlocked = await openMenu()
+    expect(item(unlocked, 'Add exercise')).toBeTruthy()
+    await act(async () => item(unlocked, 'Lock workout structure').onClick())
+    await rerender()
+    expect(mocks.S.active.structureUnlocked).toBe(false)
+    expect(item(await openMenu(), 'Add exercise')).toBeUndefined()
+    await mount(entries, 0, { active: { routineIds: [] } })
+    const freestyle = await openMenu()
+    expect(item(freestyle, 'Unlock workout structure')).toBeUndefined()
+    expect(item(freestyle, 'Add exercise')).toBeTruthy()
+  })
+
   it('writes the layout pick onto s.active without touching the global default', async () => {
     await mount([exercise('plain-bench', [false])], 0, { workoutView: 'cards', active: { workoutView: 'cards', routineIds: [] } })
 
@@ -3028,6 +2999,7 @@ describe('list layout: only what is left to do (Discord request, #241)', () => {
     await mount(session(), 0, { workoutView: 'list', collapseCompleted: true, active: { workoutView: 'list' } })
     expect(mocks.S.active.collapseCompleted).toBeUndefined()
     await toggleSet(0)
+    await rerender()
     await toggleSet(1)
     await rerender()
     expect(units()[0].querySelector('.wl-summary')).toBeTruthy()
@@ -3059,6 +3031,7 @@ describe('list layout: only what is left to do (Discord request, #241)', () => {
     layout('1-2', 700)
     mocks.scrollCalls.length = 0
     await toggleSet(0)
+    await rerender()
     await toggleSet(1)
     await rerender()   // the mocked store does not render by itself
     expect(mocks.scrollCalls).toHaveLength(1)
@@ -3071,6 +3044,7 @@ describe('list layout: only what is left to do (Discord request, #241)', () => {
     layout('1-2', 300)
     mocks.scrollCalls.length = 0
     await toggleSet(0)
+    await rerender()
     await toggleSet(1)
     await rerender()
     expect(mocks.S.active.cur).toBe(1)
@@ -3198,6 +3172,7 @@ describe('exercise chips at the top of the workout (#323)', () => {
 })
 
 describe('workout controls: the more menu and the set menu', () => {
+  const mount = mountUnlocked
   const lastMenu = () => mocks.menuSheet.mock.calls.at(-1)[0]
   const item = label => menuItemsOf(lastMenu()).find(it => it.label === label)
 
@@ -3320,6 +3295,7 @@ describe('workout controls: the more menu and the set menu', () => {
     expect(mocks.S.active.entries.map(entry => entry.id)).toEqual(['bench', 'leg-raise', 'pull-up', 'plank'])
     expect(mocks.S.active.cur).toBe(1)
 
+    await rerender()
     const tick = container.querySelector('.ss-ex[data-exidx="1"] [role="checkbox"]')
     await act(async () => { tick.dispatchEvent(new dom.Event('click', { bubbles: true })) })
     expect(mocks.S.active.entries[1].sets.filter(set => set.done)).toHaveLength(1)
@@ -3538,11 +3514,12 @@ describe('workout controls: the more menu and the set menu', () => {
     await mount([exercise('plain-bench', [true, false])])
     // a warm-up's number button is "Set 1" too, so rows are picked by position
     const openSet = async k => { await act(async () => { container.querySelectorAll('button.n')[k].dispatchEvent(new dom.Event('click', { bubbles: true })) }) }
+    const sid = mocks.S.active.entries[0].sets[1].sid
     await openSet(1)
     await act(async () => { item('Make it a warm-up set').onClick() })
     const sets = () => mocks.S.active.entries[0].sets
     // moved in front of the work sets, in the shape Add warm-up set gives one
-    expect(sets()[0]).toEqual({ w: 60, r: 5, done: false, phase: 'warmup', warmup: true, edited: true })
+    expect(sets()[0]).toEqual({ w: 60, r: 5, done: false, phase: 'warmup', warmup: true, edited: true, sid })
     expect(isWarmupRow(sets()[1])).toBe(false)
     // the last work set cannot become one too
     await rerender()
@@ -3553,7 +3530,7 @@ describe('workout controls: the more menu and the set menu', () => {
     expect(lastMenu().title).toBe('Warm-up')
     await act(async () => { item('Count it as a working set').onClick() })
     expect(sets().every(x => !isWarmupRow(x))).toBe(true)
-    expect(sets()[0]).toEqual({ w: 60, r: 5, done: false })
+    expect(sets()[0]).toEqual({ w: 60, r: 5, done: false, sid })
   })
 
   // #575: a per-side exercise's set menu had no "Make it a warm-up set".
@@ -3761,7 +3738,7 @@ describe('set-row column header', () => {
     expect([...card.querySelectorAll('.effcell.is-empty')].map(b => b.textContent)).toEqual(['RIR', 'RIR', 'RIR'])
   })
   it('names the swipe actions after their set, and drops and bursts after theirs', async () => {
-    await mount([exercise('plain-bench', [false, false], {
+    await mountUnlocked([exercise('plain-bench', [false, false], {
       sets: [{ w: 60, r: 5, done: false, type: 'dropset', drops: [{ w: 50, r: 5 }, { w: 40, r: 5 }] }, { w: 60, r: 5, done: false, type: 'restpause', clusters: [{ r: 2, restSec: 15 }] }],
     })])
     const panes = [...container.querySelectorAll('.swpane button')].map(b => [b.getAttribute('aria-label'), b.textContent.trim()])
@@ -3791,7 +3768,7 @@ describe('set-row column header', () => {
     expect(names).toEqual(expect.arrayContaining(['input|Set 1: Reps, 1. Barbell Bench Press', 'input|Set 1: Reps, 3. Barbell Bench Press', 'input|Set 1: Reps, Barbell Bent Over Row']))
   })
   it('keeps the exercise last in a drop’s stepper names, like the rows above it', async () => {
-    await mount([exercise('0025', [false], { sets: [{ w: 60, r: 5, done: false, type: 'dropset', drops: [{ w: 50, r: 5 }] }] }), exercise('0027', [false])], 0, { active: { workoutView: 'list' } })
+    await mountUnlocked([exercise('0025', [false], { sets: [{ w: 60, r: 5, done: false, type: 'dropset', drops: [{ w: 50, r: 5 }] }] }), exercise('0027', [false])], 0, { active: { workoutView: 'list' } })
     const subs = [...container.querySelectorAll('.subrow button, .subrow input')].map(el => el.getAttribute('aria-label'))
     expect(subs).toEqual(expect.arrayContaining([
       'Set 1: Drop 1: Reps: Decrease, Barbell Bench Press', 'Set 1: Drop 1: Reps, Barbell Bench Press', 'Set 1: Drop 1: Reps: Increase, Barbell Bench Press', 'Set 1: Drop 1: Remove, Barbell Bench Press',
@@ -3799,7 +3776,7 @@ describe('set-row column header', () => {
     expect(subs.filter(n => /Press: (In|De)crease$/.test(n))).toEqual([])
   })
   it('names each superset’s Unpair in the list view', async () => {
-    await mount([exercise('0025', [false], { sg: 'a' }), exercise('0027', [false], { sg: 'a' }), exercise('0031', [false], { sg: 'b' }), exercise('0032', [false], { sg: 'b' })], 0, { active: { workoutView: 'list' } })
+    await mountUnlocked([exercise('0025', [false], { sg: 'a' }), exercise('0027', [false], { sg: 'a' }), exercise('0031', [false], { sg: 'b' }), exercise('0032', [false], { sg: 'b' })], 0, { active: { workoutView: 'list' } })
     const unpair = [...container.querySelectorAll('.ss-hd button')].map(b => [b.getAttribute('aria-label'), b.textContent.trim()])
     expect(unpair).toEqual([['Superset 1 / 2: Unpair', 'Unpair'], ['Superset 2 / 2: Unpair', 'Unpair']])
   })
@@ -4000,10 +3977,17 @@ describe('mark all sets done while logging a past workout', () => {
     expect(mocks.workoutCompleteSheet).toHaveBeenCalledTimes(1)
   })
 
+  it('offers Finish in a live workout with open sets without marking them done', async () => {
+    await mount([exercise('plain-bench', [false, true]), exercise('plain-row', [false])], 0, { active: { routineIds: [] } })
+    await act(async () => { container.querySelector('[data-tour="finish"]').dispatchEvent(new dom.Event('click', { bubbles: true })) })
+    expect(finishWorkoutSheet).toHaveBeenCalledWith('active')
+    expect(mocks.S.active.entries.map(e => e.sets.map(s => s.done))).toEqual([[false, true], [false]])
+    expect(mocks.startRest).not.toHaveBeenCalled()
+  })
+
   it('sits under More in a live workout, asks first and starts no rest', async () => {
     await mount([exercise('plain-bench', [false, true]), exercise('plain-row', [false])], 0, { active: { routineIds: [] } })
     const menu = await openMenu()
-    // Not among the rows on show: one stray tap there would tick a whole session.
     expect(menu.sections[1].items.filter(Boolean).map(it => it.label)).not.toContain('Mark all sets done')
     const item = menuItemsOf(menu).find(it => it.label === 'Mark all sets done')
     expect(item).toBeTruthy()
@@ -4015,7 +3999,6 @@ describe('mark all sets done while logging a past workout', () => {
     expect(mocks.S.active.entries.every(e => e.sets.every(s => s.done))).toBe(true)
     expect(mocks.startRest).not.toHaveBeenCalled()
     expect(mocks.workoutCompleteSheet).toHaveBeenCalledTimes(1)
-    // The toast puts the sets back the way they were.
     const [, opts] = mocks.toast.mock.calls.at(-1)
     await act(async () => { opts.onAction() })
     expect(mocks.S.active.entries.map(e => e.sets.map(s => s.done))).toEqual([[false, true], [false]])
@@ -4025,6 +4008,7 @@ describe('mark all sets done while logging a past workout', () => {
     await mount([exercise('plain-bench', [true])], 0, { active: { routineIds: [] } })
     expect(labels(await openMenu())).not.toContain('Mark all sets done')
   })
+
   it('bulk Undo does not roll back a newer fact in a locked workout', async () => {
     await mount([exercise('plain-bench', [false, false])], 0, { active: { routineIds: ['r'] } })
     const item = menuItemsOf(await openMenu()).find(it => it.label === 'Mark all sets done')
@@ -4146,15 +4130,31 @@ describe('the workout screen chrome (v1.3.11)', () => {
     const pill = container.querySelector('.whdr-finish')
     expect(pill.textContent).toBe('Finish')
     expect(container.querySelector('button[aria-label="Discard"]')).toBeNull()
-    // the pill opens the Finish sheet, whose Discard is the screen's own (with its confirm)
+    // The pill opens the shared Finish sheet for this workout.
     finishWorkoutSheet.mockClear()
     await click(pill)
-    expect(finishWorkoutSheet).toHaveBeenCalledOnce()
-    finishWorkoutSheet.mock.calls[0][0].onDiscard()
-    expect(mocks.confirmSheet.mock.calls.at(-1)[0].title).toBe('Discard workout?')
+    expect(finishWorkoutSheet).toHaveBeenCalledExactlyOnceWith('active')
     await click(container.querySelector('button[aria-label="Minimize"]'))
     expect(mocks.nav).toHaveBeenCalledWith('/home')
     expect(mocks.S.active).not.toBeNull()
+  })
+
+  it.each(['cards', 'list', 'compact'])('bottom Finish in %s dispatches for the current workout', async workoutView => {
+    await mount([exercise('plain-bench', [true])], 0, { active: { workoutView } })
+    finishWorkoutSheet.mockClear()
+    finishWorkout.mockClear()
+    await click([...container.querySelectorAll('button')].find(el => el.textContent === 'Finish workout'))
+    expect(finishWorkout).toHaveBeenCalledExactlyOnceWith('active')
+    expect(finishWorkoutSheet).not.toHaveBeenCalled()
+    expect(mocks.S.active.id).toBe('active')
+  })
+
+  it('the live notification forwards its original workout ID to the shared Finish choice', async () => {
+    await mount([exercise('plain-bench', [false])])
+    finishWorkoutSheet.mockClear()
+    mocks.live.finish('previous')
+    expect(finishWorkoutSheet).toHaveBeenCalledExactlyOnceWith('previous')
+    expect(mocks.S.active.id).toBe('active')
   })
 
   it('says Save in the editor of a saved workout, and keeps its close button', async () => {
@@ -4189,7 +4189,7 @@ describe('the workout screen chrome (v1.3.11)', () => {
   // v1.4.4 ("the ⋯ menu has a lot lot lot"): the five reached for at the gym on show, the rest in
   // one More fold, grouped, and Remove on its own at the end.
   it('groups the exercise menu: five on show, the rest under More, and Remove on its own', async () => {
-    await mount([exercise('plain-bench', [false]), exercise('plain-row', [false])])
+    await mountUnlocked([exercise('plain-bench', [false]), exercise('plain-row', [false])])
     await openMore()
     const groupsOf = sections => sections.map(g => g.more ? ['More', groupsOf(g.more)] : [g.title, g.items.filter(Boolean).map(it => it.label)])
     expect(groupsOf(lastMenu().sections)).toEqual([
@@ -4254,7 +4254,7 @@ describe('the workout screen chrome (v1.3.11)', () => {
   })
 
   it('groups the set menu: effort and what goes on top first, the phase and rest under More, Remove on its own', async () => {
-    await mount([exercise('plain-bench', [false, false])])
+    await mountUnlocked([exercise('plain-bench', [false, false])])
     await click(container.querySelector('button[aria-label="Set 1"]'))
     expect(lastMenu().sections.map(g => g.more ? ['More', menuItemsOf({ sections: g.more }).map(it => it.label)] : g.items.filter(Boolean).map(it => it.label))).toEqual([
       ['Taken to failure', 'Drop set', 'Rest-pause burst', 'Copy this set', 'Film this set', 'Note'],

@@ -42,7 +42,7 @@ function renderWorkout(entries, { withRoutines = routines, withHistory = history
   const S = clone(DEF)
   S.routines = clone(withRoutines)
   S.workouts = clone(withHistory)
-  S.active = { id: 'noprog-test', d: '2026-09-23', start: Date.now(), routineIds: ['main'], routineId: 'main', structureUnlocked: true, name: 'Main', bw: null, cur: 0, entries }
+  S.active = { id: 'noprog-test', d: '2026-09-23', start: Date.now(), routineIds: ['main'], routineId: 'main', tour: true, name: 'Main', bw: null, cur: 0, entries }
   useStore.setState({ S, user: null, ready: true })
   container = document.createElement('div')
   document.body.appendChild(container)

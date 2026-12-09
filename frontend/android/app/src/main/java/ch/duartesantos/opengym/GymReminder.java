@@ -241,21 +241,33 @@ final class GymReminder {
     static String actionLeft(Context ctx) { return ctx.getPackageName() + ".GYM_LEFT"; }
 
     /**
-     * The phone walked out of a gym: with a workout running and "End by itself when I leave the
-     * gym" on, the moment is kept for the page (GymReminderPlugin.left, lib/forgotten-phone.js),
-     * which asks and ends the workout after its grace, and a notification asks right away with
-     * Finish now / Keep going. Both buttons open the app, which does the rest.
+     * The phone walked out of a gym with the reminder on and a workout running. The moment is
+     * kept for the page (GymReminderPlugin.left, lib/forgotten-phone.js), and a notification
+     * asks right away with Finish / Keep going. Both buttons open the app.
      */
-    static void leave(Context ctx, String gymId, long now) {
+    static synchronized void leave(Context ctx, String gymId, long now) {
         JSONObject c = config(ctx);
         JSONObject st = status(ctx);
-        if (!GymReminderRules.asksOnLeave(c != null && c.optBoolean("on", false), st.optBoolean("leaveGym", false), st.optLong("activeSince", 0), now)) {
+        String wid = st.optString("activeWid", "");
+        JSONObject attrs = WorkoutNotification.attributes(ctx);
+        JSONObject card = attrs != null && wid.equals(WorkoutNotification.wid(attrs)) ? WorkoutNotification.state(ctx) : null;
+        boolean paused = card != null && card.optBoolean("paused");
+        boolean busy = RestTimerService.isCounting(now) || (card != null &&
+                (card.optLong("holdBusyUntil", card.optLong("holdEndsAt")) > now
+                        || (!RestTimerService.isRunning() && card.optLong("restEndsAt") > now)));
+        if (!GymReminderRules.asksOnLeave(c != null && c.optBoolean("on", false), st.optBoolean("leaveGym", false), st.optLong("activeSince", 0), now)
+                || paused) {
             note(ctx, "left " + gymId + ": not asked");
             return;
         }
-        prefs(ctx).edit().putLong("leftAt", now).remove("leftAnswer").apply();
-        note(ctx, "left " + gymId + ": asked");
+        long previous = leftAt(ctx);
+        prefs(ctx).edit().putLong("leftAt", now).putString("leftWid", wid).remove("leftAnswer").apply();
+        note(ctx, "left " + gymId + (busy ? ": deferred" : ": asked"));
+        if (!busy) postLeft(ctx, st, now, previous);
         GymReminderPlugin.leftNow(now);
+    }
+
+    private static void postLeft(Context ctx, JSONObject st, long now, long previous) {
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null || !nm.areNotificationsEnabled()) return;
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL_ID) == null) {
@@ -273,33 +285,36 @@ final class GymReminder {
                 .setShowWhen(true)
                 .setWhen(now)
                 .setCategory(Notification.CATEGORY_REMINDER)
-                .setContentIntent(leftIntent(ctx, "", 0));
+                .setContentIntent(leftIntent(ctx, now, "", 0));
         String finish = st.optString("leftFinish", "");
         String keep = st.optString("leftKeep", "");
-        b.addAction(new Notification.Action.Builder(null, finish.isEmpty() ? "Finish now" : finish, leftIntent(ctx, "finish", 1)).build());
-        b.addAction(new Notification.Action.Builder(null, keep.isEmpty() ? "Keep going" : keep, leftIntent(ctx, "keep", 2)).build());
+        b.addAction(new Notification.Action.Builder(null, finish.isEmpty() ? "Finish" : finish, leftIntent(ctx, now, "finish", 1)).build());
+        b.addAction(new Notification.Action.Builder(null, keep.isEmpty() ? "Keep going" : keep, leftIntent(ctx, now, "keep", 2)).build());
         try {
-            nm.notify(LEFT_NOTIFICATION_ID, b.build());
+            if (previous > 0) nm.cancel(Long.toString(previous), LEFT_NOTIFICATION_ID);
+            nm.notify(Long.toString(now), LEFT_NOTIFICATION_ID, b.build());
         } catch (Exception e) {
             // Nothing posted: the page still asks when it opens.
         }
     }
 
-    private static PendingIntent leftIntent(Context ctx, String answer, int slot) {
-        Intent open = new Intent(ctx, MainActivity.class).setAction(actionLeft(ctx)).putExtra("answer", answer);
+    private static PendingIntent leftIntent(Context ctx, long at, String answer, int slot) {
+        Intent open = new Intent(ctx, MainActivity.class).setAction(actionLeft(ctx)).putExtra("at", at).putExtra("answer", answer);
         open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
-        return PendingIntent.getActivity(ctx, LEFT_NOTIFICATION_ID * 10 + slot, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return PendingIntent.getActivity(ctx, LEFT_NOTIFICATION_ID * 10 + slot, open, PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     /** A tap on that notification (or one of its buttons): the answer kept for the page, the notification gone. */
-    static void answerLeft(Context ctx, String answer) {
+    static synchronized void answerLeft(Context ctx, long at, String answer) {
+        if (at <= 0 || at != leftAt(ctx)) return;
         prefs(ctx).edit().putString("leftAnswer", answer == null ? "" : answer).apply();
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm != null) nm.cancel(LEFT_NOTIFICATION_ID);
+        if (nm != null) nm.cancel(Long.toString(at), LEFT_NOTIFICATION_ID);
     }
 
-    /** { at, answer } for the page, the answer told once. */
+    /** { at, wid, answer } for the page, the answer told once. */
     static long leftAt(Context ctx) { return prefs(ctx).getLong("leftAt", 0); }
+    static String leftWid(Context ctx) { return prefs(ctx).getString("leftWid", ""); }
     static String takeLeftAnswer(Context ctx) {
         SharedPreferences p = prefs(ctx);
         String a = p.getString("leftAnswer", "");

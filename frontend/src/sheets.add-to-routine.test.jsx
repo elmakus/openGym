@@ -9,6 +9,8 @@ import { useUI } from './store/useUI.js'
 import { addToRoutineSheet } from './sheets.jsx'
 import { setNav } from './lib/nav.js'
 import { EXDB } from './lib/exercises.js'
+import { EXALIAS } from './lib/exercises-data.js'
+import { PERSONAL_BUILD } from './lib/personal-build.ts'
 
 const mounted = []
 const ex = EXDB.find(e => e.bp !== 'cardio')
@@ -60,5 +62,22 @@ describe('Add to my plan, several routines at once', () => {
     act(() => { row(host, 'Pull').click() })
     act(() => { row(host, 'Pull').click() })
     expect(button(host, 'Next').disabled).toBe(true)
+  })
+
+  it('rechecks every selected routine at Save and still adds to the unrelated routine', () => {
+    const [alias, canonical] = Object.entries(EXALIAS).find(([, id]) => EXDB.some(e => e.id === id && e.bp !== 'cardio'))
+    addToRoutineSheet(EXDB.find(e => e.id === canonical))
+    const host = renderTop()
+    act(() => {
+      for (const name of ['Push', 'Pull', 'Legs']) row(host, name).click()
+    })
+    act(() => button(host, 'Next').click())
+    const config = renderTop()
+    act(() => useStore.setState(s => ({ S: {
+      ...s.S, active: { routineId: 'a', entries: [] },
+      routines: s.S.routines.map(r => r.id === 'b' ? { ...r, ex: [{ id: alias }] } : r),
+    } })))
+    act(() => button(config, 'Add to routine').click())
+    expect(useStore.getState().S.routines.map(r => r.ex.map(e => e.id))).toEqual([PERSONAL_BUILD ? [] : [canonical], [alias], [canonical]])
   })
 })

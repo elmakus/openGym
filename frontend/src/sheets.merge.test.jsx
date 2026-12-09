@@ -71,15 +71,21 @@ describe('Merge into… (#656)', () => {
     expect(button(renderTop(), 'Merge into…')).toBeUndefined()
   })
 
-  it('sits at the end of the sheet with Delete, Delete last (1.4.5 features pass)', () => {
+  it.each([true, false])('keeps Merge at the end and only offers Delete without history (history: %s)', hasHistory => {
+    if (!hasHistory) act(() => useStore.setState(s => ({ S: { ...s.S, workouts: [] } })))
     exerciseDetailSheet(custom)
     const detail = renderTop()
     const all = [...detail.querySelectorAll('button')]
     const merge = button(detail, 'Merge into…'), del = button(detail, 'Delete exercise')
     expect(merge.closest('.ex-del')).not.toBeNull()
     expect(all.indexOf(merge)).toBeGreaterThan(all.indexOf(button(detail, 'Edit')))
-    expect(all.indexOf(del)).toBe(all.length - 1)
-    expect(all.indexOf(merge)).toBe(all.length - 2)
+    if (hasHistory) {
+      expect(del).toBeUndefined()
+      expect(all.indexOf(merge)).toBe(all.length - 1)
+    } else {
+      expect(all.indexOf(del)).toBe(all.length - 1)
+      expect(all.indexOf(merge)).toBe(all.length - 2)
+    }
     expect(merge.classList.contains('danger')).toBe(false)
   })
 })

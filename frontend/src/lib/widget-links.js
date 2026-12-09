@@ -8,7 +8,7 @@
 //   opengym://weigh-in?w=78.2[&u=kg]   the weigh-in sheet with that weight in (Assistant, lib/voice.js)
 //   opengym://start?today=1 today's plan as the app has it (Siri, Assistant, the long-press shortcut)
 //   opengym://start?do=finish  the running workout with its Finish sheet open (the live widget's
-//                           Finish button: saving asks what to keep, so it needs the app)
+//                           Finish button; Android's workout notification also names its wid)
 //
 // iOS: the widget's widgetURL / Link (ios/App/App/WidgetViews.swift), the scheme registered in
 // Info.plist. Android: the widget's PendingIntent, an explicit intent to MainActivity carrying the
@@ -18,7 +18,7 @@
 // Any app could open such a link too. None of them does more than a tap in the app would: a
 // start only starts routines the profile has, and still goes through the weigh-in step, a
 // weigh-in link only fills the sheet in, saved by a tap on Save, and Finish only opens its sheet.
-import { MOBILE } from './mobile.js'
+import { MOBILE, isAndroid } from './mobile.js'
 import { parseSpokenWeight, convertWeight, weightInRange } from './voice.js'
 
 export const WIDGET_SCHEME = 'opengym'
@@ -41,7 +41,7 @@ export function parseWidgetLink (url) {
     }
     case 'start': {
       const ids = (q.get('r') || '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 8)
-      if (q.get('do') === 'finish' && !ids.length) return { action: 'start', ids, finish: true }
+      if (q.get('do') === 'finish' && !ids.length) return { action: 'start', ids, finish: true, wid: q.get('wid') }
       return q.get('today') === '1' && !ids.length ? { action: 'start', ids, today: true } : { action: 'start', ids }
     }
     default: return null
@@ -66,8 +66,9 @@ export function runWidgetLink (target, { getS, nav, navToWorkout, startFlow, bwS
     return true
   }
   if (target.action === 'start') {
+    if (target.finish && target.wid != null && (!S.active || target.wid !== String(S.active.id))) return true
     // A session already running (or a saved one open for editing) wins, as on Home's today row.
-    if (S.active) { navToWorkout(); if (target.finish) finishSheet?.(); return true }
+    if (S.active) { navToWorkout(); if (target.finish) finishSheet?.(S.active.id); return true }
     // Finish for a workout that is over already: nothing to start.
     if (target.finish) { nav('/'); return true }
     const have = new Set((S.routines || []).map(r => r?.id))
@@ -81,11 +82,31 @@ export function runWidgetLink (target, { getS, nav, navToWorkout, startFlow, bwS
 }
 
 /** Listens for widget links (phone app only). Resolves with the stop function. */
-export async function startWidgetLinks (deps) {
+export async function startWidgetLinks ({ useStore, ...flows }) {
   if (!MOBILE) return () => {}
   const { App } = await import('@capacitor/app')
-  const run = url => { try { runWidgetLink(parseWidgetLink(url), deps) } catch { /* a link that cannot run now is dropped */ } }
-  const h = await App.addListener('appUrlOpen', e => run(e?.url))
-  try { const launch = await App.getLaunchUrl(); if (launch?.url) run(launch.url) } catch { /* no launch URL */ }
-  return () => { try { h?.remove() } catch { /* gone already */ } }
+  const android = await isAndroid()
+  const deps = { ...flows, getS: () => useStore.getState().S }
+  const restoring = []
+  let initialFinishes = android ? new Set() : null
+  const run = target => { try { runWidgetLink(target, deps) } catch { /* a link that cannot run is dropped */ } }
+  const receive = (url, launch = false) => {
+    const target = parseWidgetLink(url)
+    if (!target) return
+    if (android && target.finish) {
+      if (!target.wid || (launch && initialFinishes?.has(url))) return
+      // Another listener can consume the retained event, so keep getLaunchUrl as the fallback.
+      if (!launch) initialFinishes?.add(url)
+    }
+    if (useStore.getState().ready) run(target)
+    else if (launch) restoring.unshift(target) // The launch intent predates taps during restore.
+    else restoring.push(target)
+  }
+  const h = await App.addListener('appUrlOpen', e => receive(e?.url))
+  const flush = () => restoring.splice(0).forEach(run)
+  const off = useStore.subscribe((s, prev) => { if (s.ready && !prev.ready) flush() })
+  if (useStore.getState().ready) flush()
+  try { const launch = await App.getLaunchUrl(); if (launch?.url) receive(launch.url, true) } catch { /* no launch URL */ }
+  initialFinishes = null
+  return () => { off(); try { h?.remove() } catch { /* gone already */ } }
 }

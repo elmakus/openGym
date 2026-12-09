@@ -4,6 +4,7 @@ import { useUI } from '../store/useUI.js'
 import { t, tn } from '../lib/i18n.js'
 import { todayISO, fmtDate } from '../lib/format.js'
 import { workoutsToDelete, deleteWorkoutsOnly, restoreWorkouts } from '../lib/delete-workouts.js'
+import { isLiveSession } from '../lib/workout-model.js'
 import DateField from './DateField.jsx'
 import Icon from './Icon.jsx'
 import { Button, Row, Switch } from './ui.jsx'
@@ -27,11 +28,16 @@ function DeleteWorkouts({ close, onBackup, signedIn }) {
   const go = () => {
     let removed = []
     update(s => { removed = deleteWorkoutsOnly(s, onlyBefore ? { before } : {}) })
+    if (!removed.length) return
     close()
     toast(tn('{0} workout deleted. Fresh start!', '{0} workouts deleted. Fresh start!', removed.length), {
       action: t('Undo'),
       ms: 12000,
-      onAction: () => { update(s => { restoreWorkouts(s, removed) }); toast(t('Workouts are back')) },
+      onAction: () => {
+        if (isLiveSession(useStore.getState().S.active)) { toast(t('Finish the current workout first.')); return }
+        update(s => { restoreWorkouts(s, removed) })
+        toast(t('Workouts are back'))
+      },
     })
   }
   return <>
@@ -59,7 +65,7 @@ function DeleteWorkouts({ close, onBackup, signedIn }) {
       {backedUp ? t('Backup saved') : t('Back up first')}
     </Button>
     <div style={{ height: 8 }} />
-    <button type="button" className="btn danger" disabled={!n} onClick={go}>
+    <button type="button" className="btn danger" disabled={!n || isLiveSession(S.active)} onClick={go}>
       <Icon name="trash" />{tn('Delete {0} workout', 'Delete {0} workouts', n)}
     </button>
     <div style={{ height: 8 }} />

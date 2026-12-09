@@ -6723,6 +6723,19 @@ components:
         d: { type: string, format: date, description: 'ISO day, e.g. "2026-08-30".' }
         start: { type: number, description: ms since epoch }
         end: { type: number }
+        pauses:
+          type: array
+          description: Recorded workout pause spans, on the original tick clock.
+          items:
+            type: object
+            required: [from, to]
+            properties:
+              from: { type: integer, minimum: 1, description: ms since epoch }
+              to: { type: integer, minimum: 1, description: ms since epoch }
+        restUndos:
+          type: array
+          description: Tick or undo times that interrupt a rest comparison.
+          items: { type: integer, minimum: 1 }
         routineId: { type: string }
         name: { type: string }
         bw: { type: number, description: 'Body weight that day, in `unit`.' }
@@ -6746,6 +6759,15 @@ components:
                     w: { type: number, description: Weight. }
                     r: { type: number, description: Reps. }
                     done: { type: boolean }
+                    restPlan:
+                      description: The rest resolved at this completion. Zero seconds is deliberate; absence is unknown and null marks a recheck.
+                      oneOf:
+                        - type: object
+                          required: [at, sec]
+                          properties:
+                            at: { type: integer, minimum: 1, description: Completion time in ms since epoch }
+                            sec: { type: number, minimum: 0 }
+                        - type: 'null'
                     rir: { type: number }
                     rpe: { type: number }
                   additionalProperties: true

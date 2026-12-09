@@ -8,6 +8,7 @@
 //
 // Names of services are names, not translated. Everything else is an English key for t().
 import { OFFLINE_OFF_CARDS } from './build-caps.js'
+import { PERSONAL_BUILD } from './personal-build.ts'
 
 export const CATEGORIES = [
   { id: 'health', title: 'Health & devices' },
@@ -49,7 +50,9 @@ export const CARDS = [
   {
     id: 'csv', cat: 'training', name: 'Spreadsheet (CSV)', translate: true, icon: 'share', tint: 'var(--green)',
     desc: 'Every set, weigh-in and measurement, for Excel and friends.',
-    syncs: ['One row per set, plus body weight and measurements.', 'openGym can read it back in later.'],
+    syncs: PERSONAL_BUILD
+      ? ['One row per set, plus body weight and measurements.']
+      : ['One row per set, plus body weight and measurements.', 'openGym can read it back in later.'],
   },
   {
     id: 'webdav', cat: 'backup', name: 'WebDAV backup', translate: true, icon: 'cloud', tint: 'var(--blue)',
@@ -138,7 +141,7 @@ export function cardState(id, ctx) {
     }
     case 'hevy':
     case 'files':
-      return ctx.demo && id === 'hevy' ? null : { status: null, action: 'import' }
+      return PERSONAL_BUILD || (ctx.demo && id === 'hevy') ? null : { status: null, action: 'import' }
     case 'csv':
       return { status: null, action: 'export' }
     case 'webhook': {
@@ -178,6 +181,7 @@ export function cardState(id, ctx) {
       if (ctx.mobile) return { status: ctx.coachMode ? 'connected' : 'off', action: ctx.coachMode ? 'manage' : 'connect' }
       return ctx.coach ? { status: 'connected', action: 'open' } : null
     case 'mcp':
+      if (PERSONAL_BUILD) return null
       if (ctx.demo || !ctx.user) return { status: 'server', action: null }
       return { status: null, action: 'open' }
     case 'opennutrition': {
@@ -202,7 +206,10 @@ export function directory(ctx) {
   const net = new Set(ctx.offline ? OFFLINE_OFF_CARDS : [])
   return CATEGORIES.map(cat => ({
     ...cat,
-    cards: CARDS.filter(c => c.cat === cat.id && !net.has(c.id) && !(CARD_MODULE[c.id] && ctx.mod && !ctx.mod(CARD_MODULE[c.id]))).map(c => ({ ...c, state: cardState(c.id, ctx) })).filter(c => c.state),
+    cards: CARDS.filter(c => {
+      const mod = CARD_MODULE[c.id]
+      return c.cat === cat.id && !net.has(c.id) && (!mod || !ctx.mod || ctx.mod(mod))
+    }).map(c => ({ ...c, state: cardState(c.id, ctx) })).filter(c => c.state),
   })).filter(cat => cat.cards.length)
 }
 

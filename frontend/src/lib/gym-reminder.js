@@ -17,6 +17,8 @@ import { isoOf } from './format.js'
 import { excusedOn } from './day-notes.js'
 import { remoteAuth } from './api.js'
 import { readForgottenPrefs } from './forgotten-workout.js'
+import { PERSONAL_BUILD } from './personal-build.ts'
+import { isPaused } from './workout-pause.js'
 
 export const GYM_KEY = 'gym_reminder_v1'
 export const RADIUS = Object.freeze({ min: 50, max: 500, def: 100, step: 10 })
@@ -109,6 +111,7 @@ export function statusOf(S, now = new Date()) {
     trainedOn,
     quietOn: S && excusedOn(S, today) ? today : '',
     activeSince,
+    activeWid: activeSince ? String(a.id ?? '') : '',
     title: t('Gym spotted'),
     body: t('Ready for your workout? 💪'),
     // Android's name for the notification channel, in the app's language.
@@ -117,18 +120,18 @@ export function statusOf(S, now = new Date()) {
     scan: t('Checking if you made it to the gym'),
     // Settings → Workout → Forgotten workouts (lib/forgotten-workout.js): leaving a gym with a
     // workout running asks at once. The native side posts it; the page decides what follows.
-    ...leftCopy(),
+    ...leftCopy(a),
   }
 }
 
-function leftCopy() {
+function leftCopy(A) {
   let prefs = { graceMin: 5, leaveGym: null }
   try { prefs = readForgottenPrefs() } catch { /* no storage: the defaults */ }
   return {
-    leaveGym: prefs.leaveGym !== false,
+    leaveGym: prefs.leaveGym !== false && !isPaused(A),
     leftTitle: t('Looks like you left the gym'),
-    leftBody: t('Finish the workout now? Otherwise it ends by itself in {0} minutes.', prefs.graceMin),
-    leftFinish: t('Finish now'),
+    leftBody: PERSONAL_BUILD ? t('Your workout is still running.') : t('Finish the workout now? Otherwise it ends by itself in {0} minutes.', prefs.graceMin),
+    leftFinish: PERSONAL_BUILD ? t('Finish') : t('Finish now'),
     leftKeep: t('Keep going'),
   }
 }
@@ -353,17 +356,17 @@ export async function readGymLeft() {
   if (!p) return null
   try {
     const r = await p.GymReminder.left()
-    return r && Number(r.at) > 0 ? { at: Number(r.at), answer: r.answer || '' } : null
+    return r && Number(r.at) > 0 ? { at: Number(r.at), answer: r.answer || '', wid: r.wid } : null
   } catch { return null }
 }
 
-/** Calls cb(at, answer) when the native side sees the phone leave a gym while the app runs. */
+/** Calls cb(at, answer, wid) when the native side sees the phone leave a gym. */
 export function onGymLeft(cb) {
   if (!MOBILE) return () => {}
   const handles = []
   let gone = false
   gymPlugin().then(p => p && Promise.resolve(p.GymReminder.addListener('left', e => {
-    if (Number(e?.at) > 0) cb(Number(e.at), e.answer || '')
+    if (Number(e?.at) > 0) cb(Number(e.at), e.answer || '', e.wid)
   })).then(h => { if (gone) h?.remove?.(); else handles.push(h) })).catch(() => {})
   return () => { gone = true; handles.splice(0).forEach(h => { try { h?.remove?.() } catch { /* gone already */ } }) }
 }

@@ -9,7 +9,7 @@ import { setBandsOf, bandText, bandsOf, usesBands, withSetBands, nextBandsUp } f
 import { hasIncline, inclineFrom, hasLevel, levelFrom } from './incline.js'
 import { isCardio, isHold, isDistanceEx, isOneLimb, isBodyweightEq, isAssisted, betterWeight, exerciseOf } from './exercises.js'
 import { barWeightFor } from './bar.js'
-import { phaseForSet, modeForSet, modeForEntry, isWarmupRow, isFailureSet, isDropSet, isRestPauseSet, normalizeMode, completedVolumeOf, hasCompletedWork, nextDropWeight, splitBurstReps, splitClusterReps, makeSideSet, isSideSet, syncSideAggregate, WEIGHT_ORIGIN_MANUAL, dropsOf, clustersOf } from './workout-model.js'
+import { phaseForSet, modeForSet, modeForEntry, isWarmupRow, isFailureSet, isDropSet, isRestPauseSet, normalizeMode, completedVolumeOf, hasCompletedWork, nextDropWeight, splitBurstReps, splitClusterReps, makeSideSet, isSideSet, syncSideAggregate, WEIGHT_ORIGIN_MANUAL, dropsOf, clustersOf, setType } from './workout-model.js'
 import { backoffAt, backoffStepOf, backoffWeights } from './backoff.js'
 import { dbLoadOf, bellsIn, volumeFactor, historyAs, ownedFloor } from './dumbbells.js'
 import { isRungRow, rungWeight } from './warmup-snap.js'
@@ -790,12 +790,21 @@ function buildWorkSets(S, cfg, options = {}) {
       const prev = prevAt(i)
       const carried = prev && prev.sec > 0 ? prev : null
       const row = { sec: carried ? carried.sec : (cfg.sec || 45), w: carried ? (carried.w || 0) : (cfg.weight || 0), done: false }
-      if (isPerSide(cfg)) row.side = i % 2 === 0 ? 'L' : 'R'
+      if (isPerSide(cfg)) {
+        row.side = i % 2 === 0 ? 'L' : 'R'
+        if (options.shared) {
+          const at = i - (i % 2)
+          const L = !useTarget && last?.sets[at], R = !useTarget && last?.sets[at + 1]
+          row.w = L?.side === 'L' && R?.side === 'R' && L.sec > 0 && R.sec > 0 && L.w === R.w
+            ? L.w ?? 0 : cfg.weight || 0
+        }
+      }
       sets.push(row)
     }
     return sets
   }
   const conf = (S.exWeights || {})[cfg.id]
+  const shared = options.shared && isPerSide(cfg)
   for (let i = 0; i < n; i++) {
     const prev = prevAt(i)
     const usable = prev && prev.r > 0 ? prev : null
@@ -806,9 +815,12 @@ function buildWorkSets(S, cfg, options = {}) {
     // A deload uses the routine's target weight; a routine that never set one (weight 0) falls
     // back to the last regular load rather than prescribing an empty bar.
     const lastRegular = last ? (last.sets[i] || last.sets[last.sets.length - 1]) : null
+    const prior = useTarget ? lastRegular : usable
+    const pair = shared && isSideSet(prior) ? prior.sides : null
+    const priorWeight = pair ? (pair.L.done && pair.R.done && pair.L.w === pair.R.w ? pair.L.w : cfg.weight) : prior?.w
     const w = useTarget
-      ? (cfg.weight > 0 ? cfg.weight : (lastRegular && lastRegular.r > 0 ? lastRegular.w : cfg.weight))
-      : usable ? usable.w : (conf && conf.w > 0 ? conf.w : cfg.weight)
+      ? (cfg.weight > 0 ? cfg.weight : (lastRegular && lastRegular.r > 0 ? priorWeight : cfg.weight))
+      : usable ? priorWeight : (conf && conf.w > 0 ? conf.w : cfg.weight)
     const row = { w, r: planReps || !usable ? cfg.reps : usable.r, done: false }
     // Pyramid sets: the plan owns each set's own target; a max set opens at what you managed
     // in that same set last time, so the number to beat is already there.
@@ -829,9 +841,9 @@ function buildWorkSets(S, cfg, options = {}) {
     }
     // A unilateral exercise logs each side on its own (issue #60): the row splits into L/R,
     // each seeded with half the total reps at the same weight. When "last time" was itself a
-    // per-side set, carry its two sides over so an asymmetry you logged persists — both sides'
-    // weights always, their reps only when the plan does not own them.
-    if (isPerSide(cfg)) sets.push(usable && isSideSet(usable) ? seedSideFromLast(row, usable, planReps) : makeSideSet(row))
+    // per-side set, carry its reps when the plan does not own them. Only native independent
+    // logging carries unequal past loads into a new draft.
+    if (isPerSide(cfg)) sets.push(usable && isSideSet(usable) ? seedSideFromLast(row, usable, planReps, shared) : makeSideSet(row))
     else sets.push(row)
   }
   return sets
@@ -841,10 +853,10 @@ function buildWorkSets(S, cfg, options = {}) {
 // done, no effort carried (that is logged afresh each session). Falls back to an even split if
 // the previous row was not actually per-side. With `planReps` the reps are the row's own —
 // the plan's total, split the way makeSideSet splits it — and only the weights carry over.
-function seedSideFromLast(row, prev, planReps) {
+function seedSideFromLast(row, prev, planReps, shared) {
   const base = makeSideSet(row)
   if (!isSideSet(prev)) return base
-  const carry = (s, key) => ({ w: Number(s?.w) || 0, r: planReps ? base.sides[key].r : Number(s?.r) || 0, done: false })
+  const carry = (s, key) => ({ w: shared ? base.w : Number(s?.w) || 0, r: planReps ? base.sides[key].r : Number(s?.r) || 0, done: false })
   return syncSideAggregate({ ...base, sides: { L: carry(prev.sides.L, 'L'), R: carry(prev.sides.R, 'R') } })
 }
 
@@ -1190,6 +1202,7 @@ export function cascadeWeight(rows, from, value, side, backoffStep = 0, opts = {
   const byPrev = !stepDown && opts != null && Object.prototype.hasOwnProperty.call(opts, 'prev')
   const sameW = (a, b) => (a == null || a === '' ? b == null || b === '' : Number(a) === Number(b))
   const inherits = w => !byPrev || sameW(w, opts.prev)
+  const follows = row => row.done !== true && row.weightOrigin !== WEIGHT_ORIGIN_MANUAL && !row.adpWeight && inherits(row.w)
   let k = 0
   const setWeight = row => {
     const out = { ...row }
@@ -1200,7 +1213,7 @@ export function cascadeWeight(rows, from, value, side, backoffStep = 0, opts = {
   }
   const setSideWeight = (row, key) => {
     const current = row.sides?.[key]
-    if (!current || current.done === true || current.weightOrigin === WEIGHT_ORIGIN_MANUAL || current.adpWeight || !inherits(current.w)) return row
+    if (!current || !follows(current)) return row
     const nextSide = setWeight(current)
     return syncSideAggregate({ ...row, sides: { ...row.sides, [key]: nextSide } })
   }
@@ -1210,7 +1223,14 @@ export function cascadeWeight(rows, from, value, side, backoffStep = 0, opts = {
     // How many work sets below the edited one this row sits, done or not: a logged set in
     // between still holds its place in the sequence.
     k++
-    if (sides) {
+    if (opts?.shared) {
+      const pair = sharedWeightPair(next, j)
+      if (!pair || (sides ? !isSideSet(row) : row.side !== 'L')) continue
+      if (pair[0].w !== pair[1].w || !pair.every(follows)) continue
+      const [L, R] = pair.map(setWeight)
+      if (sides) next[j] = syncSideAggregate({ ...row, sides: { L, R } })
+      else { next[j] = L; next[j + 1] = R }
+    } else if (sides) {
       if (!isSideSet(row)) continue
       let out = row
       for (const key of sides) out = setSideWeight(out, key)
@@ -1305,8 +1325,10 @@ export function rerampWarmups(rows, step = 2.5, floor = 0, assisted = false, kee
  * work set from 100 to 110 and the rungs you have not done yet follow it. A warm-up already
  * logged, or one you set yourself, stays exactly as it is.
  */
-export const liveReramp = (rows, step, floor = 0, assisted = false) =>
-  rerampWarmups(rows, step, floor, assisted, row => row.done || hasCompletedWork(row) || row.edited === true)
+export const liveReramp = (rows, step, floor = 0, assisted = false, shared = false) =>
+  rerampWarmups(rows, step, floor, assisted, row => row.done || hasCompletedWork(row) || row.edited === true ||
+    (shared && isSideSet(row) && (row.sides.L.w !== row.sides.R.w ||
+      [row.sides.L, row.sides.R].some(limb => limb.weightOrigin === WEIGHT_ORIGIN_MANUAL || limb.adpWeight))))
 
 export function insertWarmupRow(rows, mode, target, step = 2.5, floor = 0) {
   const firstWork = rows.findIndex(x => !isWarmupRow(x))
@@ -1420,13 +1442,29 @@ export function setSpanAt(rows, i) {
   return [i, 1]
 }
 
+// The two native load-bearing facts: reps share a row; independently timed holds share a span.
+export function sharedWeightPair(rows, i) {
+  const straight = row => row && setType(row) === 'straight' && !setBandsOf(row).length
+  const row = rows?.[i]
+  if (!straight(row)) return null
+  if (isSideSet(row)) {
+    const { L, R } = row.sides
+    return setType(L) === 'straight' && setType(R) === 'straight' ? [L, R] : null
+  }
+  const [start, count] = setSpanAt(rows, i)
+  if (count !== 2) return null
+  const L = rows[start], R = rows[start + 1]
+  return L.sec != null && R.sec != null && isWarmupRow(L) === isWarmupRow(R)
+    && straight(i === start ? R : L) ? [L, R] : null
+}
+
 
 // What a copied set leaves behind (v1.3.11, swipe right or "Copy this set"): the tick and when it
 // happened, a hold's set-aside plan, the manual-weight marker (the copy follows a weight change
 // above it like any inherited row) and the drop/burst sub-rows, which belong to the set that was
 // actually done, and so does the set's form video (lib/set-videos.js). Weight, reps, time,
 // speed, effort, the warm-up phase, a pyramid's Max and the side layout all come along.
-const NOT_COPIED = ['done', 'at', 'planSec', 'weightOrigin', 'repEntered', 'adpAnchor', 'adpZero', 'adpZeroIntent', 'adpUnverified', 'type', 'drops', 'clusters', 'media']
+const NOT_COPIED = ['done', 'at', 'planSec', 'restPlan', 'weightOrigin', 'repEntered', 'adpAnchor', 'adpZero', 'adpZeroIntent', 'adpUnverified', 'type', 'drops', 'clusters', 'media']
 const bare = src => {
   const out = { ...src }
   for (const k of NOT_COPIED) delete out[k]

@@ -7,6 +7,7 @@
 // Android OpenStreetMap's; the map is OpenStreetMap on both (components/GymMap.jsx).
 // What is kept and how the phone watches it: lib/gym-reminder.js.
 import { useEffect, useRef, useState } from 'react'
+import { PERSONAL_BUILD } from '../lib/personal-build.ts'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { t } from '../lib/i18n.js'
 import { useUI } from '../store/useUI.js'
@@ -369,7 +370,7 @@ export function GymEditPage() {
     </Section>
     {/* Which equipment profile this place means (#808): arriving, a check-in sticker or a workout
         started here makes it the active gym, with a toast. "Don't switch" leaves this place out. */}
-    {gymsOf(S).length > 0 && <Section footer={t('Arrive here, tap a check-in sticker or start a workout here, and openGym uses this gym’s plates, dumbbells and bars.')}>
+    {!PERSONAL_BUILD && gymsOf(S).length > 0 && <Section footer={t('Arrive here, tap a check-in sticker or start a workout here, and openGym uses this gym’s plates, dumbbells and bars.')}>
       <SelectRow icon="house" iconTint="var(--blue)" title={t('Equipment here')} value={gymsOf(S).some(p => p.id === gym.equip) ? gym.equip : ''}
         onChange={v => set({ equip: v || '' })}
         options={[{ value: '', label: t('Don’t switch') }, ...gymsOf(S).map(p => ({ value: p.id, label: gymLabel(p) }))]} />

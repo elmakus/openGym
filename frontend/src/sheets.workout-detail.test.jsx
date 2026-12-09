@@ -137,6 +137,41 @@ describe('workout detail', () => {
     expect(toast).toHaveBeenCalledWith('Copied')
   })
 
+  it('refuses an open Delete confirmation after a live workout starts', () => {
+    const w = workout([{ id: lifts[0], sets: [done(80, 5)] }])
+    useStore.setState(s => ({ S: { ...s.S, workouts: [w] } }))
+    workoutDetailSheet(w)
+    const option = workoutOption(mountTopSheet(), 'Delete workout')
+    act(() => option.click())
+    const confirm = mountTopSheet()
+    act(() => useStore.setState(s => ({ S: { ...s.S, active: { id: 'live', entries: [] } } })))
+    act(() => button(confirm, 'Delete').click())
+    expect(useStore.getState().S.workouts).toEqual([w])
+    expect(toast).toHaveBeenCalledWith('Finish the current workout first.')
+  })
+
+  it('shares the stored note and ignores an unsaved note on unmount while live', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    const w = workout([{ id: lifts[0], sets: [done(80, 5)] }], { note: 'Stored note' })
+    useStore.setState(s => ({ S: { ...s.S, workouts: [w] } }))
+    workoutDetailSheet(w)
+    const host = mountTopSheet()
+    const note = host.querySelector('textarea')
+    act(() => {
+      Object.getOwnPropertyDescriptor(note.constructor.prototype, 'value').set.call(note, 'Unsaved draft')
+      note.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => useStore.setState(s => ({ S: { ...s.S, active: { id: 'live', entries: [] } } })))
+    expect(note.readOnly).toBe(true)
+    const option = workoutOption(host, 'Copy as text')
+    await act(async () => option.click())
+    expect(writeText.mock.calls[0][0]).toContain('Stored note')
+    expect(writeText.mock.calls[0][0]).not.toContain('Unsaved draft')
+    act(() => mounted.pop().unmount())
+    expect(useStore.getState().S.workouts).toEqual([w])
+  })
+
   // One rule for both: a superset paired across two routines of a combined session is shown apart
   // in the sheet, each under its own routine, and the copied text does not call it a superset.
   it('groups a combined session\'s supersets the same way in the sheet and in the copied text', async () => {

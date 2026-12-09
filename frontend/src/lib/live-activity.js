@@ -38,14 +38,16 @@ import { EXIDX, imgSrc, figureOf } from './exercises.js'
 import { t } from './i18n.js'
 import { exerciseNameText, fmtNum } from './format.js'
 import { supersetUnits, fmtSec, fmtMetres } from './history.js'
-import { viewRow, exUnitOf } from './ex-unit.js'
+import { viewRow, exUnitOf, shownWeight } from './ex-unit.js'
 import { canReplayRepForecast } from './reps-forecast.ts'
-import { isWarmupRow, isSideSet, syncSideAggregate, markAdpRepEdited, stampAdpZero, stampAdpUnverified, WEIGHT_ORIGIN_MANUAL, sidOk, uniqueRowBySid, needsSetIds, ensureSetIds } from './workout-model.js'
+import { isWarmupRow, isSideSet, isSetDone, syncSideAggregate, markAdpRepEdited, stampAdpZero, stampAdpUnverified, WEIGHT_ORIGIN_MANUAL, sidOk, uniqueRowBySid, needsSetIds, ensureSetIds } from './workout-model.js'
 import { convertStoredLoad } from './units.js'
 import { newerAdpEdit } from './watch-sync.js'
 import { hashId } from './weigh-ins.js'
-import { blankRepKeys, tracksRepEntry, hasSuggestedReps, withEnteredReps, currentWorkout, structureLocked } from './workout-controls.js'
+import { blankRepKeys, tracksRepEntry, hasSuggestedReps, hidesSuggestedReps, withEnteredReps, currentWorkout, structureLocked, setRowBlocked, liveWeightPair, setWeightLocked, editPairWeight } from './workout-controls.js'
+import { PERSONAL_BUILD } from './personal-build.ts'
 import { nextUnfinishedUnit, restSecFor } from './supersetFlow.js'
+import { validTick } from './rest-history.ts'
 import { speedUnitOf, fmtSpeed } from './speed.js'
 import { fmtDist, distUnitOf } from './distance.js'
 import { hasIncline, hasLevel } from './incline.js'
@@ -59,6 +61,7 @@ import { adjustFor, stepped, NO_EFFORT, ratedEffortFor, openSide, repSidesFor, w
 import { isPaused } from './workout-pause.js'
 import { liveHeartRate, onLiveHeartRate } from './phone-workout.js'
 import { makeWarmupAt, makeWorkAt, canBeWarmup, modeOf, EFFORT, effortOf } from './history.js'
+import { MAX_WORK_OVERTIME_SEC } from './auto-holds.js'
 
 export const LIVE_VERSION = 4
 const APPLIED_KEY = 'gym_live_applied'
@@ -113,7 +116,9 @@ export function upcomingSets (S) {
     let rest = 0
     try { rest = restSecFor(A.entries, unit, num(S.restSec) || 0) || 0 } catch { rest = num(S.restSec) || 0 }
     for (let r = 0; r < rounds; r++) {
-      const inRound = unit.filter(i => { const s = A.entries[i]?.sets?.[r]; return s && !s.done })
+      // Keep future rows in `ahead`: the native card consumes them only in order, after
+      // queuing the current row's Log. The page rechecks that order against live facts.
+      const inRound = unit.filter(i => { const s = A.entries[i]?.sets?.[r]; return s && !isSetDone(s) })
       inRound.forEach((i, k) => out.push({ entryIdx: i, setIdx: r, restAfter: k === inRound.length - 1 ? rest : 0, unit: unit[0] }))
     }
   }
@@ -133,6 +138,7 @@ export function liveNeeds (S) {
 }
 
 const secText = sec => { const n = Math.max(0, Math.round(num(Number(sec)) || 0)); return n < 60 ? `${n} s` : fmtSec(n) }
+
 function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs, withAdj) {
   const e = A.entries[entryIdx]
   const s = e.sets[setIdx]
@@ -176,6 +182,10 @@ function setView (S, A, { entryIdx, setIdx, restAfter, unit }, needs, withAdj) {
 
 const profileUnitOf = S => (S?.unit === 'lb' ? 'lb' : 'kg')
 const zeroFact = row => row?.w === 0 && row?.adpZero === true
+const openRepFacts = row => isSideSet(row)
+  ? ['L', 'R'].filter(key => !row.sides[key].done).map(key => [key, row.sides[key]])
+  : [['set', row]]
+
 // The rating's own scale, not the setting the phone will have when the tap arrives.
 const ratingSnapshot = row => {
   for (const f of ['rir', 'rpe']) {
@@ -191,7 +201,7 @@ function writeRating(row, f, v) {
 }
 
 /**
- * The ADP facts the phone's surface can log once the page is asleep: the stored numbers it shows,
+ * The facts the phone's surface can log once the page is asleep: the stored numbers it shows,
  * a zero explicitly entered or deliberately prescribed and displayed and the profile unit
  * they were captured in. Missing numbers stay missing; each limb is captured independently.
  */
@@ -226,11 +236,11 @@ function snapshotWeight (S, exId, w, from) {
 }
 
 /**
- * Writes a captured ADP snapshot onto a workout draft before its tick, `side` for one limb.
+ * Writes a captured snapshot onto a workout draft before its tick, `side` for one limb.
  * Completed facts are left alone. A weight that was not captured, or a zero nobody entered,
  * proves nothing: only the intended zero is cleared, never turned into a logged fact.
  */
-export function applyLiveSnapshot (s, idx, setIdx, snapshot, side = null, blankR = []) {
+export function applyLiveSnapshot (s, idx, setIdx, snapshot, side = null, blankR = [], reps) {
   const e = s?.active?.entries?.[idx]
   const row = e?.sets?.[setIdx]
   if (!row || e.planned?.policy !== 'adp' || isWarmupRow(row)) return false
@@ -246,16 +256,17 @@ export function applyLiveSnapshot (s, idx, setIdx, snapshot, side = null, blankR
   if (w != null) {
     const previous = fact.w
     fact.w = snapshotWeight(s, e.id, w, snapshot?.u)
-    stampAdpZero(fact, previous, true, w === 0 && snap.z === true ? true : false)
+    stampAdpZero(fact, previous, true, w === 0 && snap.z === true)
   } else {
     // A missing weight is unknown, not the open row's recommended zero.
     stampAdpZero(fact, fact.w, true, false)
   }
   if (num(snap?.v) != null) writeRating(fact, snap.f, snap.v)
-  stampAdpUnverified(fact, w, num(snap?.r))
-  if (num(snap?.r) != null && !blankR.includes(side || 'set')) {
-    fact.r = Math.max(0, Math.round(snap.r))
-    if (perSide) e.sets[setIdx] = markAdpRepEdited(syncSideAggregate(row), side)
+  const r = reps ?? num(snap?.r)
+  stampAdpUnverified(fact, w, r)
+  if (r != null && !blankR.includes(side || 'set')) {
+    fact.r = reps ?? Math.max(0, Math.round(r))
+    if (perSide) e.sets[setIdx] = markAdpRepEdited(row, side)
     else e.sets[setIdx] = markAdpRepEdited(row)
   } else if (perSide) e.sets[setIdx] = syncSideAggregate(row)
   return true
@@ -279,7 +290,8 @@ function setExtras (S, A, entryIdx, setIdx, needs, withAdj, blankR) {
   const plain = plainLift(e, s)
   const details = detailsFor(G, kind).map(k => DETAIL_TILE[k] || k)
   const keys = [...(plain ? ['weight', 'reps'] : []), ...details]
-  const btns = workButtons(G, kind, { bw: bodyweightOf(e) }).filter(k => !structuralButton(k) || canEditCardStructure(A))
+  const btns = workButtons(G, kind, { bw: bodyweightOf(e) }).filter(k =>
+    !structuralButton(k) || canEditCardStructure(A))
   if (btns.includes('effort') && !keys.includes('effort')) keys.push('effort')
   const tv = keys.length ? setValues(S, A, entryIdx, setIdx, keys, { blankR }) : {}
   if (plain && blankR.length) tv.reps = ''
@@ -426,7 +438,7 @@ export function buildLiveActivity (S, timer = null, hold = {}, ctx = {}) {
   if (!A || !Array.isArray(A.entries) || !A.entries.length || A.editingWorkoutId) return null
   const next = upcomingSets(S)
   let done = 0, total = 0
-  for (const e of A.entries) for (const s of e?.sets || []) { total++; if (s?.done) done++ }
+  for (const e of A.entries) for (const s of e?.sets || []) { total++; if (isSetDone(s)) done++ }
   // A circuit's clock (lib/circuit.js circuitClock) stands in for the rest and the hold it
   // replaces while it runs: its rests and get ready count down as a rest, its timed work as a hold.
   const cc = circuitClock(hold && hold.circuit)
@@ -482,6 +494,8 @@ export function buildLiveActivity (S, timer = null, hold = {}, ctx = {}) {
       holdLeft: clock && clock.paused ? num(clock.left) : null,
       holdTotal: clock ? num(clock.total) : null,
       holdKind: ci ? 'countin' : wk ? 'hold' : null,
+      // Gym leave uses the effective end of an overtime hold; the card still shows its target.
+      ...(wk?.overtime && !wk.paused ? { holdBusyUntil: wk.endsAt + MAX_WORK_OVERTIME_SEC * 1000 } : {}),
       auto,
       done,
       total,
@@ -551,7 +565,7 @@ export function applyAdjust (s, idx, setIdx, field, value, ev = {}) {
   const e = A?.entries?.[idx]
   const row = e?.sets?.[setIdx]
   const v = num(value)
-  if (!row || row.done || v == null || !['w', 'r', 'e'].includes(field)) return false
+  if (!row || isSetDone(row) || setRowBlocked(A, idx, setIdx) || v == null || !['w', 'r', 'e'].includes(field)) return false
   const adp = e.planned?.policy === 'adp'
   const perSide = isSideSet(row)
   // A side named by the caller or carried by the event wins over the side still open; the ADP
@@ -560,8 +574,16 @@ export function applyAdjust (s, idx, setIdx, field, value, ev = {}) {
   const named = typeof ev === 'string' ? ev : eo.adjustSide
   const adjustSide = named === 'L' || named === 'R' ? named : null
   const side = perSide ? ((adp && eo.side) || adjustSide || (!row.sides.L.done ? 'L' : 'R')) : null
-  if (adp && field === 'w' && eo.unit != null && !['kg', 'lb'].includes(eo.unit)) return false
+  const pair = field === 'w' && liveWeightPair(A, idx, setIdx)
+  if ((adp || pair) && field === 'w' && eo.unit != null && !['kg', 'lb'].includes(eo.unit)) return false
   if (adp && eo.side != null && (!perSide || !['L', 'R'].includes(eo.side))) return false
+  if (pair) {
+    const at = num(eo.at)
+    if (setWeightLocked(A, idx, setIdx) || ['L', 'R'].some(k => newerAdpEdit(row, k, at))) return false
+    const w = snapshotWeight(s, e.id, Math.max(0, v), eo.unit)
+    const zeroEntered = eo.zeroEntered ?? (eo.unit != null ? false : undefined)
+    return editPairWeight(s, idx, setIdx, side, shownWeight(s, e.id, w), { zeroEntered })
+  }
   const reveal = field === 'r' && Array.isArray(eo.revealR) && eo.revealR.length > 0
   const rSides = field === 'r' && perSide && ['L', 'R', 'LR'].includes(eo.rSides) ? eo.rSides : null
   // Scoped reps name their own limbs, even if the card's weight side is now done.
@@ -661,16 +683,17 @@ function liveSnapshotOf (ev) {
  * now, applied before, or about a workout that is not running any more. Without the workout
  * screen's actions the run stops, and that event and the ones after it stay queued.
  */
-export function applyLiveEvents (events, getState) {
+export function applyLiveEvents (events, getState, pending, onBlocked) {
   if (!Array.isArray(events)) return []
-  const applied = readApplied()
+  const applied = pending ?? readApplied()
   const done = []
   for (const ev of events) {
     if (!ev || typeof ev.id !== 'string') continue
     if (applied.includes(ev.id)) { done.push(ev.id); continue }
     const structural = structuralButton(ev.type)
     if (structural && getState()?.ready === false) break
-    const A = structural ? currentWorkout(getState) : getState()?.S?.active
+    const writesSet = ev.type === 'setDone' || ev.type === 'adjust'
+    const A = structural || writesSet ? currentWorkout(getState, { readyOnly: structural }) : getState()?.S?.active
     const ours = A && Array.isArray(A.entries) && !A.editingWorkoutId
       && (ev.wid ? ev.wid === String(A.id) : !structural) && (!structural || canEditCardStructure(A))
     // A new occurrence of the same exercise can occupy both of the old indices.
@@ -680,21 +703,57 @@ export function applyLiveEvents (events, getState) {
       const at = liveRow(A, ev)
       const idx = at ? at[0] : -1, i = at ? at[1] : -1
       const set = at ? A.entries[idx].sets?.[i] : null
-      if (set && !set.done) {
-        const snapshot = liveSnapshotOf(ev)
-        const adp = A.entries[idx].planned?.policy === 'adp'
-        const at = num(ev.at)
-        const sides = adp && isSideSet(set) ? ['L', 'R'].filter(k =>
+      const stamped = num(ev.at)
+      const snapshot = liveSnapshotOf(ev)
+      const adp = at && A.entries[idx].planned?.policy === 'adp'
+      const nativeRest = PERSONAL_BUILD && !ev.id.startsWith('app-')
+      const captured = nativeRest && ev.wid && ev.exId && sidOk(ev.sid) && validTick(stamped)
+      const blankR = Array.isArray(ev.blankR) && !A.backfill ? ev.blankR : []
+      // Old native events are recorded work, not permission to create new out-of-order ticks.
+      // Keep each known limb independently; a blank partner does not erase its actual work.
+      const blocked = setRowBlocked(A, idx, i)
+      const paired = set && isSideSet(set)
+      const visiblePair = paired && !adp && !blocked &&
+        modeOf({ ...A.entries[idx].target, id: A.entries[idx].id }) === 'reps'
+      const recordedKeys = captured && set && (adp ? snapshot : visiblePair)
+        ? openRepFacts(set).filter(([key, fact]) => {
+          const side = key === 'set' ? null : key
+          if (blankR.includes(key) || newerAdpEdit(set, side, stamped)) return false
+          if (!adp) return num(fact.r) != null && fact.r >= 0 &&
+            !hidesSuggestedReps(getState().S, A.entries[idx], set, side)
+          const snap = side ? snapshot[side] : snapshot
+          return snap && snap.d !== true && num(snap.r) != null && snap.r >= 0 &&
+            num(snap.w) != null && ['kg', 'lb'].includes(snapshot.u)
+        }).map(([key]) => key)
+        : []
+      const recorded = recordedKeys.length > 0
+      if (blocked && !recorded) onBlocked?.()
+      else if (set && !isSetDone(set)) {
+        const sides = paired && (recorded || (captured && visiblePair)) ? recordedKeys : adp && paired ? ['L', 'R'].filter(k =>
           !set.sides[k].done && (!(snapshot?.L || snapshot?.R) || (snapshot[k] && snapshot[k].d !== true))
-          && !newerAdpEdit(set, k, at)) : null
-        if (!adp || (sides ? sides.length > 0 : !newerAdpEdit(set, null, at))) {
-          const blankR = Array.isArray(ev.blankR) && !A.backfill ? ev.blankR : []
-          handlers.setDone(idx, i, {
-            at,
-            ...(adp ? { beforeTick: (s, side) => applyLiveSnapshot(s, idx, i, snapshot, side, blankR),
-              ...(sides ? { sides } : {}) } : {}),
-            ...(blankR.length ? { blankR } : {}),
+          && !newerAdpEdit(set, k, stamped)) : null
+        if (sides ? sides.length > 0 : !adp || !newerAdpEdit(set, null, stamped)) {
+          const logR = PERSONAL_BUILD && adp && snapshot
+            ? Object.fromEntries(openRepFacts(set).map(([key, fact]) => {
+              const snap = key === 'set' ? snapshot : snapshot[key]
+              const r = num(snap?.r)
+              // A confirmed pre-upgrade zero is a fact. A missing/blank draft is not.
+              return [key, blankR.includes(key) ? null : r === 0 ? (captured && snap.d !== true ? 0 : null) : r ?? (fact.r > 0 ? fact.r : null)]
+            }))
+            : PERSONAL_BUILD && captured && !adp && !isSideSet(set) && set.r === 0 &&
+                !blankR.includes('set') && !hidesSuggestedReps(getState().S, A.entries[idx], set) &&
+                !newerAdpEdit(set, null, stamped) ? { set: 0 }
+                : PERSONAL_BUILD && blankR.length ? {} : null
+          const result = handlers.setDone(idx, i, {
+            at: stamped,
+            ...(recorded ? { recorded: true } : {}),
+            ...(nativeRest ? { restCapture: null } : {}),
+            ...(adp ? { beforeTick: (s, side, r) => applyLiveSnapshot(s, idx, i, snapshot, side, blankR, r) } : {}),
+            ...(sides ? { sides } : {}),
+            ...(blankR.length || logR ? { blankR } : {}),
+            ...(logR ? { logR } : {}),
           })
+          if (result === false) onBlocked?.()
         }
       }
     } else if (ev.type === 'next' && ours) {
@@ -720,6 +779,10 @@ export function applyLiveEvents (events, getState) {
       const st = getState()
       const at = ev.type === 'warm' ? structuralRow : liveRow(A, ev)
       const idx = at ? at[0] : -1, i = at ? at[1] : -1
+      const pairWeight = ev.field === 'w' && liveWeightPair(A, idx, i)
+      const editable = at && !setRowBlocked(A, idx, i) &&
+        (!pairWeight || (ev.wid && ev.exId && sidOk(ev.sid) && !setWeightLocked(A, idx, i)))
+      if (at && !editable) onBlocked?.()
       // − + through the workout screen's own setter when it is there (the cascade to the sets after),
       // else straight into the stored workout, as the Home Screen widget's numbers go.
       const adp = at && A.entries[idx].planned?.policy === 'adp'
@@ -728,25 +791,28 @@ export function applyLiveEvents (events, getState) {
       const safeUnit = !adp || ev.field !== 'w' || ev.unit == null || ['kg', 'lb'].includes(ev.unit)
       const side = ev.adjustSide === 'L' || ev.adjustSide === 'R' ? ev.adjustSide : null
       const repScope = ev.field === 'r' && (Array.isArray(ev.revealR) && ev.revealR.length || ['L', 'R', 'LR'].includes(ev.rSides))
-      const own = at && ev.type === 'adjust' && value != null && safeUnit && !side && !repScope && !(adp && (ev.field === 'e' || ev.side != null)) &&
+      const own = editable && !pairWeight && ev.type === 'adjust' && value != null && safeUnit && !side && !repScope && !(adp && (ev.field === 'e' || ev.side != null)) &&
         (adp ? handlers?.adjust?.(idx, i, ev.field, value, { zeroEntered: ev.zeroEntered === true && ev.value === 0 ? true : ev.unit != null || ev.zeroEntered === false ? false : undefined }) : handlers?.adjust?.(idx, i, ev.field, value))
-      if (at && !own && st?.update) st.update(s => { if (ev.type === 'warm') applyWarmToggle(s, idx, i); else applyAdjust(s, idx, i, ev.field, ev.value, ev) })
+      if (editable && !own && st?.update) st.update(s => { if (ev.type === 'warm') applyWarmToggle(s, idx, i); else applyAdjust(s, idx, i, ev.field, ev.value, ev) })
     } else if (ev.type === 'addSet' && structuralRow) {
       if (!handlers?.addSet) break
       handlers.addSet(structuralRow[0])
     } else if (ev.type === 'pause' && ours) {
       if (!handlers) break
       // The state asked for, not a toggle: two taps heard late end where the last one said.
-      if (typeof ev.on === 'boolean' && ev.on !== isPaused(A)) handlers.pause?.(ev.on)
-    } else if (ev.type === 'finish' && ours) {
+      if (typeof ev.on === 'boolean' && ev.on !== isPaused(A)) {
+        if (PERSONAL_BUILD && validTick(ev.at)) handlers.pause?.(ev.on, ev.at)
+        else handlers.pause?.(ev.on)
+      }
+    } else if (ev.type === 'finish' && ours && ev.wid) {
       if (!handlers) break
-      handlers.finish?.()
+      handlers.finish?.(A.id)
     }
     // Applied, or meaningless now (another workout, a set that is gone or already ticked).
     applied.push(ev.id)
     done.push(ev.id)
   }
-  writeApplied(applied)
+  if (!pending) writeApplied(applied)
   return done
 }
 
@@ -784,6 +850,10 @@ const livePlugin = () => pluginP || (pluginP = (async () => {
 
 let getStateRef = null
 let draining = null
+// A notification action waits for the workout screen and a durable drain of the native queue.
+let afterDrain = null
+// Applied in memory, but not yet saved to disk and safe to acknowledge.
+let unsavedIds = []
 // Taps the native side moved the activity on for (it updates the Lock Screen, the island or the
 // notification itself, at once) that the page has not applied yet: until it has, the page's own
 // copy is behind, and sending it would put the set it shows back for a moment.
@@ -811,27 +881,43 @@ const storeReady = () => getStateRef?.()?.ready !== false
 export function drainLiveEvents () {
   if (draining) return draining
   draining = (async () => {
-    let direct = false
+    let direct = false, redraw = false
     // Whatever was announced up to here is in the queue by the time this drain reads it.
     heard = false
     try {
       const p = await livePlugin()
       if (!p || !getStateRef || !storeReady()) return []
+      const request = handlers && afterDrain
       const { events = [] } = (await p.LiveActivity.drain()) || {}
       seenIds = events.filter(ev => ev && typeof ev.id === 'string').map(ev => ev.id)
       // Before applying: the store's change schedules the send while applyLiveEvents still runs.
       if (events.some(ev => ev && PAGE_DRAWN.includes(ev.type))) tapSoon = true
-      const done = applyLiveEvents(events, getStateRef)
+      const applied = [...readApplied(), ...unsavedIds]
+      const done = applyLiveEvents(events, getStateRef, applied, () => { redraw = true })
       pendingTaps = events.filter(ev => ev && typeof ev.id === 'string' && !done.includes(ev.id)).length
-      direct = events.some(ev => ev && PAGE_DRAWN.includes(ev.type) && done.includes(ev.id))
-      if (done.length) await getStateRef()?.saveNow?.()
-      if (done.length) await p.LiveActivity.ack({ ids: done })
+      if (done.length || unsavedIds.length) {
+        unsavedIds = [...new Set([...unsavedIds, ...done])]
+        const store = getStateRef()
+        // Like the watch queue: a restart can skip a tap only if its change was saved too.
+        if (store?.localCopySaved?.()) writeApplied(applied)
+        if (await store?.saveNow?.() === false) return []
+        writeApplied([...new Set([...readApplied(), ...unsavedIds])])
+        unsavedIds = []
+      }
+      if (done.length) {
+        await p.LiveActivity.ack({ ids: done })
+        direct = events.some(ev => ev && PAGE_DRAWN.includes(ev.type) && done.includes(ev.id))
+      }
+      if (request && request === afterDrain && !pendingTaps && !heard && handlers) {
+        afterDrain = null
+        if (currentWorkout(getStateRef)?.id === request.wid) request.run(request.wid)
+      }
       return done
     } catch { return [] } finally {
       draining = null
-      // A tap only the page can draw was applied: its answer goes out now, not from a timer. Here
-      // and not earlier: the send drains first, and would wait for this very drain.
-      if (direct) { try { sendNow?.() } catch { /* the timer the change set still runs */ } }
+      // Answer page-drawn taps and correct rejected native moves without waiting for a timer.
+      // The send drains first, so it has to start after this drain.
+      if (direct || redraw) { try { sendNow?.(redraw) } catch { /* the timer the change set still runs */ } }
       // A tap was announced while this drain ran, maybe after it had read the queue: once more,
       // now. (A send that went out just above has started that drain already, and `heard` is
       // down again.)
@@ -841,11 +927,18 @@ export function drainLiveEvents () {
   return draining
 }
 
-// Finish from a live widget opens the app: the workout screen opens its sheet once it is there.
-let finishAsked = false
-export function requestLiveFinish () {
-  if (handlers?.finish) handlers.finish()
-  else finishAsked = true
+export function afterLiveEvents (wid, run) {
+  if (!MOBILE && !getStateRef) { run(wid); return }
+  afterDrain = { wid, run }
+  if (handlers) {
+    // A read already in progress may predate the tap and the events that came before it.
+    heard = true
+    drainLiveEvents()
+  }
+}
+
+export function requestLiveFinish (wid) {
+  afterLiveEvents(wid, id => handlers?.finish?.(id))
 }
 
 let seq = 0
@@ -871,7 +964,8 @@ export function liveActionEvent (k, S, { timer = null, now = Date.now() } = {}) 
   switch (k) {
     case 'log': {
       if (!at) return null
-      const blankR = modeOf({ ...entry.target, id: entry.id }) === 'reps' ? blankRepKeys(S, entry, row) : []
+      const reps = modeOf({ ...entry.target, id: entry.id }) === 'reps'
+      const blankR = reps ? blankRepKeys(S, entry, row) : []
       return { ...base, type: 'setDone', ...at, ...(adp ? { adp } : {}), ...(blankR.length ? { blankR } : {}) }
     }
     case 'next': return cur ? { ...base, type: 'next', fromEntryIdx: A.cur || 0 } : null
@@ -909,7 +1003,7 @@ export function runLiveAction (k, getState, opts = {}) {
 /** The workout screen hands over its own tick (and Next, Skip rest) while it is mounted. Returns the unbind. */
 export function bindLiveActions (h) {
   handlers = h
-  if (finishAsked) { finishAsked = false; setTimeout(() => { if (handlers === h) h.finish?.() }, 0) }
+  if (afterDrain) heard = true
   drainLiveEvents()
   return () => { if (handlers === h) handlers = null }
 }
@@ -945,7 +1039,7 @@ export async function startLiveActivitySync ({ useStore, useUI, useCircuit = nul
       // page sends once it applied it (the store changes and schedule runs again).
       early++
       try { await drainLiveEvents() } finally { early-- }
-      if (pendingTaps > 0) return
+      if (pendingTaps || unsavedIds.length) return
       // Taken here, with no await before the state is built: exactly the taps it has in it.
       // Like the wrist snapshot, a card needs stable row IDs even in a freestyle
       // workout on a phone without a connected watch. Join any newer saved tab first.
@@ -984,14 +1078,19 @@ export async function startLiveActivitySync ({ useStore, useUI, useCircuit = nul
   // tap and carries it, and a second one would only send the same again.
   // Nor with the widget switched off on this phone: nothing would go out, and that branch of the
   // send drains again, which would come straight back here for as long as a tap cannot be acknowledged.
-  const direct = () => { if (supported && !early && !liveOff() && !useStore.getState().tourSandbox) send() }
+  const direct = redraw => {
+    // A blocked tap can still have moved the native card ahead. Send our current row again
+    // even if its payload matches the previous snapshot.
+    if (redraw) last = null
+    if (supported && !early && !liveOff() && !useStore.getState().tourSandbox) send()
+  }
   sendNow = direct
   const offStore = useStore.subscribe((s, prev) => {
     if (s.ready && !prev.ready) { drainLiveEvents(); schedule() }
     else if (s.S !== prev.S) schedule()
   })
   const restOf = x => (x ? `${x.endsAt}|${!!x.paused}|${!!x.ready}|${x.left}|${x.kind || ''}` : '')
-  const holdOf = x => (x ? `${x.endsAt}|${!!x.paused}|${!!x.auto}` : '')
+  const holdOf = x => (x ? `${x.endsAt}|${!!x.paused}|${!!x.auto}|${!!x.overtime}` : '')
   const offUI = useUI.subscribe((s, prev) => {
     // A hold or a count-in starting, pausing or ending (not its every second).
     if (holdOf(s.work) !== holdOf(prev.work) || holdOf(s.countIn) !== holdOf(prev.countIn)) { schedule(); return }
@@ -1113,4 +1212,4 @@ export async function askLiveNotifications () {
 
 // Test seams.
 export function _setLivePluginForTest (plugin, getState) { pluginP = Promise.resolve(plugin ? { LiveActivity: plugin } : null); getStateRef = getState || null }
-export function _resetLiveActivity () { handlers = null; finishAsked = false; pluginP = null; getStateRef = null; draining = null; pendingTaps = 0; seenIds = []; tapSoon = false; sendNow = null; heard = false; clearTimeout(tryTimer); tryTimer = null; tryWid = null }
+export function _resetLiveActivity () { handlers = null; afterDrain = null; unsavedIds = []; pluginP = null; getStateRef = null; draining = null; pendingTaps = 0; seenIds = []; tapSoon = false; sendNow = null; heard = false; clearTimeout(tryTimer); tryTimer = null; tryWid = null }

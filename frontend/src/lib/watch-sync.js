@@ -56,6 +56,7 @@ import { todayISO, exerciseNameText } from './format.js'
 import { sanitizeHr } from './heart-rate.js'
 import { noteHeard } from './device-link-live.js'
 import { readWatchPrefs, settingsForWatch, writeWatchStatus, readWatchStatus, noteRoutinesSent, onWatchPrefs, writeGarminLink, noteWatchHeard } from './watch-settings.js'
+import { PERSONAL_BUILD } from './personal-build.ts'
 import { forgottenForWatch, readForgottenPrefs, readForgottenState, onForgottenChange, gymReminderOn } from './forgotten-workout.js'
 import { garminSnapshot, GARMIN_ACKED_MAX } from './garmin-snapshot.js'
 import { plannedType } from './health-connect.js'
@@ -499,8 +500,8 @@ export function buildSnapshot(S, { timer = null, ready = null, activeAt = null, 
       ...muscleNames(A.entries),
       // Apple Health's workout type on the watch: a run is a run (#799)
       ...(healthType ? { healthType } : {}),
-      // The last thing done in it on the phone (#904): the watch's forgotten-workout clock
-      // counts from it, so sets ticked on the phone keep the watch from ending the workout.
+      // The last thing done in it on the phone (#904), for a companion's forgotten-workout
+      // clock when enabled. The phone ignores automatic ends.
       ...(num(activeAt) ? { activeAt: num(activeAt) } : {}),
     },
   }
@@ -508,14 +509,10 @@ export function buildSnapshot(S, { timer = null, ready = null, activeAt = null, 
 
 /* ---------- what happened on the phone, for the watch's forgotten-workout check (#904) ---------- */
 
-// The watch asks "All done?" after 20 idle minutes and ended a workout after 45 (#790), counting
-// from the last set it knew of. Its copy of the workout can be stale (snapshots that did not
-// reach it), and it ended a workout somebody was logging on the phone, set by set. So the phone
-// says when it was last used in the workout (activeAt in the snapshot, which the watch also reads
-// back from the native side when it asks before ending), and checks an idle finish against its
-// own log before it saves anything.
-export const IDLE_GUARD_MS = 20 * 60 * 1000
+// The native watch may end a forgotten workout; check it against the phone's actual work (#904).
+// Personal acknowledges automatic ends without saving.
 // Clocks of a phone and its watch agree to well within this.
+export const IDLE_GUARD_MS = 20 * 60 * 1000
 const CLOCK_SLACK_MS = 60 * 1000
 // The workout last changed by hand here (ticks, edits), and the app last brought to the front
 // with it running. Not what the watch's own events change (applyingWatch).
@@ -542,10 +539,8 @@ export function phoneActiveAt (A) {
 }
 /**
  * Whether a finish from the watch is stale: the phone has logged the workout past the moment the
- * watch ended it (its `at`, the last set the watch knew of for an idle finish), or, for an idle
- * finish (`idle: true`), the phone was worked on in the last 20 minutes. The phone keeps the
- * workout running then, and for any idle finish of a workout paused here. A watch built before
- * `idle` existed sends an idle finish at its last set, which the first rule catches too.
+ * watch ended it. A watch built before `idle` existed sends an idle finish at its last set,
+ * which this check can catch too.
  */
 export function staleWatchFinish (A, ev, now = Date.now()) {
   // Paused here on purpose (#1449): never forgotten, even by a watch that missed the pause.
@@ -761,8 +756,7 @@ function claim (ev) {
  *   finish  { wid, at, idle?, kcal? } the workout screen's own Finish and save; not when it is stale.
  *                                    kcal: the calories a Wear OS watch measured (Health Connect, #724)
  *                                    (staleWatchFinish: the phone logged it after `at`, #904)
- *            idle: ended as forgotten, saved ending at `at` (last set + rest) and offered for
- *            Reopen; `left: true` when the watch ended it because the phone left the gym
+ *            idle: native automatic end with Reopen; Personal acknowledges without saving
  *   discard { wid, at }              the workout screen's own Discard (confirmed on the watch)
  *   stillHere { wid, at }            "Keep going" on the watch's "Still training?" (1.4.5)
  *   setHr   { wid, exId, entryIdx, setIdx, hr?, restHr? }   heart rate on a set (lib/heart-rate.js)
@@ -938,22 +932,19 @@ function applyEach (events, getState, now = Date.now(), pending) {
           if (!appHandlers) break
           appHandlers.patchSet({ wid: ev.wid, exId: ev.exId, entryIdx: ev.entryIdx, setIdx: ev.setIdx, ...sidOf(ev) }, fields)
         }
-      } else if (ev.type === 'finish' && ours && staleWatchFinish(A, ev)) {
-        // The watch took the workout for forgotten while it was being logged here (#904): it keeps
-        // running, and the phone says why the watch has let go of it.
+      } else if (ev.type === 'finish' && ours && ((PERSONAL_BUILD && ev.idle === true) || staleWatchFinish(A, ev))) {
+        // Keep the workout if the watch ended it automatically or missed newer work here (#904).
         handlers?.idleKept?.()
       } else if ((ev.type === 'finish' || ev.type === 'discard') && ours) {
         if (!handlers) {
           if (appHandlers?.openWorkout) appHandlers.openWorkout()
           break
         }
-        // A workout the watch ended as forgotten ends where the watch says (its last set plus the
-        // rest), marked so the summary and History offer Reopen (lib/forgotten-workout.js).
         if (ev.type === 'finish') {
           const kcal = num(ev.kcal) > 0 ? { kcal: num(ev.kcal) } : {}
-          if (ev.idle === true && num(ev.at)) handlers.finish({ end: num(ev.at), auto: ev.left === true ? 'left' : 'idle', ...kcal })
           // Finish tapped at the wrist: the workout ended then, not when the phone hears of it (a
           // workout done with the phone in the locker, merged an hour later).
+          if (!PERSONAL_BUILD && ev.idle === true && num(ev.at)) handlers.finish({ end: num(ev.at), auto: ev.left === true ? 'left' : 'idle', ...kcal })
           else if (num(ev.at) && num(ev.at) < now) handlers.finish({ end: num(ev.at), ...kcal })
           else handlers.finish(kcal)
         } else handlers.discard?.()
@@ -1378,7 +1369,7 @@ async function runLink (p, { useStore, useUI }, { health = true, clips: withClip
       // Apple Health on the watch pauses with the Health module, as the phone's own sync does.
       const hOn = healthOn && isOn(S, 'health')
       snap.settings = { ...settingsForWatch(prefs, hOn), ...watchExtras(S, prefs.show), forgotten: forgottenForWatch(readForgottenPrefs(), gymReminderOn()) }
-      // Forgotten workouts: the phone left the gym during this workout (the watch asks at once).
+      // A gym leave is still useful to a companion that shows a reminder without auto-ending.
       if (snap.active?.id) {
         const f = readForgottenState(snap.active.id)
         if (f.leftAt) snap.active.leftGymAt = f.leftAt

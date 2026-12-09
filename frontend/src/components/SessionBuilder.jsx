@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
+import { PERSONAL_BUILD } from '../lib/personal-build.ts'
 import { t, tn, exerciseNameFor, exerciseNameClass, dateLocale } from '../lib/i18n.js'
 import { uid } from '../lib/format.js'
 import { exOr } from '../lib/exercises.js'
@@ -33,7 +34,7 @@ export function SessionBuilder ({ terms, close }) {
     let out = buildSession(S, { terms, minutes, seed })
     for (const [i, sd] of swaps) out = swapPick(S, out, i, { seed: sd })
     return out
-  }, [S.workouts, S.equipProfiles, S.activeEquipId, S.equipFilterOn, S.bench, S.dumbbells, S.customEx, S.favEx, terms, minutes, seed, swaps]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [S.workouts, S.equipProfiles, S.activeEquipId, S.equipFilterOn, S.bench, S.dumbbells, S.customEx, S.favEx, S.bandEx, terms, minutes, seed, swaps]) // eslint-disable-line react-hooks/exhaustive-deps
   const title = terms.map(termName).join(' + ')
   const shuffle = () => { setSwaps([]); setSeed(x => x + 1) }
   const swapOne = i => setSwaps(list => [...list, [i, seed * 31 + list.length + 7]])
@@ -49,7 +50,7 @@ export function SessionBuilder ({ terms, close }) {
   return <div className="sb" data-session-builder>
     <h3 style={{ marginBottom: 2 }}>{t('Session for {0}', title)}</h3>
     <div className="muted small" style={{ marginBottom: 12 }}>
-      {session.profileName ? t('Built from what “{0}” has.', session.profileName) : t('Built from the whole library. Pick a gym in Settings to narrow it.')}
+      {session.profileName ? t('Built from what “{0}” has.', session.profileName) : !PERSONAL_BUILD && t('Built from the whole library. Pick a gym in Settings to narrow it.')}
     </div>
     <Segmented value={String(minutes)} onChange={v => { setSwaps([]); setMinutes(Number(v)) }}
       options={DURATIONS.map(m => ({ value: String(m), label: t('{0} min', m) }))} />
@@ -77,7 +78,7 @@ export function SessionBuilder ({ terms, close }) {
       </div>}
     {!empty && <div className="small muted sb-total">{t('About {0} min, {1}.', session.minutes, tn('{0} exercise', '{0} exercises', session.picks.length))}</div>}
     <div className="sb-actions">
-      <Button variant="primary" icon="play" disabled={empty} onClick={start}>{t('Start workout')}</Button>
+      {!PERSONAL_BUILD && <Button variant="primary" icon="play" disabled={empty} onClick={start}>{t('Start workout')}</Button>}
       <div className="sb-actions-2">
         <Button variant="tinted" icon="shuffle" onClick={shuffle}>{t('Shuffle')}</Button>
         <Button variant="tinted" icon="clipboard" disabled={empty} onClick={save}>{t('Save as routine')}</Button>

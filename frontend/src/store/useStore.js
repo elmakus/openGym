@@ -17,7 +17,7 @@ import { mergeStates, localExtras, stampChange, highestStamp, stampRestore, stam
 import { convertStateUnit } from '../lib/units.js'
 import { stampAdpExposure, applyAdpLiveWeights } from '../lib/progression.js'
 import { adpEvidenceInUnit } from '../../../api/weight-units.js'
-import { needsSetIds, ensureSetIds } from '../lib/workout-model.js'
+import { needsSetIds, ensureSetIds, isLiveSession } from '../lib/workout-model.js'
 import { pendingRefCount, settleMedia, loadPending } from '../lib/media-owed.js'
 import { keptHashes } from '../lib/media-refs.js'
 import { mediaStore, mediaStoreInUse } from '../lib/media-store.js'
@@ -373,7 +373,7 @@ export function restartedState(cur) {
   return s
 }
 
-// A planned workout or ADP needs stable rows before any screen takes a snapshot, even without a watch.
+// Live workouts and ADP need stable rows before a screen takes a snapshot, even without a watch.
 function needsActiveSetIds(active) {
   return Array.isArray(active?.entries)
     && (structureLocked(active) != null || active.entries.some(e => e?.planned?.policy === 'adp'))
@@ -1725,7 +1725,7 @@ export const useStore = create((set, get) => {
     // converted before it is merged in.
     setUnit(to, { convert = true } = {}) {
       const S0 = get().S
-      if ((S0.unit || 'kg') === to) return null
+      if (isLiveSession(S0.active) || (S0.unit || 'kg') === to) return null
       const S = clone(convertStateUnit(S0, to, convert))
       S.unitSet = { at: Math.max(Date.now(), highestStamp(S0) + 1), convert }
       persist(S, true)

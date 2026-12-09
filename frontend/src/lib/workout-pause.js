@@ -6,10 +6,10 @@
 // it paused. Resuming moves `start` on by the time paused, so everything that reads the workout's
 // length from start and end (the header clock, the saved duration, Apple Health, the watch) counts
 // time trained, not time on the clock; `pausedMs` adds up the pauses, for the record. Finishing
-// while paused ends the workout at the pause. `pauses` keeps each pause's span ({ from, to }) for
-// the live session only: the sets keep their real tick times, so the session's end
+// while paused ends the workout at the pause. `pauses` keeps each pause's span ({ from, to }):
+// the sets keep their real tick times, so the session's end
 // (lib/finish-workout.js sessionEnd) must not read a 30-minute pause between two sets as the
-// workout being over (#1021).
+// workout being over (#1021), and personal history can tell when an interval crossed a pause.
 
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 

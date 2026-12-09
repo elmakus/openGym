@@ -4,7 +4,9 @@ import { useUI } from '../store/useUI.js'
 import { t, exerciseNameFor, exerciseNameClass } from '../lib/i18n.js'
 import { nameIn, said } from '../lib/a11y-name.js'
 import { uid, exerciseNameText } from '../lib/format.js'
-import { exOr } from '../lib/exercises.js'
+import { exOr, canonicalExId, hasExercise } from '../lib/exercises.js'
+import { routineInLiveSession } from '../lib/routines.js'
+import { canPickForTraining } from '../lib/bands.js'
 import { allLadders, reachedRung, saveLadder, deleteLadder, STEPS_MAX, NAME_MAX } from '../lib/ladders.js'
 import { LADDER_TOP, LADDER_BOTTOM } from '../lib/progression.js'
 import { exerciseDetailSheet, exercisePicker, confirmSheet } from '../sheets.jsx'
@@ -41,14 +43,18 @@ function TrainIt ({ ladder, rung, close }) {
   const put = rid => {
     let name = ''
     update(s => {
-      let r = rid === '_new' ? null : s.routines.find(x => x.id === rid)
+      if (routineInLiveSession(s.active, rid)) return
+      let r = s.routines.find(x => x.id === rid)
+      if (!r && rid !== '_new') return
       if (!r) { r = { id: uid(), name: ladderName(ladder), emoji: DEFAULT_GLYPH, ex: [] }; s.routines.push(r) }
       // A rung of this ladder already in the routine moves up instead of a second one joining.
-      const at = r.ex.findIndex(e => ladder.steps.includes(e.id))
+      const at = r.ex.findIndex(e => ladder.steps.some(step => canonicalExId(step) === canonicalExId(e.id)))
+      if (canonicalExId(r.ex[at]?.id) !== canonicalExId(id) && hasExercise(r.ex, id, at)) return
       if (at >= 0) r.ex[at] = { ...r.ex[at], ...rungEntry(id), sets: r.ex[at].sets || 3 }
       else r.ex.push(rungEntry(id))
       name = r.name
     })
+    if (!name) return
     close()
     useUI.getState().toast(t('{0} is in {1}, on the Skill ladder rule.', exerciseNameText(ex), name))
   }
@@ -56,7 +62,7 @@ function TrainIt ({ ladder, rung, close }) {
     <h3 className={exerciseNameClass(ex)}>{t('Train {0}', exerciseNameFor(ex))}</h3>
     <div className="muted small" style={{ marginBottom: 12 }}>{t('Three sets, from {0} up to {1} reps. Every set at {1} and the next rung is yours.', LADDER_BOTTOM, LADDER_TOP)}</div>
     <div className="list">
-      {S.routines.map(r => <button type="button" key={r.id} className="item" onClick={() => put(r.id)}>
+      {S.routines.map(r => <button type="button" key={r.id} className="item" disabled={routineInLiveSession(S.active, r.id)} onClick={() => put(r.id)}>
         <span className="lrow-i"><Icon name={glyphOf(r.emoji)} /></span>
         <span className="grow"><span className="tt">{r.name}</span></span>
         {r.ex.some(e => ladder.steps.includes(e.id)) && <span className="tag">{t('moves up')}</span>}
@@ -93,7 +99,7 @@ function LadderCard ({ S, ladder, onEdit }) {
       })}
     </ol>
     <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-      <Button size="sm" variant="tinted" icon="plus" aria-label={nameIn(ladderName(ladder), t('Train it'))} onClick={() => ui.openSheet(close => <TrainIt ladder={ladder} rung={next} close={close} />)}>{t('Train it')}</Button>
+      {canPickForTraining(S, ladder.steps[next]) && <Button size="sm" variant="tinted" icon="plus" aria-label={nameIn(ladderName(ladder), t('Train it'))} onClick={() => ui.openSheet(close => <TrainIt ladder={ladder} rung={next} close={close} />)}>{t('Train it')}</Button>}
       {ladder.own && <Button size="sm" variant="ghost" aria-label={nameIn(ladderName(ladder), t('Edit'))} onClick={() => onEdit(ladder)}>{t('Edit')}</Button>}
     </div>
   </div>
@@ -107,7 +113,7 @@ export function LadderEditor ({ ladder, close }) {
   const move = (i, d) => setSteps(list => { const n = [...list]; const j = i + d; if (j < 0 || j >= n.length) return n; [n[i], n[j]] = [n[j], n[i]]; return n })
   // Hold a rung and drag it, like every list in the app; the arrows stay for a keyboard.
   const reorder = useListReorder(steps.length, (from, to) => setSteps(list => moved(list, from, to)))
-  const add = () => exercisePicker(ex => setSteps(list => (list.includes(ex.id) || list.length >= STEPS_MAX ? list : [...list, ex.id])), { title: t('Add a rung') })
+  const add = () => exercisePicker(ex => setSteps(list => (list.includes(ex.id) || list.length >= STEPS_MAX ? list : [...list, ex.id])), { title: t('Add a rung'), training: true })
   const save = () => {
     const name = (nameRef.current?.value || '').trim() || t('My ladder')
     let ok = null

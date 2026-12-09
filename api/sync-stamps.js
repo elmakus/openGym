@@ -518,6 +518,13 @@ const NESTED = { routines: ['ex'], workouts: ['entries'], 'workouts.entries': ['
 // Server bookkeeping and the records merged on their own: never put back from the stored copy.
 const NOT_KEPT = new Set(['_rev', '_wid', '_wids', '_unstamped', '_prior', 'active', 'resetAt', 'resetIds', 'deleted', 'edited']);
 
+const sameRestTick = (old, row) => {
+  const sameTick = (a, b) => a?.done === true && b?.done === true && Number.isSafeInteger(a.at) && a.at > 0 && a.at === b.at;
+  return old.sides || row.sides
+    ? ['L', 'R'].every(k => sameTick(old.sides?.[k], row.sides?.[k]))
+    : sameTick(old, row);
+};
+
 // `x` with every key of `old` it lacks and the writer cannot have dropped on purpose. Mutates `x`.
 function keepKeys(old, x, place, ownsEntries = false, repairs, state) {
   if (!isMap(old) || !isMap(x)) return;
@@ -537,6 +544,7 @@ function keepKeys(old, x, place, ownsEntries = false, repairs, state) {
     // A current retick/undo can explicitly clear these row markers (finish-workout.js).
     if (ownsEntries && place === 'workouts.entries.sets' && ['adpZero', 'adpAnchor', 'adpUnverified', 'adpZeroIntent'].includes(k)) continue;
     if (place === 'workouts.entries.sets' && k === 'adpZero' && (old.w !== 0 || x.w !== 0)) continue;
+    if (place === 'workouts.entries.sets' && k === 'restPlan' && !sameRestTick(old, x)) continue;
     x[k] = clone(old[k]);
   }
   // Zero evidence describes a particular recorded load, not just the SID.
@@ -623,6 +631,9 @@ function keepAdpSides(old, row) {
     if (was.adpZero === true && sent.adpZero !== true) delete row.adpZero;
   }
   if (!rejected) return false;
+  // A rejected limb cannot lend its rest evidence to the incoming tick (or a mixed pair).
+  if (sameRestTick(old, row) && Object.hasOwn(old, 'restPlan')) row.restPlan = clone(old.restPlan);
+  else delete row.restPlan;
   const summary = ['w', 'r', 'done', 'at', 'rir', 'rpe', 'adpZero', 'adpAnchor'];
   if (['L', 'R'].every(side => summary.every(k => old.sides[side][k] === row.sides[side][k]))) {
     // A rejected tick alone cannot change even a rating recorded only on the row.

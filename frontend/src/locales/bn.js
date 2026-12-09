@@ -1,5 +1,12 @@
 // Bengali UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Planned rest': 'পরিকল্পিত বিরতি',
+  'Actual interval': 'প্রকৃত ব্যবধান',
+  'Difference': 'পার্থক্য',
+  'Unknown': 'অজানা',
+  'Actual intervals include the next set’s execution.': 'প্রকৃত ব্যবধানে পরের সেটটি করার সময়ও অন্তর্ভুক্ত।',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': '০ বার পুনরাবৃত্তি দিয়ে একটি সেট সম্পন্ন করা যায় না। আপনি কোনো পুনরাবৃত্তি না করলে সেটটি অসম্পূর্ণ রাখুন।',
+  'Enter repetitions before completing the set.': 'সেটটি সম্পন্ন করার আগে পুনরাবৃত্তির সংখ্যা লিখুন।',
   "Exercise technique": "ব্যায়ামের কৌশল",
   "Structure locked": "ওয়ার্কআউটের কাঠামো লক করা আছে",
   "Structure unlocked": "ওয়ার্কআউটের কাঠামো আনলক করা আছে",
@@ -5688,6 +5695,9 @@ export default {
   "Still training?": "এখনও ট্রেনিং?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "{0} মিনিট কোনো সেট নেই। শেষ হলে {1} মিনিটে বন্ধ করে দেব, শেষ সেটে শেষ।",
   "Looks like you left the gym": "মনে হচ্ছে আপনি জিম থেকে বেরিয়ে গেছেন",
+  "Remind me when I leave the gym": "জিম ছাড়লে আমাকে মনে করিয়ে দিন",
+  "No set for {0} minutes.": "{0} মিনিট ধরে কোনো সেট লগ করা হয়নি।",
+  "Your workout is still running.": "আপনার ওয়ার্কআউট এখনও চলছে।",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "এখনই ওয়ার্কআউট শেষ করবেন? না হলে {0} মিনিটে নিজে শেষ হবে।",
   "Keep going": "চালিয়ে যান",
   "Finish now": "এখনই শেষ করুন",

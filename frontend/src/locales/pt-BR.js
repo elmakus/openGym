@@ -4,6 +4,9 @@
 import pt from './pt.js'
 
 export const PT_BR_OVERRIDES = {
+  'Planned rest': 'Descanso planejado',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': 'Você não pode concluir uma série com 0 repetições. Se não fez nenhuma repetição, deixe a série incompleta.',
+  'Enter repetitions before completing the set.': 'Digite o número de repetições antes de concluir a série.',
   "Body weight was unavailable at the time of some workouts.": "Em alguns treinos, não havia informação sobre o peso corporal naquele momento.",
   "Some sets cannot be compared from the logged reps, load or setup.": "As repetições, a carga ou as condições de execução registradas não permitem comparar algumas séries.",
   "Compares the estimated load you can lift in {0}, using early and recent medians from the first work set. An exercise needs four comparable workouts; a muscle needs two comparable exercises.": "Estima em {0} a carga que você consegue levantar a partir da primeira série de trabalho e compara as medianas inicial e recente. São necessários quatro treinos comparáveis por exercício e dois exercícios comparáveis por músculo.",
@@ -4042,6 +4045,9 @@ export const PT_BR_OVERRIDES = {
   "Still training?": "Ainda treinando?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "Nenhuma série há {0} min. Se já terminou, eu fecho em {1} min, terminando na sua última série.",
   "Looks like you left the gym": "Parece que você saiu da academia",
+  "Remind me when I leave the gym": "Lembre-me quando eu sair da academia",
+  "No set for {0} minutes.": "Nenhuma série registrada há {0} minutos.",
+  "Your workout is still running.": "Seu treino ainda está em andamento.",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "Terminar o treino agora? Senão ele termina sozinho em {0} min.",
   "Keep going": "Continuar",
   "Finish now": "Terminar agora",

@@ -1,10 +1,14 @@
 import { describe, it, expect } from 'vitest'
-import { adpForSet, nextAdpPrescription, applyPrescription, nextPrescription, sessionsFor, lastEntryForPlan, POLICIES, POLICIES_FOR } from './progression.js'
+import { adpForSet, nextAdpPrescription, applyPrescription, nextPrescription, sessionsFor, lastEntryForPlan, POLICIES, POLICIES_FOR, stampAdpExposure, applyAdpLiveWeights } from './progression.js'
 import { EXDB, isAssisted } from './exercises.js'
 import { storedWeight, viewRow } from './ex-unit.js'
-import { makeSideSet } from './workout-model.js'
+import { makeSideSet, syncSideAggregate } from './workout-model.js'
 import { buildPlannedEntry, buildSessionEntries } from './session-start.js'
 import { finishCompare } from './finish-compare.js'
+import { buildCompletedWorkout } from './finish-workout.js'
+import { buildCombinedEntries } from './session-merge.js'
+import { editCompletedSession, saveWorkoutEdit } from './session-edit.js'
+import { patchSetIn } from './watch-sync.js'
 import { estimatedOpeningLoad } from './reps-forecast.ts'
 
 // An ordinary externally loaded lift: the ADP formula's primary scope.
@@ -27,6 +31,147 @@ function state(workouts, patch = {}) {
   return { unit: 'kg', workouts, ...patch }
 }
 const routine = (id, patch = {}) => ({ id, ex: [adp(patch)] })
+
+describe('asymmetric ADP through live, Finish and Start', () => {
+  const cfg = adp({ id: CABLE, sets: 5, weight: 0, inc: 2.5 })
+  const r = { id: 'R', ex: [cfg] }
+  const previous = workout('2026-12-01', [entry([row(40, 12)], {
+    id: cfg.id, rid: r.id, target: cfg, planned: plan({ first: true, weight: 0 }),
+  })], { id: 'prior', start: 1000 })
+  const exposure = actual => {
+    const S = state([previous], { lastFrom: 'compatible', routines: [r] })
+    const { entries: [e], routineIds } = buildCombinedEntries(S, [r.id])
+    e.sets.forEach(set => { set.w = 50 })
+    actual.forEach(([w, reps], i) => Object.assign(e.sets[i], row(w, reps, { at: 2100 + i })))
+    S.active = { id: 'new', d: '2026-12-02', start: 2000, routineIds, entries: [e] }
+    stampAdpExposure(S.active, null, S)
+    return { S, e }
+  }
+  const finish = S => {
+    const saved = JSON.parse(JSON.stringify(buildCompletedWorkout(S.active, { end: 3000 })))
+    return { saved, state: { ...S, workouts: [...S.workouts, saved], active: null } }
+  }
+
+  it.each([
+    [[[50, 6], [45, 14]], 47.5, 47.5, 'down'],
+    [[[50, 6], [45, 15]], 50, 50, 'hold'],
+    [[[50, 10], [50, 12]], 50, 52.5, 'up'],
+    [[[50, 10], [60, 10]], 60, 60, 'up'],
+    [[[50, 10], [60, 12]], 60, 62.5, 'up'],
+    [[[50, 10], [60, 6]], 50, 50, 'hold'],
+    [[[50, 10], [50, 14], [50, 14]], 55, 55, 'up'],
+    [[[50, 10], [50, 14], [55, 14], [60, 9]], 60, 60, 'up'],
+  ])('folds actual sets %j to live %s and next %s', (actual, live, next, kind) => {
+    const { S, e } = exposure(actual)
+    applyAdpLiveWeights(S)
+    expect(e.sets.at(-1).w).toBe(live)
+    const { saved, state: finished } = finish(S)
+    expect(buildSessionEntries(finished, r)[0].sets[0].w).toBe(next)
+    expect(finishCompare(finished, saved)[0]).toMatchObject({
+      today: actual.map(([w, reps]) => ({ w, r: reps })),
+      last: [{ w: 40, r: 12 }],
+      next: { w: next, kind },
+    })
+  })
+
+  it('restores inherited load and falls back to earlier compatible history after Undo of the first set', () => {
+    const { S, e } = exposure([[50, 6], [45, 14]])
+    applyAdpLiveWeights(S)
+    expect(e.sets[2].w).toBe(47.5)
+    e.sets[0].done = false
+    stampAdpExposure(S.active, S.active, S)
+    applyAdpLiveWeights(S)
+    expect(e.sets[2].w).toBe(50)
+    expect(e.sets[1]).toMatchObject({ w: 45, r: 14, done: true })
+    expect(e.sets[1]).not.toHaveProperty('adpAnchor')
+    const { saved, state: finished } = finish(S)
+    expect(buildSessionEntries(finished, r)[0].sets[0].w).toBe(42.5)
+    expect(finishCompare(finished, saved)[0]).toMatchObject({
+      today: [{ w: 45, r: 14 }], last: [{ w: 40, r: 12 }], next: { w: 42.5, kind: null },
+    })
+  })
+
+  it('recomputes after Undo of an earned raise and an invalid first-set correction', () => {
+    const { S, e } = exposure([[50, 6], [45, 14]])
+    Object.assign(e.sets[3], { w: 70, weightOrigin: 'manual', r: 17, repEntered: { set: true } })
+    applyAdpLiveWeights(S)
+    expect(e.sets[2]).toMatchObject({ w: 47.5, r: 8 })
+    e.sets[1].done = false
+    applyAdpLiveWeights(S)
+    expect(e.sets[2]).toMatchObject({ w: 45, r: 8 })
+    e.sets[0].r = 0
+    applyAdpLiveWeights(S)
+    expect(e.sets[2].w).toBe(50)
+    e.sets[0].r = 10
+    applyAdpLiveWeights(S)
+    expect(e.sets[2]).toMatchObject({ w: 50, r: 10 })
+    expect(e.sets[3]).toMatchObject({ w: 70, r: 17, done: false })
+  })
+
+  it('keeps the first work anchor by SID through history reorder and never promotes a replacement', () => {
+    const { S, e } = exposure([[50, 10], [55, 14]])
+    const firstSid = e.sets[0].sid
+    const { state: finished, saved } = finish(S)
+    const draft = editCompletedSession(finished, saved)
+    const [first] = draft.entries[0].sets.splice(0, 1)
+    draft.entries[0].sets.push(first)
+    const reordered = saveWorkoutEdit(finished, 3500)
+    expect(buildCombinedEntries(finished, [r.id]).entries[0].sets[0].w).toBe(60)
+    expect(finishCompare(finished, reordered)[0].next).toMatchObject({ w: 60, kind: 'up' })
+    editCompletedSession(finished, reordered)
+    finished.active.entries[0].sets.pop()
+    const edited = saveWorkoutEdit(finished, 4000)
+    expect(edited.entries[0].adpFirstSid).toBe(firstSid)
+    expect(edited.entries[0].sets[0]).toMatchObject({ w: 55, r: 14, done: true })
+    expect(buildCombinedEntries(finished, [r.id]).entries[0].sets[0].w).toBe(42.5)
+    expect(finishCompare(finished, edited)[0].next).toMatchObject({ w: 42.5, kind: null })
+  })
+
+  it('recovers a deferred entry without promoting a late second tick into the first anchor', () => {
+    const { S, e } = exposure([])
+    const [first, second] = e.sets
+    S.active.entries.push({ id: LIFT, sets: [row(30, 10)] })
+    const { state: finished, saved } = finish(S)
+    expect(saved.entries.some(entry => entry.id === cfg.id)).toBe(false)
+    expect(saved.adpDeferred[0]).toMatchObject({ id: cfg.id, adpFirstSid: first.sid })
+    const replay = (set, setIdx, w, reps, at) =>
+      patchSetIn(finished, { wid: saved.id, exId: cfg.id, entryIdx: 0, setIdx, sid: set.sid },
+        { w, unit: 'kg', r: reps, at, done: true })
+    expect(replay(second, 1, 55, 14, 2400)).toBe(true)
+    expect(saved.entries[0].sets[1]).toMatchObject({ w: 55, r: 14, done: true })
+    expect(saved.entries[0].sets[1]).not.toHaveProperty('adpAnchor')
+    expect(buildCombinedEntries(finished, [r.id]).entries[0].sets[0].w).toBe(42.5)
+    expect(replay(first, 0, 50, 10, 2300)).toBe(true)
+    expect(buildCombinedEntries(finished, [r.id]).entries[0].sets[0].w).toBe(60)
+    expect(finishCompare(finished, saved)[0].next).toMatchObject({ w: 60, kind: 'up' })
+  })
+
+  it.each([
+    ['partial', { w: 50, done: false }, 50],
+    ['unequal', { w: 52.5, done: true }, 50],
+    ['equal and complete', { w: 50, done: true }, 55],
+  ])('requires a valid first pair before using the weaker reps of a later pair (%s)', (_, right, live) => {
+    const { S, e } = exposure([])
+    const pair = (sid, L, R) => syncSideAggregate({ sid, sides: { L, R } })
+    delete e.adpFirstSid
+    Object.assign(e.target, { side: true, reps: 24, repsMin: 16 })
+    Object.assign(e.planned, { reps: 24, repsMin: 16 })
+    e.sets = [
+      { ...row(25, 20), warmup: true },
+      pair('first', row(50, 10), row(50, 9, right)),
+      pair('second', row(50, 17), row(50, 14)),
+      makeSideSet({ sid: 'open', w: 50, r: 20, done: false }),
+    ]
+    const facts = structuredClone(e.sets.slice(0, 3))
+    stampAdpExposure(S.active, S.active, S)
+    applyAdpLiveWeights(S)
+    expect(e.adpFirstSid).toBe('first')
+    expect(e.sets[3].sides).toMatchObject({ L: { w: live }, R: { w: live } })
+    expect(e.sets[0]).toMatchObject(facts[0])
+    expect(e.sets[1].sides).toEqual(facts[1].sides)
+    expect(e.sets[2].sides).toEqual(facts[2].sides)
+  })
+})
 
 describe('ADP next-exposure history identity', () => {
   it('T23/T24: carries the first-set result once and does not compound an unevaluated history', () => {
@@ -801,10 +946,10 @@ describe('ADP confirmed higher working load', () => {
     expect(next([row(20, 10), row(30, reps)])).toMatchObject({ kind: 'up', weight: 22.5 })
   })
 
-  it.each([6, 10, 15])('confirms a heavier set at %s reps as the next starting load', reps => {
+  it.each([[6, 30], [10, 32.5], [15, 35]])('confirms or increases a heavier set at %s reps to %s', (reps, expected) => {
     const S = state([exposure([row(20, 10), row(30, reps)])])
-    expect(nextAdpPrescription(S, cfg(), null)).toEqual({ policy: 'adp', kind: 'up', weight: 30 })
-    expect(buildPlannedEntry(S, cfg(), null).sets.filter(row => !row.warmup).map(row => row.w)).toEqual([30, 30, 30])
+    expect(nextAdpPrescription(S, cfg(), null)).toEqual({ policy: 'adp', kind: 'up', weight: expected })
+    expect(buildPlannedEntry(S, cfg(), null).sets.filter(row => !row.warmup).map(row => row.w)).toEqual([expected, expected, expected])
   })
 
   it('takes the highest qualifying demonstrated load and ignores lower or exhausted ones', () => {

@@ -16,12 +16,13 @@ import ExerciseViewToggle from './ExerciseViewToggle.jsx'
 import { Button, Segmented } from './ui.jsx'
 import { useAutoMore } from '../lib/use-auto-more.js'
 import { favIds, isFav, sortFavouritesFirst } from '../lib/favourites.js'
+import { canPickForTraining } from '../lib/bands.js'
 
 const FAV = '☆'
 
 // One explorer for the Library and every catalogue picker. Supplying `onPick` turns
 // a result into a selection; without it the explorer behaves like the normal Library.
-export default function MuscleExplorer({ onPick, onDetail, onPlan, onBuild, pickIcon = 'plus', initial = null }) {
+export default function MuscleExplorer({ onPick, onDetail, onPlan, onBuild, pickIcon = 'plus', initial = null, training = false, candidates }) {
   const S = useStore(s => s.S)
   // The filter (#885, #900, lib/muscle-filter.js): muscles and groups, AND by default. A group
   // chip picks the whole group and opens its muscles in the strip below, to pick one instead.
@@ -38,9 +39,10 @@ export default function MuscleExplorer({ onPick, onDetail, onPlan, onBuild, pick
   // (and the per-muscle counts) unless the user asks for everything.
   const profile = activeProfile(S)
   const catalog = useMemo(() => {
-    const all = allExercises(S)
+    const source = candidates || allExercises(S)
+    const all = training ? source.filter(e => canPickForTraining(S, e.id)) : source
     return (profile && !showAll) ? all.filter(e => exAvailable(S, e)) : all
-  }, [S.customEx, S.equipFilterOn, S.activeEquipId, S.equipProfiles, showAll])
+  }, [candidates, S.customEx, S.equipFilterOn, S.activeEquipId, S.equipProfiles, S.bandEx, showAll, training])
   // One pass over the catalogue: asking musclesOf again for each of the muscles (5,632 exercises
   // times every muscle) was a 450 ms freeze when the page opened, 1.8 s on a slow phone (QA 1.4.5).
   const counts = useMemo(() => {
@@ -156,7 +158,7 @@ export default function MuscleExplorer({ onPick, onDetail, onPlan, onBuild, pick
             <button type="button" className="grow item-open tap-main" onClick={() => choose(e)}><span className={`tt ${exerciseNameClass(e)}`}>{isFav(S, e.id) && <Icon name="starFill" className="fav-star" />}{exerciseNameFor(e)}</span><span className="ss">{t(primary ? 'Primary target' : 'Also trains')} · <span className="capitalize">{t(MUSCLE_NAME[e.tg] || e.tg || e.bp)} · {t(e.eq)}</span></span></button>
             {onPick ? <Icon name={pickIcon} className="chev" /> : <>
               {best > 0 && <span className="tag acc">{fmtNum(best)}</span>}
-              <Button size="sm" variant="tinted" icon="plus" aria-label={nameIn(exerciseNameText(e), t('Plan'))} onClick={() => onPlan(e)}>{t('Plan')}</Button>
+              {canPickForTraining(S, e.id) && <Button size="sm" variant="tinted" icon="plus" aria-label={nameIn(exerciseNameText(e), t('Plan'))} onClick={() => onPlan(e)}>{t('Plan')}</Button>}
             </>}
           </div>
         })}

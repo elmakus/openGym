@@ -20,6 +20,7 @@
 import { normalizeMediaRef, workoutMediaOf, WORKOUT_MEDIA_MAX } from './media-refs.js'
 import { sameWorkout } from './workout-date.js'
 import { stampWorkout } from './sync-merge.js'
+import { isLiveSession } from './workout-model.js'
 
 const recordOf = (state, w) => (Array.isArray(state?.workouts) ? state.workouts.find(x => x && sameWorkout(x, w)) : null) || null
 
@@ -35,9 +36,10 @@ function write(rec, list, now) {
  * Adds a photo or video to the saved workout `w` (the record or a copy of it) inside `state`.
  * Returns 'added', or why not: 'gone' (the workout was deleted meanwhile), 'invalid' (not a
  * MediaRef normalizeMediaRef accepts), 'full' (already shows WORKOUT_MEDIA_MAX) or 'dup' (that
- * very file is already on it). Mutates `state` — made for useStore's update().
+ * very file is already on it), or 'active' (history is read-only). Mutates `state`.
  */
 export function addWorkoutMedia(state, w, ref, now = Date.now()) {
+  if (isLiveSession(state.active)) return 'active'
   const rec = recordOf(state, w)
   if (!rec) return 'gone'
   const m = normalizeMediaRef(ref)
@@ -55,6 +57,7 @@ export function addWorkoutMedia(state, w, ref, now = Date.now()) {
  * may still refer to it, and the server keeps it for its grace period either way.
  */
 export function removeWorkoutMedia(state, w, hash, now = Date.now()) {
+  if (isLiveSession(state.active)) return false
   const rec = recordOf(state, w)
   if (!rec) return false
   const raw = rawOf(rec)
@@ -70,6 +73,7 @@ export function removeWorkoutMedia(state, w, hash, now = Date.now()) {
  * Returns whether anything changed.
  */
 export function restoreWorkoutMedia(state, w, ref, index, now = Date.now()) {
+  if (isLiveSession(state.active)) return false
   const rec = recordOf(state, w)
   if (!rec || !ref || !ref.hash) return false
   const raw = rawOf(rec)

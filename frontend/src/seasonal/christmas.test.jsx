@@ -403,8 +403,8 @@ describe('the calendar', () => {
     expect(store.S.advent.done).toEqual([1])
   })
 
-  it('with a workout running, the exercise of the day joins it at the end instead', async () => {
-    store.S.active = { id: 'a', d: '2026-12-04', start: 1, routineIds: [], name: 'Legs', cur: 0, entries: [{ id: '0043', sets: [] }] }
+  it('with an editable practice workout running, the exercise of the day joins it at the end instead', async () => {
+    store.S.active = { id: 'a', d: '2026-12-04', start: 1, routineIds: [], name: 'Legs', cur: 0, tour: true, entries: [{ id: '0043', sets: [] }] }
     vi.setSystemTime(new Date(2026, 11, 4, 9))
     await openDay(4)                                   // door 4 of 2026: kettlebell swings
     act(() => button('Add to this workout').click())
@@ -413,12 +413,12 @@ describe('the calendar', () => {
     expect(ui.toast).toHaveBeenCalledWith('Added to this workout. Finish strong!')
   })
 
-  it('a pending exercise of the day cannot add to a relock or start again after Finish', async () => {
-    store.S.active = { id: 'a', routineIds: ['r'], structureUnlocked: true, cur: 0, entries: [] }
+  it('a pending exercise of the day cannot add to a live workout or start again after Finish', async () => {
+    store.S.active = { id: 'a', routineIds: ['r'], tour: true, cur: 0, entries: [] }
     vi.setSystemTime(new Date(2026, 11, 4, 9))
     await openDay(4)
     const add = button('Add to this workout')
-    store.S = { ...store.S, active: { ...store.S.active, structureUnlocked: false } }
+    store.S = { ...store.S, active: { ...store.S.active, tour: false, structureUnlocked: true } }
     act(() => add.click())
     expect(store.S.active.entries).toEqual([])
     store.S = { ...store.S, active: null }

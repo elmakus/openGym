@@ -19,6 +19,7 @@
 // there is no server at all.
 import { normalizeMediaRef, workoutMediaOf, WORKOUT_MEDIA_MAX } from './media-refs.js'
 import { addWorkoutMedia, removeWorkoutMedia } from './workout-media.js'
+import { isLiveSession } from './workout-model.js'
 
 const isMap = v => !!v && typeof v === 'object' && !Array.isArray(v)
 const ISO = /^\d{4}-\d{2}-\d{2}$/
@@ -86,14 +87,14 @@ export function workoutOn(S, d) {
  * Where a new progress photo for day `d` goes, and puts it there: onto that day's latest workout
  * while it has room ('workout'), else under the day ('day') when `canDay` (the server keeps those,
  * or there is none). 'no-room' when neither, 'dup' for a file already there, 'invalid' for a bad
- * date or ref. Mutates `state`.
+ * date or ref, 'active' if the destination workout is read-only. Mutates `state`.
  */
 export function fileProgressPhoto(state, d, ref, { canDay = true, now = Date.now() } = {}) {
   const w = workoutOn(state, d)
   if (w && workoutMediaOf(w).length < WORKOUT_MEDIA_MAX) {
     const r = addWorkoutMedia(state, w, ref, now)
     if (r === 'added') return 'workout'
-    if (r === 'dup' || r === 'invalid') return r
+    if (r === 'dup' || r === 'invalid' || r === 'active') return r
   }
   if (!canDay) return 'no-room'
   const r = addDayPhoto(state, d, ref, now)
@@ -106,18 +107,22 @@ export function fileProgressPhoto(state, d, ref, { canDay = true, now = Date.now
  * { d, m, day: true }) to day `d` (#940), by the same rule a new photo goes by: onto that day's
  * workout while it has room, else under the day where `canDay`. The new place is written before
  * the old one lets go, so nothing is ever lost on the way. Returns 'workout' or 'day' (where it
- * is now), 'same' (already on that day), 'no-room', 'invalid'. Mutates `state`.
+ * is now), 'same' (already on that day), 'no-room', 'invalid', or 'active' when a workout
+ * side of the move is read-only. Mutates `state`.
  */
 export function moveProgressPhoto(state, p, d, { canDay = true, now = Date.now() } = {}) {
   if (!ISO.test(String(d || '')) || !p || !p.m) return 'invalid'
   const m = normalizeMediaRef(p.m)
   if (!m) return 'invalid'
   if (p.d === d) return 'same'
+  // Refuse before writing the destination if we cannot remove the workout's original.
+  if (!p.day && isLiveSession(state.active)) return 'active'
   const map = () => (isMap(state.dayPhotos) ? state.dayPhotos : {})
   const letGo = () => (p.day ? removeDayPhoto(state, m.hash, now) : removeWorkoutMedia(state, p.w, m.hash, now))
   const w = workoutOn(state, d)
   if (w && workoutMediaOf(w).length < WORKOUT_MEDIA_MAX) {
     const r = addWorkoutMedia(state, w, m, now)
+    if (r === 'active') return r
     if (r === 'added' || r === 'dup') { letGo(); return 'workout' }
   }
   if (p.day) {

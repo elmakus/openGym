@@ -1,5 +1,12 @@
 // Swedish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Planned rest': 'Planerad vila',
+  'Actual interval': 'Faktiskt intervall',
+  'Difference': 'Skillnad',
+  'Unknown': 'Okänd',
+  'Actual intervals include the next set’s execution.': 'Det faktiska intervallet inkluderar tiden det tar att utföra nästa set.',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': 'Du kan inte slutföra ett set med 0 repetitioner. Om du inte gjorde några repetitioner, lämna setet oavslutat.',
+  'Enter repetitions before completing the set.': 'Ange antal repetitioner innan du slutför setet.',
   "Exercise technique": "Övningsteknik",
   "Structure locked": "Strukturen är låst",
   "Structure unlocked": "Strukturen är upplåst",
@@ -5656,6 +5663,9 @@ export default {
   "Still training?": "Tränar du fortfarande?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "Inget set på {0} min. Om du är klar avslutar jag det om {1} min, med slut vid ditt sista set.",
   "Looks like you left the gym": "Ser ut som att du har lämnat gymmet",
+  "Remind me when I leave the gym": "Påminn mig när jag lämnar gymmet",
+  "No set for {0} minutes.": "Inga set loggade på {0} minuter.",
+  "Your workout is still running.": "Ditt träningspass pågår fortfarande.",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "Avsluta passet nu? Annars slutar det av sig självt om {0} min.",
   "Keep going": "Fortsätt",
   "Finish now": "Avsluta nu",

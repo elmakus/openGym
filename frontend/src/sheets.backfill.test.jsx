@@ -61,6 +61,19 @@ describe('log a past workout', () => {
     expect(useStore.getState().S.active).toBeNull()
   })
 
+  it('an open Replace choice cannot displace a live session', () => {
+    logPastWorkoutSheet()
+    const host = mountTopSheet()
+    pickDate(host.querySelector('[data-datefield]'), todayISO())
+    act(() => button(host, 'Continue').click())
+    const prompt = mountTopSheet()
+    const live = { id: 'live', entries: [] }
+    act(() => useStore.setState(s => ({ S: { ...s.S, active: live } })))
+    act(() => button(prompt, 'Replace').click())
+    expect(useStore.getState().S.active).toEqual(live)
+    expect(useStore.getState().S.workouts.map(w => w.id)).toEqual(['old'])
+  })
+
   it('a workout with photos or videos says Replace moves them to the new one', () => {
     const ref = n => ({ kind: 'image', hash: String(n).repeat(64), mime: 'image/webp', size: 10, width: 8, height: 6, at: 1 })
     logPastWorkoutSheet()

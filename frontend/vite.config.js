@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
+import { configDefaults } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { lazyAssets, stampSw } from './scripts/sw-stamp.mjs'
 import { mobileViewport } from './src/lib/viewport-zoom.js'
@@ -103,6 +104,16 @@ const flavor = {
 const pkgVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
 const appVersion = process.env.APP_BUILD ? `${pkgVersion}+${process.env.APP_BUILD}` : pkgVersion
 
+// Run supported workflows with the shipped identity. Keep the mixed Workout suites
+// that drive excluded controls (effort, Focus, special sets, noProg) as native references.
+const personalTests = [
+  'src/**/*.personal.test.*',
+  'src/views/Workout.!(dropdone|noprog|noprog-session|sheet-scroll|superset-scroll|swipe|watch).test.jsx',
+  'src/views/RoutineEdit.replace.test.jsx',
+  'src/components/DeloadCard.test.jsx',
+  'src/lib/{deload-cycle,dumbbell-inventory*,gym-inventory,import-apps,import-bodyweight,import-csv*,export-csv,progression,progression.adp-history,session-start.*}.test.js',
+]
+
 export default defineConfig({
   // __SEASON_CLOCK__: the seasonal QA date hook (src/lib/season-clock.js), only in a build made
   // with VITE_SEASON_CLOCK=1 for screenshots. false everywhere else, so the hook is compiled out.
@@ -127,5 +138,24 @@ export default defineConfig({
   // lower, scripts/check-bundle-syntax.mjs catches (its test builds the bundle).
   build: { chunkSizeWarningLimit: 1500, target: ['safari15', 'chrome100', 'firefox100', 'edge100'] },
   // Gives happy-dom tests a working localStorage on Node 24+ (#733).
-  test: { setupFiles: ['./src/test-setup.js'] }
+  test: {
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'native',
+          exclude: [...configDefaults.exclude, ...personalTests],
+          setupFiles: ['./src/test-setup.js', './src/test-native-build.js'],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'personal',
+          include: [...personalTests, 'src/store/useStore.import-check.test.jsx', 'src/store/useUI.work-reload.test.js', 'src/sheets.add-to-routine.test.jsx', 'src/sheets.finish-hold.test.jsx'],
+          setupFiles: ['./src/test-setup.js'],
+        },
+      },
+    ],
+  },
 })

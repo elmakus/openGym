@@ -4,11 +4,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const ln = vi.hoisted(() => ({ scheduled: [], pending: [], cancelled: 0, listeners: {}, granted: true, types: null }))
-vi.mock('./mobile.js', () => ({ MOBILE: true }))
+vi.mock('./mobile.js', () => ({ MOBILE: true, isAndroid: async () => false }))
 const fakeNotifications = {
     checkPermissions: async () => ({ display: ln.granted ? 'granted' : 'denied' }),
     schedule: async ({ notifications }) => { ln.scheduled.push(...notifications); ln.pending = [...notifications] },
     cancel: async () => { ln.cancelled++; ln.pending = [] },
+    removeDeliveredNotificationsById: async () => {},
     registerActionTypes: async ({ types }) => { ln.types = types },
     addListener: async (name, fn) => { ln.listeners[name] = fn; return { remove () {} } },
 }
@@ -44,7 +45,13 @@ const workout = () => ({ id: 'w1', start: T0, entries: [{ id: 'bench', target: {
 
 let stop = () => {}
 beforeEach(() => { localStorage.clear(); ln.scheduled = []; ln.pending = []; ln.cancelled = 0; ln.listeners = {}; ln.granted = true; vi.useFakeTimers({ toFake: ['Date'] }) })
-afterEach(() => { stop(); _resetForgottenPhone(); vi.useRealTimers() })
+afterEach(async () => {
+  stop()
+  // Wait for the stopped test's queued native promises before the next fake notification store.
+  await _resetForgottenPhone()
+  _resetForgottenPhone()
+  vi.useRealTimers()
+})
 
 function start (A = workout()) {
   const st = makeStores(A)
@@ -235,17 +242,17 @@ describe('forgotten workouts on the phone', () => {
   it('leaving the gym asks at once; the notification button finishes it', () => {
     vi.setSystemTime(last + 3 * MIN)
     const { calls } = start()
-    noteLeftGym(last + 2 * MIN)
+    noteLeftGym(last + 2 * MIN, '', 'w1')
     expect(calls.prompts.at(-1).state).toBe('left')
     expect(calls.prompts.at(-1).deadline).toBe(last + 7 * MIN)
-    noteLeftGym(last + 2 * MIN, 'finish')
+    noteLeftGym(last + 2 * MIN, 'finish', 'w1')
     expect(calls.finish).toEqual([undefined])
   })
 
   it('a leave from before the workout or before Keep going is old news', () => {
     vi.setSystemTime(last + 3 * MIN)
     const { calls } = start()
-    noteLeftGym(T0 - MIN)
+    noteLeftGym(T0 - MIN, '', 'w1')
     expect(calls.prompts).toHaveLength(0)
   })
 
@@ -253,7 +260,7 @@ describe('forgotten workouts on the phone', () => {
     writeForgottenPrefs({ leaveGym: false })
     vi.setSystemTime(last + 3 * MIN)
     const { calls } = start()
-    noteLeftGym(last + 2 * MIN)
+    noteLeftGym(last + 2 * MIN, '', 'w1')
     expect(calls.prompts).toHaveLength(0)
   })
 
@@ -275,9 +282,12 @@ describe('forgotten workouts on the phone', () => {
     const tap = ln.listeners.localNotificationActionPerformed
     tap({ actionId: 'finish', notification: { id: 3000 } })
     expect(calls.finish).toEqual([])
-    tap({ actionId: 'keep', notification: { id: 3100 } })
+    await tap({ actionId: 'keep', notification: { id: 3100, extra: { forgotten: 'w1', askAt: last + 45 * MIN } } })
     expect(readForgottenState('w1').snoozeAt).toBeGreaterThanOrEqual(last + 46 * MIN)
-    tap({ actionId: 'finish', notification: { id: 3100 } })
+    const nextAsk = readForgottenState('w1').snoozeAt + 45 * MIN
+    await vi.waitFor(() => expect(ln.pending[0]?.extra.askAt).toBe(nextAsk))
+    vi.setSystemTime(nextAsk)
+    await tap({ actionId: 'finish', notification: ln.pending[0] })
     expect(calls.finish).toEqual([undefined])
   })
 

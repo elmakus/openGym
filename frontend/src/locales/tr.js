@@ -1,5 +1,12 @@
 // Turkish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Planned rest': 'Planlanan dinlenme',
+  'Actual interval': 'Gerçek aralık',
+  'Difference': 'Fark',
+  'Unknown': 'Bilinmiyor',
+  'Actual intervals include the next set’s execution.': 'Gerçek aralığa bir sonraki setin yapılma süresi de dahildir.',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': 'Bir seti 0 tekrarla tamamlayamazsınız. Hiç tekrar yapmadıysanız seti tamamlanmamış bırakın.',
+  'Enter repetitions before completing the set.': 'Seti tamamlamadan önce tekrar sayısını girin.',
   "Exercise technique": "Egzersiz tekniği",
   "Structure locked": "Antrenman yapısı kilitli",
   "Structure unlocked": "Antrenman yapısının kilidi açık",
@@ -5609,6 +5616,9 @@ export default {
   "Still training?": "Hâlâ çalışıyor musun?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "{0} dk’dır set yok. Bitirdiysen {1} dk içinde kapatırım, bitiş son setin olur.",
   "Looks like you left the gym": "Salondan çıkmışsın gibi görünüyor",
+  "Remind me when I leave the gym": "Salondan çıkınca hatırlat",
+  "No set for {0} minutes.": "{0} dakikadır set kaydedilmedi.",
+  "Your workout is still running.": "Antrenmanın hâlâ devam ediyor.",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "Antrenman şimdi bitsin mi? Yoksa {0} dk içinde kendiliğinden biter.",
   "Keep going": "Devam et",
   "Finish now": "Şimdi bitir",

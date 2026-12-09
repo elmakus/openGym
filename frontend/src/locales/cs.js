@@ -1,5 +1,12 @@
 // Czech UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Planned rest': 'Plánovaný odpočinek',
+  'Actual interval': 'Skutečný interval',
+  'Difference': 'Rozdíl',
+  'Unknown': 'Neznámý',
+  'Actual intervals include the next set’s execution.': 'Skutečné intervaly zahrnují i čas potřebný k provedení následující série.',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': 'Sérii s 0 opakováními nelze dokončit. Pokud jste neprovedli žádné opakování, nechte sérii nedokončenou.',
+  'Enter repetitions before completing the set.': 'Před dokončením série zadejte počet opakování.',
   "Exercise technique": "Technika provedení",
   "Structure locked": "Struktura uzamčena",
   "Structure unlocked": "Struktura odemčena",
@@ -5575,6 +5582,9 @@ export default {
   "Still training?": "Ještě trénuješ?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "Už {0} min žádná série. Jestli máš hotovo, uzavřu ho za {1} min, s koncem na poslední sérii.",
   "Looks like you left the gym": "Vypadá to, že jsi odešel z posilovny",
+  "Remind me when I leave the gym": "Připomenout při odchodu z posilovny",
+  "No set for {0} minutes.": "Už {0} min bez zaznamenané série.",
+  "Your workout is still running.": "Trénink stále běží.",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "Ukončit trénink teď? Jinak skončí sám za {0} min.",
   "Keep going": "Pokračovat",
   "Finish now": "Ukončit teď",

@@ -1,5 +1,12 @@
 // Ukrainian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Planned rest': 'Запланований відпочинок',
+  'Actual interval': 'Фактичний інтервал',
+  'Difference': 'Різниця',
+  'Unknown': 'Невідомо',
+  'Actual intervals include the next set’s execution.': 'Фактичний інтервал включає час виконання наступного підходу.',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': 'Не можна завершити підхід із 0 повторень. Якщо ви не зробили жодного повторення, залиште підхід незавершеним.',
+  'Enter repetitions before completing the set.': 'Введіть кількість повторень, перш ніж завершити підхід.',
   "Exercise technique": "Техніка виконання",
   "Structure locked": "Структуру заблоковано",
   "Structure unlocked": "Структуру розблоковано",
@@ -5606,6 +5613,9 @@ export default {
   "Still training?": "Ще тренуєшся?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "Підходів немає вже {0} хв. Якщо закінчив, я завершу його за {1} хв, кінцем буде останній підхід.",
   "Looks like you left the gym": "Схоже, ти пішов із зали",
+  "Remind me when I leave the gym": "Нагадати, коли я виходжу із зали",
+  "No set for {0} minutes.": "За {0} хв не записано жодного підходу.",
+  "Your workout is still running.": "Тренування ще триває.",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "Завершити тренування зараз? Інакше воно завершиться саме за {0} хв.",
   "Keep going": "Продовжити",
   "Finish now": "Завершити зараз",

@@ -1,11 +1,17 @@
 import { uid } from './format.js'
+import { PERSONAL_BUILD } from './personal-build.ts'
 import { defaultConfig, isBw, modeOf, MAX_PLANNED_WARMUPS, NOTE_MAX } from './history.js'
 import { isAssisted, isBodyweightEq, isCardio } from './exercises.js'
 import { sessionsFor, policyFor, profileRule, adpSupported } from './progression.js'
-import { isWarmupRow } from './workout-model.js'
+import { isWarmupRow, isLiveSession } from './workout-model.js'
 import { ownExerciseRest } from './supersetFlow.js'
 import { warmupModeOf, ownRowsOf, ownRowsFromSession, sameOwnRows } from './warmup-ramp.js'
 import { isRungRow } from './warmup-snap.js'
+
+export function routineInLiveSession(active, id) {
+  return PERSONAL_BUILD && id != null && isLiveSession(active) && (active.routineId === id ||
+    !!active.routineIds?.includes(id) || !!active.entries?.some(e => e?.rid === id))
+}
 
 /**
  * Create a deep copy of a routine with a new id and a "(Copy)" suffix.

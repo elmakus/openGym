@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { parseWidgetLink, runWidgetLink } from './widget-links.js'
+import { parseWidgetLink, runWidgetLink, startWidgetLinks } from './widget-links.js'
+
+const native = vi.hoisted(() => ({ android: false, App: { addListener: vi.fn(), getLaunchUrl: vi.fn() } }))
+vi.mock('./mobile.js', () => ({ MOBILE: true, isAndroid: async () => native.android }))
+vi.mock('@capacitor/app', () => ({ App: native.App }))
 
 // What a tap on a widget opens (the links are built in ios/App/App/WidgetViews.swift and
 // android/.../OpenGymWidgetProvider.java: keep the three in step).
@@ -38,6 +42,17 @@ describe('parseWidgetLink', () => {
   })
 })
 
+it.each([['Android', true, []], ['iOS', false, [['current']]]])('keeps ID-less native Finish behavior on %s', async (_name, android, calls) => {
+  native.android = android
+  native.App.addListener.mockResolvedValue({ remove: () => {} })
+  native.App.getLaunchUrl.mockResolvedValue({ url: 'opengym://start?do=finish' })
+  const finishSheet = vi.fn()
+  const useStore = { getState: () => ({ ready: true, S: { active: { id: 'current' } } }), subscribe: () => () => {} }
+  const stop = await startWidgetLinks({ useStore, navToWorkout: vi.fn(), finishSheet })
+  stop()
+  expect(finishSheet.mock.calls).toEqual(calls)
+})
+
 describe('runWidgetLink', () => {
   const deps = (S = {}) => ({ getS: () => S, nav: vi.fn(), navToWorkout: vi.fn(), startFlow: vi.fn(), bwSheet: vi.fn() })
   const routines = [{ id: 'r1' }, { id: 'r2' }]
@@ -69,6 +84,17 @@ describe('runWidgetLink', () => {
     const d = deps({ routines, active: { id: 'a1' } })
     runWidgetLink({ action: 'start', ids: ['r1'] }, d)
     expect(d.navToWorkout).toHaveBeenCalled()
+    expect(d.startFlow).not.toHaveBeenCalled()
+  })
+
+  it('opens Finish only for the workout named by the Android notification', () => {
+    const d = { ...deps({ active: { id: 'a/1' } }), finishSheet: vi.fn() }
+    runWidgetLink(parseWidgetLink('opengym://start?do=finish&wid=old'), d)
+    expect(d.navToWorkout).not.toHaveBeenCalled()
+    expect(d.finishSheet).not.toHaveBeenCalled()
+    runWidgetLink(parseWidgetLink('opengym://start?do=finish&wid=a%2F1'), d)
+    expect(d.navToWorkout).toHaveBeenCalledOnce()
+    expect(d.finishSheet).toHaveBeenCalledExactlyOnceWith('a/1')
     expect(d.startFlow).not.toHaveBeenCalled()
   })
 

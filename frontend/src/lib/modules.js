@@ -18,7 +18,7 @@
 //     Body off on the phone and Seasonal off on the laptop keeps both.
 //
 // The core (logging, plans, history, the exercise library, the basic stats) is not a module.
-// Pure: no imports, so lib/ helpers such as history.js effortOf can use it without a cycle.
+import { PERSONAL_BUILD } from './personal-build.ts'
 
 /* `title` and `desc` are English keys, translated where they are shown. Order is the page's. */
 export const MODULES = [
@@ -72,14 +72,17 @@ const isMap = v => !!v && typeof v === 'object' && !Array.isArray(v)
 // Modules this build cannot have at all (lib/build-caps.js: the Coach, Integrations and Community
 // in openGym Offline, which has no network). Off whatever S.modules says, and not offered on the
 // Modules page; the choice itself is kept, so the same profile on a normal build is unchanged.
-let unavailable = new Set()
-export function setUnavailableModules(ids) { unavailable = new Set(Array.isArray(ids) ? ids : []) }
+const personalOff = PERSONAL_BUILD ? ['effort', 'coach', 'watch'] : []
+let unavailable = new Set(personalOff)
+export function setUnavailableModules(ids) {
+  unavailable = new Set([...personalOff, ...(Array.isArray(ids) ? ids : [])])
+}
 /** Whether this build has module `id` at all. */
 export const moduleBuilt = id => !unavailable.has(id)
 
 /** Whether module `id` is on for this profile. Unknown ids are on (a newer client's module). */
 export function isOn(S, id) {
-  if (unavailable.has(id)) return false
+  if (!moduleBuilt(id)) return false
   const v = isMap(S?.modules) ? S.modules[id] : undefined
   if (typeof v === 'boolean') return v
   // Before 1.4.4 the check-in had its own switch in Look & Home; it decides until Modules does.
@@ -122,6 +125,7 @@ export const onCount = S => MODULE_IDS.filter(id => isOn(S, id)).length
 export function applyPreset(s, presetId) {
   const m = presetModules(presetId)
   if (!m) return
+  for (const id of personalOff) delete m[id]
   s.modules = { ...(isMap(s.modules) ? s.modules : {}), ...m }
 }
 export function setModule(s, id, on) {

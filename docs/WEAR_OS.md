@@ -53,8 +53,8 @@ versions by @cubetes): one design on every wrist. The rules live in `WatchLogic.
     from the year of birth in the phone's profile), then Muscles (the sets done today per muscle,
     as the phone's live map counts them). Always On goes back to the numbers. Music: a small remote (previous, play/pause, next, volume) for whatever
     plays on the watch.
-- **"All done?"** after 20 minutes without a set: a card, Continue or Finish (which goes to the
-  Overview's hold). On Wear OS it only asks; it never ends a workout by itself.
+- **Inactivity reminders** come from the phone. The phone's settings disable the Wear OS
+  “All done?” card.
 - **Calories**: Health Services' total for the workout (it includes the resting burn), on Metrics
   under the heart rate and on the summary, once it measures them: the physical-activity permission
   (asked with the heart rate) and the phone's Calories switch on.
@@ -97,11 +97,15 @@ versions by @cubetes): one design on every wrist. The rules live in `WatchLogic.
   larger, and builds with MP4 animations send the still only: only 180 px leaves the package. It moves only
   on screen, holds one frame in Always On, and goes with the stills when the workout ends.
 
-- **Calories in Health Connect**: the watch's measured calories go with its Finish (`kcal` on the
-  finish event; none when the watch ends a forgotten workout), and the phone writes them to Health
+- **Calories in Health Connect**: the watch's measured calories go with its explicit Finish (`kcal`
+  on the finish event), and the phone writes them to Health
   Connect with the workout instead of its own estimate, less the resting burn (1 kcal per kg of
   body weight per hour) since Health Connect takes active calories (lib/health-connect.js), when
   Health Connect lets openGym write calories (#724).
+
+The phone handles forgotten-workout reminders and leaves the session running for the lifter's
+choice. The Wear OS reminder is disabled by the phone's settings snapshot, and the phone
+acknowledges and ignores any companion `finish` tagged `idle: true`.
 
 Still not on Wear OS: marking a set as warm-up, failure or drop and adding or removing sets from
 the watch (#1185), and a Settings page on the watch (the phone's settings apply).

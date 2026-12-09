@@ -1,5 +1,12 @@
 // Lithuanian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Planned rest': 'Suplanuotas poilsis',
+  'Actual interval': 'Faktinis intervalas',
+  'Difference': 'Skirtumas',
+  'Unknown': 'Nežinoma',
+  'Actual intervals include the next set’s execution.': 'Į faktinį intervalą įeina ir kitos serijos atlikimo laikas.',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': 'Negalima užbaigti serijos su 0 pakartojimų. Jei neatlikote nė vieno pakartojimo, palikite seriją neužbaigtą.',
+  'Enter repetitions before completing the set.': 'Prieš užbaigdami seriją įveskite pakartojimų skaičių.',
   "Exercise technique": "Pratimo technika",
   "Structure locked": "Struktūra užrakinta",
   "Structure unlocked": "Struktūra atrakinta",
@@ -5605,6 +5612,9 @@ export default {
   "Still training?": "Vis dar treniruojiesi?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "Jau {0} min. nėra priėjimų. Jei baigei, uždarysiu po {1} min., pabaiga bus paskutinis priėjimas.",
   "Looks like you left the gym": "Atrodo, kad išėjai iš sporto salės",
+  "Remind me when I leave the gym": "Priminti išėjus iš sporto salės",
+  "No set for {0} minutes.": "{0} min. neužregistruota nė viena serija.",
+  "Your workout is still running.": "Treniruotė vis dar vyksta.",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "Baigti treniruotę dabar? Kitaip ji baigsis pati po {0} min.",
   "Keep going": "Tęsti",
   "Finish now": "Baigti dabar",

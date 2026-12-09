@@ -7,6 +7,7 @@ import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { t } from './i18n-core.js'
 import { MOBILE } from './mobile.js'
+import { PERSONAL_BUILD } from './personal-build.ts'
 import { hasCompletedWork, isSideSet, isWarmupRow, stampAdpZero, syncSideAggregate, WEIGHT_ORIGIN_MANUAL } from './workout-model.js'
 import { buildPlannedEntry, plannedConfigOf } from './session-start.js'
 import { barFloor, liveReramp } from './history.js'
@@ -80,6 +81,7 @@ export function applyAutoGym(id, { store = useStore, toast = m => useUI.getState
  * `deps` are for tests. Resolves true when it switched.
  */
 export async function autoGymHere(deps = {}) {
+  if (PERSONAL_BUILD) return false
   const {
     mobile = MOBILE, store = useStore, load = loadGymConfig, permissions = gymPermissions, locate = currentPosition, toast,
   } = deps

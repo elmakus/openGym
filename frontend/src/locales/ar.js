@@ -1,5 +1,12 @@
 // Arabic UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Planned rest': 'الراحة المخططة',
+  'Actual interval': 'الفاصل الفعلي',
+  'Difference': 'الفرق',
+  'Unknown': 'غير معروف',
+  'Actual intervals include the next set’s execution.': 'يشمل الفاصل الفعلي وقت أداء المجموعة التالية.',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': 'لا يمكنك إكمال مجموعة بـ 0 تكرارات. إذا لم تؤدِّ أي تكرار، فاترك المجموعة غير مكتملة.',
+  'Enter repetitions before completing the set.': 'أدخل عدد التكرارات قبل إكمال المجموعة.',
   "Exercise technique": "أسلوب التمرين",
   "Structure locked": "بنية التمرين مقفلة",
   "Structure unlocked": "بنية التمرين غير مقفلة",
@@ -5664,6 +5671,9 @@ export default {
   "Still training?": "هل ما زلت تتمرن؟",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "لا مجموعات منذ {0} د. إذا انتهيت، سأنهيه خلال {1} د، وينتهي عند آخر مجموعة.",
   "Looks like you left the gym": "يبدو أنك غادرت النادي",
+  "Remind me when I leave the gym": "ذكّرني عند مغادرة النادي",
+  "No set for {0} minutes.": "لم تسجّل أي مجموعة منذ {0} دقيقة.",
+  "Your workout is still running.": "تمرينك لا يزال جاريًا.",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "إنهاء التمرين الآن؟ وإلا سينتهي وحده خلال {0} د.",
   "Keep going": "استمر",
   "Finish now": "إنهاء الآن",

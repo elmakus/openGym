@@ -97,18 +97,31 @@ describe('planned warm-ups carried from last session', () => {
     expect(warmups(entryFor(st)).map(row => [row.w, row.r])).not.toEqual([[20, 12], [30, 8], [40, 5]])
   })
 
-  it('case 8: carries both per-side loads and reps, resetting sides and aggregate', () => {
+  it.each([[12, 30], [10, 10]])('case 8: seeds paired warm-ups after historical loads 10/%s', (right, seed) => {
     const routine = routineWith(cfg({ side: true, warmupSets: 0 }))
     const sideRow = syncSideAggregate({
       phase: 'warmup', warmup: true, edited: true,
-      sides: { L: { w: 10, r: 6, done: true }, R: { w: 12, r: 6, done: true } },
+      sides: { L: { w: 10, r: 6, done: true }, R: { w: right, r: 7, done: true } },
     })
-    const entry = entryFor(state(routine, [sideRow, loggedWork(), loggedWork(), loggedWork()]))
-    const [row] = warmups(entry)
+    const st = state(routine, [sideRow, loggedWork(), loggedWork(), loggedWork()])
+    expect(warmups(entryFor(st))[0]).toMatchObject({
+      w: seed, done: false, phase: 'warmup', sides: { L: { w: seed, done: false }, R: { w: seed, done: false } },
+    })
+    if (right === 10) expect(warmups(entryFor(st))[0].sides).toMatchObject({ L: { r: 6 }, R: { r: 7 } })
+    expect(st.workouts.at(-1).entries[0].sets[0].sides).toEqual({
+      L: { w: 10, r: 6, done: true }, R: { w: right, r: 7, done: true },
+    })
+  })
 
-    expect(row).toBeDefined()
-    expect(row.sides).toEqual({ L: { w: 10, r: 6, done: false }, R: { w: 12, r: 6, done: false } })
-    expect(row).toMatchObject({ w: 12, r: 12, done: false, phase: 'warmup', warmup: true })
+  it('uses the plan load for new timed pairs after unequal actuals', () => {
+    const routine = routineWith({ id: 'custom-hold', mode: 'time', sets: 1, sec: 45, side: true, weight: 10, prog: 'off' })
+    const actual = [{ side: 'L', sec: 25, w: 15, done: true }, { side: 'R', sec: 35, w: 20, done: true }]
+    const st = state(routine, actual)
+    expect(work(entryFor(st))).toEqual([
+      { side: 'L', sec: 25, w: 10, done: false },
+      { side: 'R', sec: 35, w: 10, done: false },
+    ])
+    expect(st.workouts[0].entries[0].sets.map(row => row.w)).toEqual([15, 20])
   })
 
   it('case 9: carries the duration of a timed warm-up', () => {

@@ -34,7 +34,7 @@ function setActive(entries, cur = 0, fields = {}) {
   S.wc = { ...S.wc, exerciseButtons: true }   // the removal button is opt-in now; the menu path is covered in Workout.test.jsx
   S.active = {
     id: 'remove-test', d: '2026-08-11', start: Date.now(), routineId: null,
-    name: 'Remove test', bw: null, cur, entries, ...fields
+    name: 'Remove test', bw: null, cur, entries, tour: true, ...fields
   }
   useStore.setState({ S, user: null })
 }
@@ -199,10 +199,10 @@ describe('active-session exercise removal', () => {
     expect(removeButton()).toBeUndefined()
   })
 
-  it('warns about a newly logged limb and keeps it and its rest if the workout relocks', () => {
+  it('warns about a newly logged limb and keeps it and its rest if a live workout takes over', () => {
     renderWorkout([entry('1001'), entry('1002')])
     const change = fn => act(() => useStore.getState().update(fn, false))
-    change(s => { s.active.routineIds = ['r']; s.active.structureUnlocked = true })
+    change(s => { s.active.routineIds = ['r'] })
     act(() => removeButton().click())
     const dialog = () => useUI.getState().sheets.at(-1).render(() => {}).props
     const first = dialog()
@@ -211,7 +211,7 @@ describe('active-session exercise removal', () => {
     act(() => first.onConfirm())
     const warned = dialog()
     expect(warned.message).toContain('The sets you logged')
-    change(s => { s.active.structureUnlocked = false })
+    change(s => { delete s.active.tour })
     act(() => useUI.getState().startRest(90, 0))
     const timer = useUI.getState().timer, before = useStore.getState().S
     act(() => warned.onConfirm())
@@ -221,9 +221,8 @@ describe('active-session exercise removal', () => {
 
   it('keeps a re-added planned exercise and its rest when an old Remove warning is confirmed', () => {
     const old = entry('0294')
-    old.sets[0] = { w: 47.5, r: 7, done: true, at: 510 }
-    // The warning can already be on screen for an older, untagged occurrence.
-    renderWorkout([entry('0025'), old], { routineId: 'r', structureUnlocked: true, cur: 1 })
+    old.sets[0] = { sid: 'old', w: 47.5, r: 7, done: true, at: 510 }
+    renderWorkout([entry('0025'), old], { routineId: 'r', cur: 1 })
     act(() => removeButton().click())
     const warning = useUI.getState().sheets.at(-1).render(() => {}).props
     expect(warning.message).toContain('The sets you logged')
@@ -246,7 +245,7 @@ describe('active-session exercise removal', () => {
 
   it('does not follow a formerly duplicated SID onto the surviving occurrence', () => {
     const entries = [47.5, 52.5].map(w => ({ ...entry('0294'), sets: [{ sid: 'shared', w, r: 7, done: true }] }))
-    renderWorkout(entries, { routineId: 'r', structureUnlocked: true })
+    renderWorkout(entries, { routineId: 'r' })
     act(() => removeButton().click())
     const warning = useUI.getState().sheets.at(-1).render(() => {}).props
     act(() => warning.onConfirm())

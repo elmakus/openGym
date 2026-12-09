@@ -1,5 +1,12 @@
 // Polish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Planned rest': 'Planowana przerwa',
+  'Actual interval': 'Rzeczywisty odstęp',
+  'Difference': 'Różnica',
+  'Unknown': 'Nieznana',
+  'Actual intervals include the next set’s execution.': 'Rzeczywisty odstęp obejmuje czas wykonania następnej serii.',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': 'Nie możesz ukończyć serii z 0 powtórzeń. Jeśli nie wykonano żadnego powtórzenia, pozostaw serię nieukończoną.',
+  'Enter repetitions before completing the set.': 'Wpisz liczbę powtórzeń przed ukończeniem serii.',
   "Exercise technique": "Technika wykonania",
   "Structure locked": "Struktura zablokowana",
   "Structure unlocked": "Struktura odblokowana",
@@ -5609,6 +5616,9 @@ export default {
   "Still training?": "Jeszcze trenujesz?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "Brak serii od {0} min. Jeśli to koniec, zamknę go za {1} min, z końcem na ostatniej serii.",
   "Looks like you left the gym": "Wygląda na to, że wyszedłeś z siłowni",
+  "Remind me when I leave the gym": "Przypomnij mi po wyjściu z siłowni",
+  "No set for {0} minutes.": "Od {0} min nie zapisano żadnej serii.",
+  "Your workout is still running.": "Twój trening nadal trwa.",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "Zakończyć trening teraz? Inaczej skończy się sam za {0} min.",
   "Keep going": "Dalej",
   "Finish now": "Zakończ teraz",

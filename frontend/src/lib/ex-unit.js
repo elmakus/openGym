@@ -138,11 +138,12 @@ const HISTORY_VIEWS = new WeakMap()
  * weight converted too, for the lifts that add it. The state itself for an exercise in the
  * profile's unit. For reading only: write through the `stored*` helpers.
  */
-export function exView(S, exId) {
+export function exView(S, exId, cache = true) {
   if (!S || typeof S !== 'object' || !exConverted(S, exId)) return S
-  let byEx = VIEWS.get(S)
-  if (!byEx) VIEWS.set(S, byEx = new Map())
-  if (byEx.has(exId)) return byEx.get(exId)
+  // A live writer may still change the draft after reading its equipment or unit.
+  let byEx = cache ? VIEWS.get(S) : null
+  if (cache && !byEx) VIEWS.set(S, byEx = new Map())
+  if (byEx?.has(exId)) return byEx.get(exId)
   const from = profileUnit(S), to = exUnitOf(S, exId)
   const [c] = viewFns(S, exId)
   const session = w => {
@@ -180,7 +181,7 @@ export function exView(S, exId) {
   // for the exercise's unit applies (lib/bar.js reads `unit`), so a pinned barbell gets 45 lb.
   const bar = S.barWeights?.[exId]
   if (typeof bar === 'number' && bar > 0) V.barWeights = { ...S.barWeights, [exId]: c(bar) }
-  byEx.set(exId, V)
+  byEx?.set(exId, V)
   return V
 }
 

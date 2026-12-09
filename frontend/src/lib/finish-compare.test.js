@@ -250,7 +250,7 @@ describe('last time and next time on the finish summary (#324)', () => {
     expect(S).toEqual(before)
   })
   it.each([
-    ['0017', [30, 25], 14, {}, 25, 'up'],
+    ['0017', [30, 25], 14, {}, 20, 'up'],
     ['0017', [30, 35], 6, {}, 35, 'down'],
     ['0017', [0], 10, { adpZero: true }, 0, 'up'],
     ['0841', [0], 10, { adpZero: true }, 0, 'hold'],

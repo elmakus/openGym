@@ -1,5 +1,12 @@
 // Hungarian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Planned rest': 'Tervezett pihenő',
+  'Actual interval': 'Tényleges időköz',
+  'Difference': 'Eltérés',
+  'Unknown': 'Ismeretlen',
+  'Actual intervals include the next set’s execution.': 'A tényleges időköz a következő sorozat elvégzésének idejét is tartalmazza.',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': '0 ismétléssel nem fejezhetsz be egy sorozatot. Ha egy ismétlést sem végeztél, hagyd befejezetlenül a sorozatot.',
+  'Enter repetitions before completing the set.': 'A sorozat befejezése előtt add meg az ismétlések számát.',
   "Exercise technique": "Gyakorlat technikája",
   "Structure locked": "Edzésfelépítés zárolva",
   "Structure unlocked": "Edzésfelépítés feloldva",
@@ -5612,6 +5619,9 @@ export default {
   "Still training?": "Edzel még?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "{0} perce nincs sorozat. Ha végeztél, {1} perc múlva lezárom, az utolsó sorozatodnál befejezve.",
   "Looks like you left the gym": "Úgy tűnik, elhagytad a termet",
+  "Remind me when I leave the gym": "Emlékeztess, amikor elhagyom a termet",
+  "No set for {0} minutes.": "{0} perce nem rögzítettél sorozatot.",
+  "Your workout is still running.": "Az edzésed még tart.",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "Befejezed most az edzést? Különben {0} perc múlva magától véget ér.",
   "Keep going": "Folytatom",
   "Finish now": "Befejezés most",

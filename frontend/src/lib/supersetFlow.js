@@ -1,9 +1,14 @@
 import { supersetMeta } from './superset-meta.js'
 // Pure decisions for the active-workout superset flow. Keeping these independent of React and
 // the stores makes the uneven-round and re-check rules explicit and directly testable.
-import { isWarmupRow } from './workout-model.js'
+import { isWarmupRow, isSetDone } from './workout-model.js'
+import { supersetUnits, setSpanAt } from './history.js'
+import { pyramidRestFor } from './pyramid.js'
 
-const hasWork = (entries, idx) => !!entries[idx]?.sets?.some(set => !set.done)
+// Enough time to turn over between timed sides, before the full rest after the pair.
+export const SWITCH_SIDES_SEC = 10
+
+const hasWork = (entries, idx) => !!entries[idx]?.sets?.some(set => !isSetDone(set))
 
 /**
  * The unit Prev (`dir` -1) or Next (+1) lands on from unit `from` in Cards and Focus, or -1 at
@@ -215,6 +220,33 @@ export function supersetFlowStep(entries, unit, fromIdx) {
   const nextIdx = wrapped.find(idx => hasWork(entries, idx)) ?? null
   const roundDone = !unit.slice(pos + 1).some(idx => hasWork(entries, idx))
   return { unitDone: false, roundDone, nextIdx }
+}
+
+// Resolve the native break from the state just after a tick. The Android card can do this for
+// its current row; the rows it carries ahead are only projections.
+export function completionRest(S, entries, idx, i, timed) {
+  const units = supersetUnits(entries)
+  const unit = units.find(u => u.includes(idx)) || [idx]
+  const unitDone = unit.every(ui => !hasWork(entries, ui))
+  const nextUnit = unitDone ? nextUnfinishedUnit(entries, units, idx) : null
+  const { target, sets } = entries[idx]
+  const work = restSecFor(entries, unit, S.restSec, { idx, sec: pyramidRestFor(target, sets, i) })
+  const own = ownSetRest(sets[setSpanAt(sets, i)[0]])
+  const into = unitDone && nextUnit ? transitionRestFor(entries, unit, S.nextRestSec) : null
+  const restAfter = own ?? into ?? warmupRestSecFor(entries[idx], i, work, S.warmupRestSec)
+
+  const sideOf = row => row && !isWarmupRow(row) ? row.side : null
+  const partner = sideOf(sets[i]) === 'L' && sideOf(sets[i + 1]) === 'R' ? sets[i + 1]
+    : sideOf(sets[i]) === 'R' && sideOf(sets[i - 1]) === 'L' ? sets[i - 1] : null
+  const switching = timed && partner && !partner.done
+  const switchRest = switching
+    ? sideRestFor(target, { timed: true, restAfter, switchSec: SWITCH_SIDES_SEC }) ?? (target?.sideRestOff === true ? 0 : null)
+    : null
+  const step = supersetFlowStep(entries, unit, idx)
+  const lastUnit = unitDone && !nextUnit
+  const plannedSec = lastUnit || switching ? null
+    : step && !step.unitDone && !step.roundDone ? 0 : restAfter
+  return { unit, unitDone, nextUnit, lastUnit, restAfter, switchRest, step, plannedSec }
 }
 
 /**

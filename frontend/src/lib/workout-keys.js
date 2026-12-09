@@ -4,7 +4,7 @@
 // or next exercise. Only the decisions live here; views/Workout.jsx listens and acts on them.
 import { supersetUnits, unitOf } from './history.js'
 import { nextUnfinishedUnit } from './supersetFlow.js'
-import { isSideSet } from './workout-model.js'
+import { isSideSet, isSetDone } from './workout-model.js'
 
 // Where a key belongs to the element rather than to the workout: every text field (the arrows
 // move the caret there), and the controls that use the arrows themselves.
@@ -61,7 +61,7 @@ export function nextOpenSet(entries, cur) {
   const order = [...unit.slice(pos), ...unit.slice(0, pos), ...(nextUnfinishedUnit(entries, units, at) || [])]
   for (const idx of order) {
     const sets = Array.isArray(entries[idx]?.sets) ? entries[idx].sets : []
-    const i = sets.findIndex(s => !s?.done)
+    const i = sets.findIndex(s => s && !isSetDone(s))
     if (i < 0) continue
     const set = sets[i]
     const current = unit.includes(idx)

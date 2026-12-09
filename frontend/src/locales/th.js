@@ -1,5 +1,12 @@
 // Thai UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Planned rest': 'เวลาพักที่วางแผนไว้',
+  'Actual interval': 'ช่วงเวลาจริง',
+  'Difference': 'ส่วนต่าง',
+  'Unknown': 'ไม่ทราบ',
+  'Actual intervals include the next set’s execution.': 'ช่วงเวลาจริงรวมเวลาที่ใช้ทำเซตถัดไปด้วย',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': 'คุณไม่สามารถจบเซ็ตที่ทำ 0 ครั้งได้ หากไม่ได้ทำเลย ให้ปล่อยเซ็ตนั้นไว้โดยไม่ต้องทำเครื่องหมายว่าเสร็จ',
+  'Enter repetitions before completing the set.': 'กรอกจำนวนครั้งก่อนจบเซ็ต',
   "Exercise technique": "เทคนิคการออกกำลังกาย",
   "Structure locked": "ล็อกโครงสร้างการฝึกแล้ว",
   "Structure unlocked": "ปลดล็อกโครงสร้างการฝึกแล้ว",
@@ -5620,6 +5627,9 @@ export default {
   "Still training?": "ยังฝึกอยู่ไหม?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "ไม่มีเซ็ตมา {0} นาทีแล้ว ถ้าเสร็จแล้ว จะปิดให้ใน {1} นาที โดยจบที่เซ็ตสุดท้าย",
   "Looks like you left the gym": "ดูเหมือนคุณออกจากยิมแล้ว",
+  "Remind me when I leave the gym": "เตือนฉันเมื่อออกจากยิม",
+  "No set for {0} minutes.": "ไม่ได้บันทึกเซ็ตมา {0} นาทีแล้ว",
+  "Your workout is still running.": "การออกกำลังกายของคุณยังดำเนินอยู่",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "จบการฝึกตอนนี้เลยไหม? ไม่งั้นจะจบเองใน {0} นาที",
   "Keep going": "ทำต่อ",
   "Finish now": "จบตอนนี้",

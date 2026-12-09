@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { parseHTML } from 'linkedom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Workout from './Workout.jsx'
+import { ensureSetIds } from '../lib/workout-model.js'
 
 // This suite pins down the superset stepper regression: one tap on a +/- button must move the
 // value by exactly one step. The bug was a stale closure — in a superset both ExerciseBlock
@@ -109,6 +110,7 @@ function installDom() {
 
 async function mount(entries, cur = 0) {
   mocks.S = workout(entries, cur)
+  ensureSetIds(mocks.S.active)
   installDom()
   await act(async () => { root.render(React.createElement(Workout)) })
 }

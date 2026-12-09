@@ -18,6 +18,7 @@ import { hasCompletedWork, deferredAdpEntry, ensureSetIds, isSideSet, sidOk, syn
 import { stampAdpAnchor } from './progression.js'
 import { stampWorkout } from './sync-merge.js'
 import { legacySyncKey, rebuildPrHistory } from './workout-date.js'
+import { restCompletions, validTick } from './rest-history.ts'
 
 const clone = value => structuredClone(value)
 const list = v => (Array.isArray(v) ? v : [])
@@ -412,6 +413,12 @@ function draftRecord(active, current, key, unit = 'kg', now = Date.now()) {
       else delete record[k]
     }
   } else {
+    const before = restCompletions(current)
+    if (before.some(tick => tick.plan != null)) {
+      const after = new Set(restCompletions(updated).map(tick => tick.at))
+      const removed = before.map(tick => tick.at).filter(at => validTick(at) && !after.has(at))
+      if (removed.length) record.restUndos = [...new Set([...list(current.restUndos), ...removed])]
+    }
     const deferred = deferredEditContext(active, current, updated.entries, now, unit)
     if (deferred.length) record.adpDeferred = deferred
     else delete record.adpDeferred
@@ -450,6 +457,7 @@ export function editedRecord(state) {
  * gone, and the editor just closes. Returns whether a record was removed.
  */
 export function deleteEditedWorkout(state) {
+  if (!state.active?.editingWorkoutId) return false
   const current = editedRecord(state)
   state.active = null
   if (!current) return false

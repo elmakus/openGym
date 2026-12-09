@@ -6,18 +6,20 @@ import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { t } from '../lib/i18n.js'
 import { todayISO, exerciseNameText } from '../lib/format.js'
-import { EXIDX } from '../lib/exercises.js'
+import { EXIDX, canonicalExId, hasExercise } from '../lib/exercises.js'
 import { nav, navToWorkout } from '../lib/nav.js'
 import { platformNow } from '../lib/platform-now.js'
 import { tagUrl, parseTagUrl, routeTag, tagDebouncer } from '../lib/nfc-tags.js'
 import { nfcSupport, writeTag, cancelWrite, onTagLink } from '../lib/nfc.js'
 import { autoGymHere } from '../lib/gym-auto.js'
-import { freestyleConfig, pickedExerciseConfig, supersetUnits } from '../lib/history.js'
+import { canPickForTraining } from '../lib/bands.js'
+import { entryRoutineId, freestyleConfig, pickedExerciseConfig, supersetUnits } from '../lib/history.js'
 import { insertionIndexAfterCurrentUnit } from '../lib/supersetFlow.js'
 import { buildSessionEntry, builtOutOfProgression } from '../lib/session-start.js'
 import { joinSessionNoProg } from '../lib/session-noprog.js'
 import { sessionHistory } from '../lib/backfill.js'
-import { canEditStructure } from '../lib/workout-controls.js'
+import { currentWorkout, sameWorkoutSession, structureLocked, canEditStructure } from '../lib/workout-controls.js'
+import { PERSONAL_BUILD } from '../lib/personal-build.ts'
 import { startFlow, confirmSheet, exerciseDetailSheet } from '../sheets.jsx'
 import { Button, Section, Row } from './ui.jsx'
 import Icon from './Icon.jsx'
@@ -114,19 +116,29 @@ export const nfcExerciseSheet = ex => ui().openSheet(close => <ExerciseSticker e
 // Adds the machine's exercise after the current one, as the workout's own Add does with its
 // quick "+": the routine block it lands in decides its prescription, freestyle repeats last time.
 export function addExerciseToSession(id, opened = useStore.getState().S.active) {
-  if (!canEditStructure(useStore.getState, opened) || useStore.getState().S.active.entries.some(e => e.id === id)) return -1
+  id = canonicalExId(id)
+  const live = currentWorkout(useStore.getState)
+  if (!EXIDX[id] || !sameWorkoutSession(opened, live) || hasExercise(live.entries, id)
+    || (!live.editingWorkoutId && !canPickForTraining(useStore.getState().S, id))
+    || (!PERSONAL_BUILD && !canEditStructure(useStore.getState, opened))
+    || (structureLocked(live) && ui().work)) return -1
   let added = -1
   useStore.getState().update(s => {
     const A = s.active
     if (!A || !Array.isArray(A.entries)) return
     const curEntry = A.entries[A.cur]
-    const curRid = curEntry?.rid
+    const locked = structureLocked(A)
+    const curRid = locked ? entryRoutineId(A, curEntry) : curEntry?.rid
     const routine = curRid ? (s.routines || []).find(r => r.id === curRid) : null
     const noProg = !!routine && builtOutOfProgression(curEntry, routine)
     const cfg = routine ? pickedExerciseConfig(id, undefined, s) : freestyleConfig(sessionHistory(s), { id, ...pickedExerciseConfig(id, undefined, s) })
     const at = insertionIndexAfterCurrentUnit(supersetUnits(A.entries), A.cur, A.entries.length)
     const built = buildSessionEntry(s, id, cfg, routine, curEntry, at === 0)
-    A.entries.splice(at, 0, joinSessionNoProg(A, { id, ...built, ...(curRid ? { rid: curRid, addedInSession: true } : {}), ...(noProg ? { noProg: true } : {}) }))
+    const entry = { id, ...built }
+    if (curEntry?.rid) entry.rid = curEntry.rid
+    if (curRid && !locked) entry.addedInSession = true
+    if (noProg) entry.noProg = true
+    A.entries.splice(at, 0, joinSessionNoProg(A, entry))
     A.cur = at
     added = at
   })
@@ -167,7 +179,11 @@ export function handleTagLink(url, now = Date.now()) {
       ui().toast(nameOf(S.active.entries[r.idx]?.id))
       break
     case 'offer-add': {
-      if (!canEditStructure(useStore.getState, S.active)) break
+      if (!sameWorkoutSession(S.active, currentWorkout(useStore.getState))) break
+      if (!canPickForTraining(S, r.id)) {
+        exerciseDetailSheet(EXIDX[r.id])
+        break
+      }
       toWorkout()
       const name = nameOf(r.id)
       confirmSheet({

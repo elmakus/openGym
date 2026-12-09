@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Section, Row, Switch, Segmented, Button } from './ui.jsx'
 import { GlanceLock, GlanceIsland, GlanceNotification, GlanceStrip, buttonWords } from './LiveGlance.jsx'
 import { t } from '../lib/i18n.js'
+import { PERSONAL_BUILD } from '../lib/personal-build.ts'
 import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { MOBILE } from '../lib/mobile.js'
@@ -208,7 +209,7 @@ const ownKinds = G => KINDS.filter(k => G.kinds[k])
 
 const NOTE = {
   ios: () => t('Needs iOS 17 or later. On a locked phone, iOS may ask for Face ID or your passcode first. Finish opens the app.'),
-  android: () => t('A Live Update by the clock on Android 16, a regular notification before that. While a rest runs, it shows the rest’s own buttons.'),
+  android: () => PERSONAL_BUILD ? t('It shows up when a workout starts and leaves when you finish.') : t('A Live Update by the clock on Android 16, a regular notification before that. While a rest runs, it shows the rest’s own buttons.'),
   web: () => t('The Lock Screen and the notification come with the phone apps. This is how they look there.'),
 }
 
@@ -348,7 +349,8 @@ export default function LiveWidgetSettings () {
       </div>
     </Section>
 
-    <Section title={t('During a set')} footer={<>{ownNote && <>{ownNote} </>}{t('Log set is always there. These join it when they make sense, as many as the screen has room for.')}</>}>
+    <Section title={t('During a set')} footer={PERSONAL_BUILD && android ? ownNote : <>{ownNote && <>{ownNote} </>}{t('Log set is always there. These join it when they make sense, as many as the screen has room for.')}</>}>
+      {!(PERSONAL_BUILD && android) && <>
       <Opt id="adjust" icon="slider" tint="var(--blue)" title={t('Weight and reps')} note={notes.adjust}
         sub={android ? t('Less weight and More weight in the notification. They take both free places, so the other buttons step aside.') : t('− and + on the weight and the reps, and a tap to rate the effort.')}
         checked={G.buttons.adjust} onChange={sw('buttons', 'adjust')} />
@@ -356,6 +358,7 @@ export default function LiveWidgetSettings () {
         checked={G.buttons.nextEx} onChange={sw('buttons', 'nextEx')} />
       <Opt id="pause" icon="pause" tint="var(--grey)" title={t('Pause')} note={notes.pause} sub={t('Pauses the whole workout, clock and all.')}
         checked={G.buttons.pause} onChange={sw('buttons', 'pause')} />
+      </>}
       {effortOn && <Opt id="effort" icon="gauge" tint="var(--purple)" title={effortWord ? t('Effort ({0})', effortWord) : t('Effort')} name={t('Effort')} note={notes.effort}
         sub={t('How hard the last set was, until you rate this one.')} checked={G.show.effort} onChange={sw('show', 'effort')} />}
       {recordHintsOn(S) && <Opt id="record" icon="trophy" tint="var(--yellow)" title={t('Record hints')} note={notes.record}
@@ -487,7 +490,7 @@ export function LiveWidgetCustomise () {
         return <Pick key={k} id={'d-' + k} title={detailName(k)} note={note} checked={on} onChange={() => set(x => ({ ...x, d: toggle(x.d, k) }))} />
       })}
     </Section>}
-    {own && <Section title={t('Buttons')} footer={t('Log set is always there. These join it when they make sense, as many as the screen has room for.')}>
+    {own && !(PERSONAL_BUILD && os === 'android') && <Section title={t('Buttons')} footer={t('Log set is always there. These join it when they make sense, as many as the screen has room for.')}>
       {buttonKeys.map(k => {
         const on = buttons.includes(k)
         return <Pick key={k} id={'b-' + k} title={t(ACTIONS[k].label)} note={on ? notes[k] : null} checked={on} onChange={() => set(x => ({ ...x, b: toggle(x.b, k) }))} />

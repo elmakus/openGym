@@ -30,6 +30,15 @@ beforeEach(() => { localStorage.clear(); api.mockReset() })
 afterEach(() => { localStorage.clear(); useStore.setState({ S: clone(DEF), user: null, ready: false }) })
 
 describe('converting the unit while another device logs in the old one', () => {
+  it.each([true, false])('blocks a local unit change during a live session (convert: %s)', async convert => {
+    const active = { id: 'run', d: TODAY, start: 5, entries: [{ id: '0025', sets: [{ w: 100, r: 5 }] }] }
+    const S = { ...clone(KG), active }
+    signedIn(S, 1)
+    await useStore.getState().setUnit('lb', { convert })
+    expect(useStore.getState().S).toEqual(S)
+    expect(api).not.toHaveBeenCalled()
+  })
+
   it('the converting device pushes at once, and a kg copy that landed first is converted before the merge', async () => {
     signedIn(clone(KG), 1)
     // the other device's weigh-in, in kg, reached the server first (rev 2)

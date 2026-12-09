@@ -428,7 +428,7 @@ describe('the buttons, from any surface', () => {
       restAdd: sec => calls.push(['add', sec]),
       addSet: i => calls.push(['addSet', i]),
       pause: on => calls.push(['pause', on]),
-      finish: () => calls.push(['finish']),
+      finish: wid => calls.push(['finish', wid]),
       timer: () => ({ endsAt: Date.now() + 60e3, total: 90 }),
     })
     return calls
@@ -578,10 +578,11 @@ describe('the buttons, from any surface', () => {
   })
   it('opens the Finish sheet once the workout screen is there', async () => {
     const box = mk()
-    LA.requestLiveFinish()
+    LA._setLivePluginForTest({ drain: async () => ({ events: [] }) }, box.st)
+    LA.requestLiveFinish('w')
     const calls = handlersFor(box)
-    await new Promise(r => setTimeout(r, 1))
-    expect(calls).toEqual([['finish']])
+    await LA.drainLiveEvents()
+    expect(calls).toEqual([['finish', 'w']])
   })
 })
 

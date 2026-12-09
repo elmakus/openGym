@@ -139,7 +139,7 @@ describe('a weight typed into one set of a pyramid', () => {
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
   it('leaves the later sets on their own loads, and flat sets still follow', () => {
-    mount([entry(SQUAT, [work(70), work(85), work(100), work(110)]), entry(BENCH, [work(60), work(60), work(60)])])
+    mount([entry(SQUAT, [{ ...work(70), done: true }, work(85), work(100), work(110)]), entry(BENCH, [work(60), work(60), work(60)])])
     const inputs = u => [...container.querySelectorAll('.wl-unit')[u].querySelectorAll('.stp input')].filter((_, i) => i % 2 === 0)
     type(inputs(0)[1], '95')
     type(inputs(1)[0], '62.5')
@@ -176,7 +176,7 @@ describe('ADP native list weight edits', () => {
   })
 
   it('T67 clamps inherited rep hints and preserves manually entered and completed reps', () => {
-    mountAdp()
+    startAdp(10)
     typeField(1, 9, 1)
     completeAnchor(6)
     expect(rows().map(r => r.r)).toEqual([6, 9, 8, 8])
@@ -185,8 +185,9 @@ describe('ADP native list weight edits', () => {
     expect(rows().map(r => r.r)).toEqual([10, 9, 7, 10])
     completeAnchor(14)
     expect(rows().map(r => r.r)).toEqual([14, 9, 7, 12])
-    // A remaining completed work set becomes the replacement anchor.
+    // The undone first row stays the sole authority; no later completed set replaces it.
     undoAnchor()
-    expect(rows().slice(1).map(r => r.r)).toEqual([9, 7, 8])
+    expect(rows().slice(1).map(r => r.r)).toEqual([9, 7, 5])
+    expect(rows().some(row => row.adpAnchor)).toBe(false)
   })
 })

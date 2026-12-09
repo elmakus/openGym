@@ -9,6 +9,7 @@
 // existed that already has workouts (an upgrade from 1.4.5). A fresh install has nothing to
 // compare with and just notes the version.
 import { t } from './i18n.js'
+import { PERSONAL_BUILD } from './personal-build.ts'
 import { compareSemver } from './update.js'
 
 const SEEN_KEY = 'gym_seen_version'
@@ -21,7 +22,7 @@ export const NOTES = {
   '1.4.6': () => [
     { icon: 'snowflake', text: t('Shake your phone in December and the snow goes wild, like a snow globe.') },
     { icon: 'dumbbell', text: t('Workouts open on the dumbbells you own. No more 30 kg when your rack stops at 28.') },
-    { icon: 'pencil', text: t('Log a past workout by typing it out, the way it sits in your notes.') },
+    ...(!PERSONAL_BUILD ? [{ icon: 'pencil', text: t('Log a past workout by typing it out, the way it sits in your notes.') }] : []),
     { icon: 'flame', text: t('Your own warm-up ramp: set it once in Settings, every warm-up follows it.') },
     { icon: 'watch', text: t('Your watch asks a quick check-in before you start and hands you a medal at the end.') },
   ],

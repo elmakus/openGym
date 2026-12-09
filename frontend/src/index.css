@@ -1911,6 +1911,8 @@ button.whdr-gym{color:var(--acc-ink);cursor:pointer}
    in the faded colours instead, so the set-vs-last arrow and the failure mark on it stay readable
    (at .45 the light theme's arrow was 2:1). The look is the same as the old row opacity. */
 .setrow.done>*:not(.n){opacity:.6}
+.setrow.blocked>*,.setrow-side>.n:disabled{opacity:.6}
+.setrow.blocked .num:disabled{color:var(--label);-webkit-text-fill-color:var(--label);opacity:1}
 /* .45 left the text at 1.8 to 3.1:1. At .6 the --label text holds 5.7:1 (light) and the units and
    empty cells, which are --label-2 and would fade to ~2.5:1, take --label so they land the same. */
 .setrow.done .stp .val i,.setrow.done .effcell.is-empty{color:var(--label)}
@@ -3331,6 +3333,7 @@ button.cal-wk:active{background:var(--press-fill)}
 /* A saved set, its arrow and its note mark stay on one line. */
 .wd-set{white-space:nowrap}
 .wd-ex .ss{font-size:var(--fs-subhead);line-height:1.35;color:var(--label-2);margin-top:2px}
+.wd-intervals{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:6px}
 .wd-thumb{background:none;border:none;padding:0;cursor:pointer;display:block;flex:none}
 .wd-ex:not(.tap-host):active{background:var(--press-fill)}
 .wd-ss{box-shadow:inset 3px 0 0 var(--acc);padding-inline-start:11px;margin-bottom:12px}

@@ -677,14 +677,18 @@ public final class RestAlert {
             expanded.setTextViewText(R.id.rest_next, next);
             expanded.setViewVisibility(R.id.rest_next, View.VISIBLE);
         }
-        expanded.setTextViewText(R.id.rest_pause, paused ? resume : pause);
-        expanded.setTextViewText(R.id.rest_minus, minus);
-        expanded.setTextViewText(R.id.rest_plus, plus);
-        expanded.setTextViewText(R.id.rest_skip, skip);
-        expanded.setOnClickPendingIntent(R.id.rest_pause, control(ctx, ACTION_PAUSE, 51));
-        expanded.setOnClickPendingIntent(R.id.rest_minus, control(ctx, ACTION_MINUS, 52));
-        expanded.setOnClickPendingIntent(R.id.rest_plus, control(ctx, ACTION_PLUS, 53));
-        expanded.setOnClickPendingIntent(R.id.rest_skip, control(ctx, ACTION_SKIP, 54));
+        if (WorkoutNotification.actionsEnabled()) {
+            expanded.setTextViewText(R.id.rest_pause, paused ? resume : pause);
+            expanded.setTextViewText(R.id.rest_minus, minus);
+            expanded.setTextViewText(R.id.rest_plus, plus);
+            expanded.setTextViewText(R.id.rest_skip, skip);
+            expanded.setOnClickPendingIntent(R.id.rest_pause, control(ctx, ACTION_PAUSE, 51));
+            expanded.setOnClickPendingIntent(R.id.rest_minus, control(ctx, ACTION_MINUS, 52));
+            expanded.setOnClickPendingIntent(R.id.rest_plus, control(ctx, ACTION_PLUS, 53));
+            expanded.setOnClickPendingIntent(R.id.rest_skip, control(ctx, ACTION_SKIP, 54));
+        } else {
+            expanded.setViewVisibility(R.id.rest_actions, View.GONE);
+        }
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(ctx, COUNTDOWN_CHANNEL_ID)
                 : new Notification.Builder(ctx);

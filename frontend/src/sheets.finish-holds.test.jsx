@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
 import { DEF, useStore } from './store/useStore.js'
 import { useUI } from './store/useUI.js'
-import { finishWorkout, holdsLine, workoutDetailSheet } from './sheets.jsx'
+import { finishWorkoutNow, holdsLine, workoutDetailSheet } from './sheets.jsx'
 import { EXDB } from './lib/exercises-data.js'
 import { isHold } from './lib/exercises.js'
 import { syncSideAggregate } from './lib/workout-model.js'
@@ -57,9 +57,7 @@ it('shows each completed ADP limb when the load differs or the pair is incomplet
     pair(limb(22, 8), limb(25, 10)),
     pair(limb(24, 0), limb(24, 9, false)),
   ] }])
-  act(() => finishWorkout())
-  const confirm = [...topSheet().querySelectorAll('button')].find(b => b.textContent.trim() === 'Finish workout')
-  act(() => confirm.click())
+  act(() => finishWorkoutNow())
   const today = block(topSheet()).querySelector('.item .small').textContent
   expect(today).toBe('Today: 20 kg × 15 · L 22 kg × 8 · R 25 kg × 10 · L 24 kg × 0 · R –')
 })
@@ -72,9 +70,7 @@ it.each([false, true])('distinguishes missing from proven zero assistance in par
   const prior = { id: 'old', d: '2026-11-08', start: Date.parse('2026-11-08T10:00:00Z'), entries: [{ id, target, planned, sets: [syncSideAggregate({ sides: { L: { w: 20, r: 8, done: true }, R: { w: 20, r: 7, done: true } } })] }] }
   install([{ id, target, planned, sets: [pair({}), pair({ adpZero: true })] }], { workouts: hasLast ? [prior] : [] })
   useStore.getState().S.lastFrom = 'compatible'
-  act(() => finishWorkout())
-  const confirm = [...topSheet().querySelectorAll('button')].find(b => b.textContent.trim() === 'Finish workout')
-  act(() => confirm.click())
+  act(() => finishWorkoutNow())
   const summary = block(topSheet())
   expect(summary.querySelector('.item .small').textContent).toBe('Today: L – kg × 10 · R – · L 0 kg × 10 · R –')
   expect(summary.textContent.includes('Last time: 20 kg × 15')).toBe(hasLast)
@@ -87,7 +83,7 @@ it('shows the set count earned by a successful zero-assistance ceiling', () => {
   const sets = Array.from({ length: 2 }, () => ({ w: 0, r: 10, done: true, adpZero: true }))
   const routine = { id: 'r1', ex: [target] }
   install([{ id, rid: routine.id, target, planned: { ...target, policy: 'adp', first: true }, sets }], { routines: [routine] })
-  act(() => finishWorkout())
+  act(() => finishWorkoutNow())
   const next = block(topSheet()).querySelector('.item .accent').textContent
   expect(next).toBe('Next time: 0 kg × 6 · 3 sets · step up')
 })
@@ -106,7 +102,7 @@ describe('timed holds in the finish summary', () => {
     const before = { id: 'w0', d: '2026-11-08', start: new Date(2026, 10, 8, 18).getTime(), end: new Date(2026, 10, 8, 18, 20).getTime(), name: 'Core', routineIds: ['r1'],
       entries: [{ id: HOLD, rid: 'r1', target: { ...cfg }, sets: [hold(45), hold(40), hold(30)] }] }
     install([{ id: HOLD, rid: 'r1', target: { ...cfg }, sets: [hold(45), hold(45), hold(45)] }], { routines: [routine], workouts: [before] })
-    act(() => finishWorkout())
+    act(() => finishWorkoutNow())
     const host = topSheet()
     const box = block(host)
     expect(box, 'the block is there for a holds-only session').toBeTruthy()
@@ -119,7 +115,7 @@ describe('timed holds in the finish summary', () => {
 
   it('a first plank without a routine: today only, marked First time', () => {
     install([{ id: HOLD, target: { ...cfg }, sets: [hold(45), hold(45)] }])
-    act(() => finishWorkout())
+    act(() => finishWorkoutNow())
     const box = block(topSheet())
     expect([...box.querySelectorAll('.item .small')].map(n => n.textContent)).toEqual(['Today: 0:45, 0:45'])
     expect(box.textContent).toContain('First time')
@@ -130,7 +126,7 @@ describe('timed holds in the finish summary', () => {
       { id: HOLD, target: { ...cfg, side: true, sets: 1 }, sets: [hold(30, { side: 'L' }), hold(25, { side: 'R' })] },
       { id: LIFT, target: { id: LIFT, sets: 3, reps: 5, weight: 60, mode: 'reps' }, sets: [{ w: 60, r: 5, done: true }, { w: 60, r: 5, done: true }, hold(20, { w: 60 })] },
     ])
-    act(() => finishWorkout())
+    act(() => finishWorkoutNow())
     const rows = [...block(topSheet()).querySelectorAll('.item')].map(n => n.querySelector('.small').textContent)
     expect(rows).toEqual(['Today: L 0:30  ·  R 0:25', 'Today: 60 kg × 5, 5  ·  60 kg × 0:20'])
   })

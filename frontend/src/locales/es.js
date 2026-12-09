@@ -1,5 +1,12 @@
 // Spanish UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Planned rest': 'Descanso previsto',
+  'Actual interval': 'Intervalo real',
+  'Difference': 'Diferencia',
+  'Unknown': 'Desconocido',
+  'Actual intervals include the next set’s execution.': 'El intervalo real incluye el tiempo de ejecución de la siguiente serie.',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': 'No puedes completar una serie con 0 repeticiones. Si no hiciste ninguna repetición, deja la serie sin completar.',
+  'Enter repetitions before completing the set.': 'Introduce las repeticiones antes de completar la serie.',
   "Exercise technique": "Técnica del ejercicio",
   "Structure locked": "Estructura bloqueada",
   "Structure unlocked": "Estructura desbloqueada",
@@ -5609,6 +5616,9 @@ export default {
   "Still training?": "¿Sigues entrenando?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "Ninguna serie en {0} min. Si ya terminaste, lo cierro en {1} min, terminando en tu última serie.",
   "Looks like you left the gym": "Parece que saliste del gimnasio",
+  "Remind me when I leave the gym": "Recuérdame al salir del gimnasio",
+  "No set for {0} minutes.": "No has registrado ninguna serie en {0} minutos.",
+  "Your workout is still running.": "Tu entrenamiento sigue en marcha.",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "¿Terminar el entreno ahora? Si no, termina solo en {0} min.",
   "Keep going": "Seguir",
   "Finish now": "Terminar ahora",

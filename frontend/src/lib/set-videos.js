@@ -24,7 +24,7 @@
 import { normalizeMediaRef } from './media-refs.js'
 import { sameWorkout } from './workout-date.js'
 import { stampWorkout } from './sync-merge.js'
-import { isWarmupRow } from './workout-model.js'
+import { isWarmupRow, isLiveSession } from './workout-model.js'
 
 /** One video per set: filming the set again replaces it. */
 export const SET_VIDEO_MAX = 1
@@ -148,6 +148,7 @@ export function detachSetVideo(state, { entry, set }, hash) {
  * changed.
  */
 export function removeSavedSetVideo(state, w, hash, now = Date.now()) {
+  if (isLiveSession(state?.active)) return false
   const rec = list(state?.workouts).find(x => isObj(x) && sameWorkout(x, w))
   if (!rec) return false
   let changed = false

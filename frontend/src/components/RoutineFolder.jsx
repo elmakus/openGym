@@ -5,6 +5,7 @@ import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { t } from '../lib/i18n.js'
 import { cleanFolder, folderOf, foldersOf, FOLDER_MAX } from '../lib/routine-folders.js'
+import { routineInLiveSession } from '../lib/routines.js'
 import { useSheetKeyboard } from '../lib/use-sheet-keyboard.js'
 import { Button, Row } from './ui.jsx'
 
@@ -19,7 +20,7 @@ function FolderSheet({ id, close }) {
     const f = cleanFolder(v)
     update(s => {
       const x = s.routines.find(y => y.id === id)
-      if (!x) return
+      if (!x || routineInLiveSession(s.active, id)) return
       if (f) x.folder = f; else delete x.folder
     })
     close()
@@ -43,8 +44,8 @@ function FolderSheet({ id, close }) {
 }
 export const routineFolderSheet = id => useUI.getState().openSheet(close => <FolderSheet id={id} close={close} />)
 
-export function RoutineFolderRow({ r }) {
+export function RoutineFolderRow({ r, locked }) {
   const f = folderOf(r)
-  return <Row icon="folder" iconTint="var(--blue)" title={t('Folder')} accessory="chevron" value={f || t('None')}
-    onClick={() => routineFolderSheet(r.id)} />
+  return <Row icon="folder" iconTint="var(--blue)" title={t('Folder')} accessory={locked ? 'none' : 'chevron'} value={f || t('None')}
+    onClick={locked ? undefined : () => routineFolderSheet(r.id)} />
 }

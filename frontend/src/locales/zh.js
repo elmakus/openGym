@@ -1,5 +1,12 @@
 // Simplified Chinese UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Planned rest': '计划休息',
+  'Actual interval': '实际间隔',
+  'Difference': '差值',
+  'Unknown': '未知',
+  'Actual intervals include the next set’s execution.': '实际间隔包含完成下一组所用的时间。',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': '次数为 0 时无法完成这一组。如果一次也没做，请将这一组保留为未完成。',
+  'Enter repetitions before completing the set.': '请先输入次数，再完成这一组。',
   "Exercise technique": "动作技巧",
   "Structure locked": "训练结构已锁定",
   "Structure unlocked": "训练结构已解锁",
@@ -5609,6 +5616,9 @@ export default {
   "Still training?": "还在练吗？",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "已经 {0} 分钟没有组了。如果练完了，我会在 {1} 分钟后帮你收尾，结束时间是最后一组。",
   "Looks like you left the gym": "看起来你离开健身房了",
+  "Remind me when I leave the gym": "离开健身房时提醒我",
+  "No set for {0} minutes.": "已有 {0} 分钟未记录任何组数。",
+  "Your workout is still running.": "你的训练仍在进行。",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "现在结束训练吗？否则它会在 {0} 分钟后自动结束。",
   "Keep going": "继续",
   "Finish now": "现在结束",

@@ -74,27 +74,32 @@ it('manual and completed reps survive the later hint', () => {
   expect(entry.sets[2].r).toBe(8)
 })
 
-it('undoing a later row completed first restores the skipped row', () => {
+it('a later completion cannot adjust hints or load before the first work row', () => {
   mount(adpEntry([openRow(), openRow(), openRow()]), { effort: 'rir' })
   act(() => useStore.getState().update(s => {
     Object.assign(s.active.entries[0].sets[1], { r: 14, rir: 2, done: true, at: 1 })
   }))
-  expect(useStore.getState().S.active.entries[0].sets[1].adpAnchor).toBe(true)
-  expect(useStore.getState().S.active.entries[0].sets[0].r).toBe(12)
+  const sets = useStore.getState().S.active.entries[0].sets
+  expect(sets[1]).toMatchObject({ w: 50, r: 14, done: true })
+  expect(sets[1]).not.toHaveProperty('adpAnchor')
+  expect(sets[0]).toMatchObject({ w: 50, r: 10, done: false })
+  expect(sets[2]).toMatchObject({ w: 50, r: 10, done: false })
   act(() => useStore.getState().update(s => { s.active.entries[0].sets[1].done = false }))
   expect(useStore.getState().S.active.entries[0].sets[0].r).toBe(10)
 })
 
 it.each([ [6, 8], [10, 10], [14, 12] ])('T67: hidden actual input and inherited hint after %i reps', (actual, hint) => {
-  mount(adpEntry([openRow(), openRow(), openRow()]), { effort: 'rir', wc: { hideSuggestedReps: true } })
+  // A later manual draft can already exist after a reload or an earlier Undo.
+  mount(adpEntry([openRow(), openRow(), { ...openRow(), r: 17, adpReps: { manual: true }, repEntered: { set: true } }]),
+    { effort: 'rir', wc: { hideSuggestedReps: true } })
   const repInputs = () => [...container.querySelectorAll('input')].filter(input => /(?:^|: )reps(?:,|$)/i.test(input.getAttribute('aria-label') || ''))
-  expect(repInputs().map(input => input.value)).toEqual(['', '', ''])
+  expect(repInputs().map(input => input.value)).toEqual(['', '', '17'])
+  expect(repInputs()[2].disabled).toBe(true)
   const type = (index, value) => act(() => {
     const input = repInputs()[index]
     Object.getOwnPropertyDescriptor(input.constructor.prototype, 'value').set.call(input, String(value))
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
-  type(2, 17)
   act(() => useStore.getState().update(s => {
     Object.assign(s.active.entries[0].sets[0], { r: actual, rir: 2, done: true, at: 1 })
   }))

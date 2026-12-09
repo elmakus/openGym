@@ -28,7 +28,6 @@ public class WorkoutCardReceiver extends BroadcastReceiver {
     static final String EXTRA_SET = "set";
     static final String EXTRA_SID = "sid";
     static final String EXTRA_ADP_REV = "adpRev";
-    private static final Object LOCK = new Object();
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -40,7 +39,7 @@ public class WorkoutCardReceiver extends BroadcastReceiver {
         long now = System.currentTimeMillis();
         WorkoutCard.Move move;
         boolean handedOff = false;
-        synchronized (LOCK) {
+        synchronized (WorkoutNotification.LOCK) {
             JSONObject attrs = WorkoutNotification.attributes(ctx);
             JSONObject state = WorkoutNotification.state(ctx);
             // A button from a card of a workout that is over, or one drawn before the last move.
@@ -86,7 +85,7 @@ public class WorkoutCardReceiver extends BroadcastReceiver {
      * of it from the queue. Nothing when no card is up or it shows no rest.
      */
     static void skipFromRest(Context ctx, long now) {
-        synchronized (LOCK) {
+        synchronized (WorkoutNotification.LOCK) {
             JSONObject attrs = WorkoutNotification.attributes(ctx);
             JSONObject state = WorkoutNotification.state(ctx);
             if (attrs == null || state == null) return;

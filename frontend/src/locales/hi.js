@@ -1,5 +1,12 @@
 // Hindi UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Planned rest': 'नियोजित विश्राम',
+  'Actual interval': 'वास्तविक अंतराल',
+  'Difference': 'अंतर',
+  'Unknown': 'अज्ञात',
+  'Actual intervals include the next set’s execution.': 'वास्तविक अंतराल में अगला सेट करने का समय भी शामिल है।',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': 'आप 0 दोहराव के साथ सेट पूरा नहीं कर सकते। अगर आपने कोई दोहराव नहीं किया है, तो सेट अधूरा छोड़ दें।',
+  'Enter repetitions before completing the set.': 'सेट पूरा करने से पहले दोहराव की संख्या दर्ज करें।',
   "Exercise technique": "व्यायाम तकनीक",
   "Structure locked": "वर्कआउट की संरचना लॉक है",
   "Structure unlocked": "वर्कआउट की संरचना अनलॉक है",
@@ -5609,6 +5616,9 @@ export default {
   "Still training?": "अभी भी ट्रेनिंग?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "{0} मिनट से कोई सेट नहीं। अगर हो गया, तो {1} मिनट में बंद कर दूँगा, आखिरी सेट पर खत्म।",
   "Looks like you left the gym": "लगता है आप जिम से निकल गए",
+  "Remind me when I leave the gym": "जिम से निकलने पर मुझे याद दिलाएँ",
+  "No set for {0} minutes.": "{0} मिनट से कोई सेट दर्ज नहीं हुआ।",
+  "Your workout is still running.": "आपका वर्कआउट अभी भी जारी है।",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "वर्कआउट अभी खत्म करें? वरना यह {0} मिनट में अपने आप खत्म होगा।",
   "Keep going": "जारी रखें",
   "Finish now": "अभी खत्म करें",

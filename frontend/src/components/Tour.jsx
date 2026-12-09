@@ -28,6 +28,7 @@ import { Button } from './ui.jsx'
 import Icon from './Icon.jsx'
 import { PRESETS, presetOf, applyPreset } from '../lib/modules.js'
 import { presetCopy } from '../lib/modules-copy.js'
+import { PERSONAL_BUILD } from '../lib/personal-build.ts'
 import './Tour.css'
 
 // What each stop says. Literal t() calls, so check-source-strings sees every one.
@@ -37,7 +38,8 @@ const COPY = {
   'plan-mode': () => [t('Week or rotation'), t('Train on fixed weekdays, or run your routines in a loop where the next one waits for you.')],
   'plan-views': () => [t('Your routines'), t('Schedule says when, Routines says what. Build your own or grab a starter plan.')],
   'plan-body': () => [t('Muscles at a glance'), t('The little body shows what each day works, so leg day can’t hide.')],
-  'plan-menu': () => [t('Programmes and sharing'), t('Programmes, starter plans and sharing a plan with a friend live behind this button.')],
+  'plan-menu': () => PERSONAL_BUILD ? [t('Plan options'), [t('Load starter plan'), t('Import a plan file'), t('Export plan file')].join(' · ')]
+    : [t('Programmes and sharing'), t('Programmes, starter plans and sharing a plan with a friend live behind this button.')],
   'go-library': () => [t('The exercise library'), t('Every exercise is one tap away. Tap Exercises.')],
   'lib-search': () => [t('Find any exercise'), t('Search thousands of exercises in your language. Star your favourites and they float to the top.')],
   'lib-filters': () => [t('Filter it down'), t('Narrow the list by body part, type or the equipment you have.')],
@@ -55,7 +57,7 @@ const COPY = {
   'go-home': () => [t('Settings are on Home'), t('Head back to Home first. Tap it.')],
   'go-settings': () => [t('The gear'), t('Everything you can tweak hides behind this little gear. Tap it.')],
   look: () => [t('Make it yours'), t('Theme, accent colour and what Home shows.')],
-  units: () => [t('Units & language'), t('Kilos or pounds, and the language you like best.')],
+  units: () => [t('Units & language'), PERSONAL_BUILD ? t('Language') : t('Kilos or pounds, and the language you like best.')],
   data: () => [t('Your data, your backups'), t('Backups, imports and syncing with your own server.')],
   done: () => [t('You’re set'), t('Want more? Each of these is a short guided run. You’ll find them again in Settings → About & updates.')],
 
@@ -65,8 +67,10 @@ const COPY = {
   'p-new': () => [t('A new routine'), t('Tap New routine. It stays a draft until you save it.')],
   'p-name': () => [t('Name it'), t('Push Day, Legs, Monday Misery. Tap the name and type your own.')],
   'p-add': () => [t('Add exercises'), t('Tap Add exercise to pick what goes in.')],
-  'p-pick': () => [t('Pick your exercises'), t('Tap one to set its sets, reps and weight, or + to take the usual. Close the list when you’re done.')],
-  'p-row': () => [t('Fine-tune it'), t('Tap an exercise any time to change sets, reps or weight. The arrows reorder, the link makes a superset.')],
+  'p-pick': () => [t('Pick your exercises'), PERSONAL_BUILD ? t('Tap Add exercise to pick what goes in.')
+    : t('Tap one to set its sets, reps and weight, or + to take the usual. Close the list when you’re done.')],
+  'p-row': () => [t('Fine-tune it'), PERSONAL_BUILD ? t('Tap the link button on an exercise to superset it with the one above. You’ll do them back-to-back.')
+    : t('Tap an exercise any time to change sets, reps or weight. The arrows reorder, the link makes a superset.')],
   'p-save': () => [t('Save your plan?'), t('This is your real plan now, if you want it. Save keeps it. Skip and it was never here.')],
   'p-back': () => [t('Saved!'), t('Now give it a day. Tap back to Plan.')],
   'p-sched': () => [t('When do you train it?'), t('Tap Schedule to put it on a day.')],
@@ -82,7 +86,7 @@ const COPY = {
   'c-eq': () => [t('Equipment'), t('So the equipment filter and your gym profiles know about it.')],
   'c-media': () => [t('A photo or video'), t('Optional: your own picture or clip of the setup. Handy for that one weird machine.')],
   'c-save': () => [t('Create it'), t('Tap Create exercise when it looks right. Or Next to just look around.')],
-  'c-unit': () => [t('Its own page'), t('Weight unit, plates and stack live here. Edit or delete the exercise from here too.')],
+  'c-unit': () => [t('Its own page'), PERSONAL_BUILD ? t('Plate loading') : t('Weight unit, plates and stack live here. Edit or delete the exercise from here too.')],
   'c-done': () => [t('That’s the lot'), t('Search finds your exercises like any other, and they go into routines and workouts the same way.')],
 
   'e-intro': () => [t('Edit your data'), t('We swapped in a practice copy with a pretend workout and weigh-in. Poke at anything, nothing here sticks.')],
@@ -108,11 +112,11 @@ const COPY = {
   'b-go-settings': () => [t('The gear'), t('Everything you can tweak hides behind this little gear. Tap it.')],
   'b-data': () => [t('Data & backup'), t('Tap it.')],
   'b-export': () => [t('Back it all up'), t('One file with everything. Keep it somewhere safe, Import backup brings it back.')],
-  'b-csv': () => [t('Spreadsheet'), t('Your sets, weigh-ins and measurements as CSV. Our importer reads it back too.')],
+  'b-csv': () => [t('Spreadsheet'), PERSONAL_BUILD ? t('Every set, weigh-in and measurement, for Excel and friends.') : t('Your sets, weigh-ins and measurements as CSV. Our importer reads it back too.')],
   'b-auto': () => [t('Hands-free backups'), t('The phone saves a fresh backup by itself after changes.')],
   'b-health': () => [t('Health apps'), t('Share weigh-ins and workouts with the phone’s health app.')],
   'b-import': () => [t('Restore a backup'), t('Pick a backup file and it’s all back.')],
-  'b-apps': () => [t('Moving in?'), t('Strong, Hevy, FitNotes, GymMane or Apple Health body weight: import their export here.')],
+  'b-apps': () => [t('Moving in?'), PERSONAL_BUILD ? t('Reads the export file of another app, once.') : t('Strong, Hevy, FitNotes, GymMane or Apple Health body weight: import their export here.')],
   'b-up2': () => [t('One more'), t('Syncing lives under your account. Tap back to Settings.')],
   'b-sync': () => [t('Your own server'), t('Syncing your devices through your own openGym server lives under your account. No server? Everything still works on this device.')],
   'b-done': () => [t('That’s the lot'), t('Your data, your call. Back it up now and then, future you will be grateful.')],

@@ -24,6 +24,7 @@ import { allExercises, everydayScore, isClassicEx, isCardio, isHold, isBodyweigh
 import { musclesOf, MUSCLE_NAME } from './muscles.js'
 import { shownMuscles } from './muscle-filter.js'
 import { activeProfile, exAvailable } from './equipment.js'
+import { canPickForTraining } from './bands.js'
 import { fatigueOf, LB_TO_KG } from './recovery.js'
 import { FATIGUE_RECOVERING_BELOW } from './recovery-view.js'
 import { favIds } from './favourites.js'
@@ -133,7 +134,7 @@ export function buildSession (S, { terms = [], minutes = 40, seed = 1, now = Dat
   // Every exercise that can be done here and is a real working set for at least one target muscle.
   const pool = []
   for (const e of allExercises(S)) {
-    if (!e || skip.has(e.id) || isCardio(e) || !exAvailable(S, e)) continue
+    if (!e || skip.has(e.id) || isCardio(e) || !exAvailable(S, e) || !canPickForTraining(S, e.id)) continue
     const custom = isCustomEx(e)
     const n = count[e.id] || 0
     const name = e.n || ''

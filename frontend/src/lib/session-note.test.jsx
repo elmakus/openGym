@@ -36,6 +36,8 @@ describe('session note', () => {
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true
     useUI.setState({ sheets: [] })
+    // The first test starts a live session; the history tests are outside-session edits.
+    useStore.setState(s => ({ S: { ...s.S, active: null } }))
     document.body.innerHTML = ''
   })
   afterEach(unmountAll)
@@ -52,6 +54,17 @@ describe('session note', () => {
     expect(A.note).toBe('slept badly, still hit it')
     // The path buildCompletedWorkout already had a test for is now actually reachable.
     expect(buildCompletedWorkout(A, { end: 2 }).note).toBe('slept badly, still hit it')
+  })
+
+  it('does not edit a saved workout note while a live session is running', () => {
+    useStore.setState(s => ({
+      S: { ...s.S, active: { id: 'live', entries: [] }, workouts: [workout()] },
+    }))
+    const host = render(() => workoutDetailSheet(useStore.getState().S.workouts[0]))
+    expect(host.querySelector('textarea').readOnly).toBe(true)
+    act(() => { type(host.querySelector('textarea'), 'not while training') })
+    unmountAll()
+    expect(useStore.getState().S.workouts[0].note).toBeUndefined()
   })
 
   it('is kept when the history sheet is dismissed without blurring the field', () => {

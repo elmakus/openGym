@@ -4,7 +4,7 @@
 // Imports both history.js and progression.js (which itself imports history.js); nothing in
 // either imports this file, so there is no cycle.
 import { buildSets, applyIntensifierPlan, modeOf, barFloor, isBw, isPerSide, lastEntryFor, insertWarmupRow, bandClimbReps } from './history.js'
-import { isWarmupRow, isSideSet, syncSideAggregate } from './workout-model.js'
+import { isWarmupRow, isSideSet, syncSideAggregate, isLiveSession } from './workout-model.js'
 import { nextPrescription, applyPrescription, defaultIncrement, weightIncrement, plannedOf, deloadTo, DELOAD_FACTOR, sessionsFor, policyFor, profileRule, adpHistoryView, adpAliasHistory, adpSupported, adpOpeningLimit, adpFactualBaseline } from './progression.js'
 import { dropGrid } from './plates.js'
 import { backoffStepOf, applyBackoff } from './backoff.js'
@@ -17,6 +17,7 @@ import { todayISO } from './format.js'
 import { exConverted, exView, viewTarget, storedTarget, storedRow } from './ex-unit.js'
 import { warmupSource, warmupModeOf, withWarmupBlock } from './warmup-ramp.js'
 import { withSessionTarget } from './session-targets.js'
+import { PERSONAL_BUILD } from './personal-build.ts'
 
 /**
  * Where a planned session's reps come from (Settings → During a workout). 'plan', the default:
@@ -31,6 +32,9 @@ import { withSessionTarget } from './session-targets.js'
  * routine's numbers.
  */
 export const startsFromLast = st => st?.startFrom === 'last'
+
+const sharedSeed = (st, cfg) => PERSONAL_BUILD && (!st.active || isLiveSession(st.active))
+  && !cfg.intensifier && !cfg.sgCircuit
 
 /**
  * One carried warm-up row: the load and reps (or duration) the last session logged, reset for
@@ -53,10 +57,14 @@ const carriedWarmupRow = (row, mode) => {
  * the block is built again with insertWarmupRow, so it still ramps toward today's work weight
  * instead of freezing at the one it was made for. The block's length is last time's.
  */
-function withCarriedWarmups(rows, carry, mode, cfg, step, floor) {
+function withCarriedWarmups(rows, carry, mode, cfg, step, floor, shared) {
   let out = rows
   for (const row of carry) {
-    if (!row.edited) { out = insertWarmupRow(out, mode, cfg, step, floor); continue }
+    if (!row.edited || (shared && isSideSet(row) &&
+      (!row.sides.L.done || !row.sides.R.done || row.sides.L.w !== row.sides.R.w))) {
+      out = insertWarmupRow(out, mode, cfg, step, floor)
+      continue
+    }
     const at = out.findIndex(x => !isWarmupRow(x))
     out = at === -1 ? [...out, carriedWarmupRow(row, mode)] : [...out.slice(0, at), carriedWarmupRow(row, mode), ...out.slice(at)]
   }
@@ -174,7 +182,8 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   // A generated or saved warm-up block (lib/warmup-ramp.js) is built last too, from the weight the
   // first work set really opens at, on the active gym's plates and dumbbells.
   const block = !warmCarry && ['auto', 'own'].includes(warmupSource(st, cfg).kind)
-  const buildOpts = { step: ramp, rid: routine?.id, useTarget: policyKind === 'off' && !fromLast, planReps }
+  const shared = sharedSeed(stored, cfg)
+  const buildOpts = { step: ramp, rid: routine?.id, useTarget: policyKind === 'off' && !fromLast, planReps, shared }
   // Bands that go up start the reps again from the bottom (history.js seedBands): the heavier band
   // is this session's progress, not one rep more on top of it.
   const climbReps = plan.reps != null ? bandClimbReps(st, rowCfg, buildOpts) : 0
@@ -191,7 +200,7 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   const built = rowsOnOwned(applyPrescription(buildSets(seed, warmCarry || block ? { ...openingCfg, warmupSets: 0 } : openingCfg, buildOpts), plan, ramp, barFloor(st, cfg.id), isAssisted(cfg)), owned)
   const rows = backoffStep ? applyBackoff(built, backoffStep) : built
   const shaped = applyIntensifierPlan(rows, cfg, dropGrid(st, cfg))
-  const sets = warmCarry ? withCarriedWarmups(shaped, warmCarry, modeOf(cfg), cfg, ramp, barFloor(st, cfg.id))
+  const sets = warmCarry ? withCarriedWarmups(shaped, warmCarry, modeOf(cfg), cfg, ramp, barFloor(st, cfg.id), shared)
     : block ? withWarmupBlock(st, cfg, shaped, { grid: dropGrid(st, cfg), floor: barFloor(st, cfg.id), unit: st.unit })
       : shaped
   // `preType` is the routine editor's memory of the slot before a routine type (lib/circuit.js), not a target.
@@ -327,7 +336,7 @@ function freestyleEntry(st, id, cfg) {
   const step = modeOf(full) === 'reps' ? (ownedWeightsFor(st, full) || weightIncrement(full, st.unit)) : defaultIncrement(id, st.unit)
   const block = ['auto', 'own'].includes(warmupSource(st, full).kind)
   const owned = modeOf(full) === 'reps' ? ownedWeightsFor(st, full) : null
-  const rows = applyIntensifierPlan(rowsOnOwned(buildSets(historyAs(past, id, dbLoadFor(st, full)), block ? { ...full, warmupSets: 0 } : full, { step, preferLast: true }), owned), full, dropGrid(st, full))
+  const rows = applyIntensifierPlan(rowsOnOwned(buildSets(historyAs(past, id, dbLoadFor(st, full)), block ? { ...full, warmupSets: 0 } : full, { step, preferLast: true, shared: sharedSeed(st, full) }), owned), full, dropGrid(st, full))
   const sets = block ? withWarmupBlock(st, full, rows, { grid: dropGrid(st, full), floor: barFloor(st, id), unit: st.unit }) : rows
   return { target: withMeaning(st, cfg, id), plan: null, sets }
 }

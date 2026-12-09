@@ -188,7 +188,7 @@ export function Switch({ checked, onChange, disabled, ...accessibility }) {
 // pressed buttons otherwise reads as three loose words).
 // `of` names the card a segmented control belongs to, for a screen reader: Stats has a "1M / 3M /
 // 1Y / All" on five cards, and each button then says whose it is, "Body weight: 1M" (P4).
-export function Segmented({ options, value, onChange, className = '', tour, ariaLabelledby: own, of }) {
+export function Segmented({ options, value, onChange, className = '', tour, ariaLabelledby: own, of, disabled }) {
   const rowTitle = useContext(RowTitle)
   const ariaLabelledby = own || rowTitle
   const i = Math.max(0, options.findIndex(o => o.value === value))
@@ -200,6 +200,7 @@ export function Segmented({ options, value, onChange, className = '', tour, aria
         <button
           key={o.value}
           className={o.value === value ? 'on' : ''}
+          disabled={disabled}
           aria-pressed={o.value === value}
           aria-label={of && typeof o.label === 'string' && o.label ? nameIn(of, o.label) : undefined}
           onClick={() => onChange(o.value)}
@@ -370,13 +371,14 @@ export function Slider({ value, min = 0, max = 100, step = 1, onChange, onEnd, c
 
 /* ============================ checkbox ============================ */
 
-export function Check({ checked, onChange, className = '', size, label, tour }) {
+export function Check({ checked, onChange, className = '', size, label, tour, disabled }) {
   return (
     <button
       data-tour={tour}
       role="checkbox"
       aria-checked={!!checked}
       aria-label={label}
+      disabled={disabled}
       className={'chk' + (checked ? ' on' : '') + ' ' + className}
       style={size ? { width: size, height: size } : null}
       onClick={() => onChange(!checked)}
@@ -433,7 +435,7 @@ export function Row({ icon, iconTint, title, subtitle, value, accessory = 'none'
 // theme entirely — on dark mode it flashes a white sheet — and can't show more
 // than a bare label per option. This opens our own sheet with a checkmark on the
 // current value, which is also how iOS itself handles a long option list.
-export function SelectRow({ icon, iconTint, title, value, options, onChange, sheetTitle, stackedValue = false, search }) {
+export function SelectRow({ icon, iconTint, title, value, options, onChange, sheetTitle, stackedValue = false, search, disabled }) {
   const cur = options.find(o => o.value === value)
   const open = () => {
     const { openSheet } = require_ui()
@@ -442,7 +444,7 @@ export function SelectRow({ icon, iconTint, title, value, options, onChange, she
     return h
   }
   return (
-    <Row icon={icon} iconTint={iconTint} title={title} value={cur ? cur.label : value} accessory="chevron" onClick={open}
+    <Row icon={icon} iconTint={iconTint} title={title} value={cur ? cur.label : value} accessory={disabled ? 'none' : 'chevron'} onClick={disabled ? undefined : open}
       className={stackedValue ? 'lrow-stack-value' : ''} />
   )
 }
@@ -556,7 +558,7 @@ function SelectSheet({ title, value, options, onChange, search, close }) {
 
 /** Multi-select row for additive exercise metadata. The sheet mirrors selection locally so
  * each tap updates its checkmark immediately while the caller persists the value. */
-export function MultiSelectRow({ icon, iconTint, title, values, options, onToggle, sheetTitle, noneLabel, doneLabel }) {
+export function MultiSelectRow({ icon, iconTint, title, values, options, onToggle, sheetTitle, noneLabel, doneLabel, disabled }) {
   const selected = options.filter(o => values.includes(o.value))
   const summary = selected.length ? selected.map(o => o.label).join(', ') : (noneLabel || '')
   const open = () => {
@@ -565,7 +567,7 @@ export function MultiSelectRow({ icon, iconTint, title, values, options, onToggl
       title={sheetTitle || title} doneLabel={doneLabel} close={close} />)
   }
   return (
-    <Row icon={icon} iconTint={iconTint} title={title} value={summary} accessory="chevron" onClick={open} />
+    <Row icon={icon} iconTint={iconTint} title={title} value={summary} accessory={disabled ? 'none' : 'chevron'} onClick={disabled ? undefined : open} />
   )
 }
 

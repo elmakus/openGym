@@ -1,6 +1,13 @@
 // Danish UI strings. Keys are the English source strings (see lib/i18n.js).
 // Started by @jonasdkgit (#1039); the strings the app learnt since were filled in by the maintainer.
 export default {
+  'Planned rest': 'Planlagt pause',
+  'Actual interval': 'Faktisk interval',
+  'Difference': 'Forskel',
+  'Unknown': 'Ukendt',
+  'Actual intervals include the next set’s execution.': 'De faktiske intervaller inkluderer tiden, det tager at udføre det næste sæt.',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': 'Du kan ikke gennemføre et sæt med 0 gentagelser. Hvis du ikke lavede nogen gentagelser, skal du lade sættet stå som uafsluttet.',
+  'Enter repetitions before completing the set.': 'Indtast antal gentagelser, før du afslutter sættet.',
   "Exercise technique": "Øvelsesteknik",
   "Structure locked": "Struktur låst",
   "Structure unlocked": "Struktur låst op",
@@ -5554,6 +5561,9 @@ export default {
   "Still training?": "Træner du stadig?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "Intet sæt i {0} minutter. Er du færdig, runder jeg af om {1} minutter, med slut ved dit sidste sæt.",
   "Looks like you left the gym": "Det ser ud, som om du har forladt centret",
+  "Remind me when I leave the gym": "Påmind mig, når jeg forlader centret",
+  "No set for {0} minutes.": "Ingen sæt registreret i {0} minutter.",
+  "Your workout is still running.": "Din træning er stadig i gang.",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "Afslut træningen nu? Ellers slutter den af sig selv om {0} minutter.",
   "Keep going": "Fortsæt",
   "Finish now": "Afslut nu",

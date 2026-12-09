@@ -8,6 +8,8 @@
 // It is an ordinary change through the store, so stampDeletions (lib/sync-merge.js) records every
 // workout it removed and the other devices drop them on their next sync; the Undo puts the very same
 // records back, which stamps them as added back.
+import { isLiveSession } from './workout-model.js'
+
 // The same key lib/sync-merge.js names a workout by.
 const workoutKey = w => (w?.id != null ? w.id : `${w?.d}|${w?.start}`)
 
@@ -22,6 +24,7 @@ export function workoutsToDelete(S, { before = null } = {}) {
 
 /** Takes them out of `state` (made for useStore's update). Returns the removed records. */
 export function deleteWorkoutsOnly(state, opts = {}) {
+  if (isLiveSession(state.active)) return []
   const going = workoutsToDelete(state, opts)
   if (!going.length) return []
   const gone = new Set(going)
@@ -31,6 +34,7 @@ export function deleteWorkoutsOnly(state, opts = {}) {
 
 /** The Undo: puts `removed` back where they belong in the log (any already there are left alone). */
 export function restoreWorkouts(state, removed = []) {
+  if (isLiveSession(state.active)) return 0
   const have = new Set((state.workouts || []).map(w => String(workoutKey(w))))
   const back = removed.filter(w => w && !have.has(String(workoutKey(w))))
   if (!back.length) return 0

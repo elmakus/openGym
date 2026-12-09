@@ -104,7 +104,7 @@ describe('rename workout', () => {
           name: 'My Special Workout',
           customName: true,
           routineIds: ['r1'],
-          structureUnlocked: true,
+          tour: true,
           entries: [{ id: 'bench_press', sets: [] }],
         },
       },

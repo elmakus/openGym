@@ -9,9 +9,14 @@ import { deviceId } from '../lib/push.js'
 import { MOBILE } from '../lib/mobile.js'
 import { armRestAlert, bindNativeRest, disarmRestAlert, holdRestAlert, toneNative } from '../lib/rest-alert.js'
 import { useStore } from './useStore.js'
+import { setRowBlocked } from '../lib/workout-controls.js'
+import { PERSONAL_BUILD } from '../lib/personal-build.ts'
+import { completionRest } from '../lib/supersetFlow.js'
+import { circuitOf } from '../lib/circuit.js'
+import { restCompletion, validRestPlan, validTick } from '../lib/rest-history.ts'
 import { REST_MAX } from '../lib/duration.js'
 import { accentValue } from '../lib/accent.js'
-import { COUNT_IN_SEC, chainCues, heldSec, phaseLeft, resumedEnd, shouldWait } from '../lib/auto-holds.js'
+import { COUNT_IN_SEC, MAX_WORK_OVERTIME_SEC, chainCues, heldSec, phaseLeft, resumedEnd, shouldWait } from '../lib/auto-holds.js'
 import { cues, bindCueState } from '../lib/spoken-cues.js'
 import { restNextLine, restOverTitle } from '../lib/rest-next.js'
 
@@ -151,7 +156,6 @@ let timerTick = null
 let workInt = null
 let workTick = null
 let workDone = null
-const MAX_WORK_OVERTIME_SEC = 15 * 60
 // A tick that finds its end this far behind it did not see it happen (see seenLive below).
 const LATE_END_MS = 2500
 
@@ -170,7 +174,9 @@ const runWork = (set, get) => {
   const tick = workTick = () => {
     const wk = get().work
     if (!wk || wk.paused) return
-    const left = Math.max(wk.overtime ? -MAX_WORK_OVERTIME_SEC : 0, Math.round((wk.endsAt - Date.now()) / 1000))
+    const remaining = wk.endsAt - Date.now()
+    const left = remaining > 0 ? Math.max(1, Math.round(remaining / 1000))
+      : Math.max(wk.overtime ? -MAX_WORK_OVERTIME_SEC : 0, Math.round(remaining / 1000))
     // An end the clock reached well before this tick (a phone that was locked through a hold that
     // started by itself) is caught up quietly, like one that ended while the page was hidden.
     const seenLive = !document.hidden && pageHiddenAt === null && Date.now() - wk.endsAt < LATE_END_MS
@@ -222,9 +228,10 @@ const ownerSet = o => {
 // A restored hold that ends before the workout screen is back to bind its handler: the time still
 // goes to its set, and a hold that ran out (or got its Done) ticks the set off. No rest follows:
 // that is the workout screen's to start, and the hold mostly ended while the app was away.
-const ownerDone = wk => !wk?.owner ? null : (elapsed, { abandoned = false } = {}) => {
+const ownerDone = wk => !wk?.owner ? null : (elapsed, { abandoned = false, endedAt } = {}) => {
   if (!ownerSet(wk.owner)) return
   const { idx, i } = wk.owner
+  if (setRowBlocked(useStore.getState().S.active, idx, i)) return
   useStore.getState().update(s => {
     const st = s.active.entries[idx].sets[i]
     st.sec = elapsed
@@ -232,7 +239,16 @@ const ownerDone = wk => !wk?.owner ? null : (elapsed, { abandoned = false } = {}
     delete st.planSec
     if (st.sides) return   // a per-side row is ticked side by side, on the workout screen
     st.done = true
-    st.at = Date.now()
+    st.at = endedAt || Date.now()
+    const A = s.active
+    const e = A.entries[idx]
+    if (PERSONAL_BUILD && !A.editingWorkoutId && !A.backfill && !A.tour && e.target &&
+        st.restPlan !== null && validTick(endedAt)) {
+      const at = restCompletion(e.sets, i)?.at
+      const flow = completionRest(s, A.entries, idx, i, true)
+      if (at === st.at && validRestPlan(flow.plannedSec) &&
+          !circuitOf(A.entries, flow.unit, { onTarget: true })) st.restPlan = { at, sec: flow.plannedSec }
+    }
   }, true)
 }
 const stopRestTicking = () => {
@@ -570,7 +586,7 @@ export const useUI = create((set, get) => ({
   },
   // Ended the hold early — log what was actually held.
   // `at`: when Done was tapped, for a tap the page hears of late (the Lock Screen's Log set).
-  finishWorkEarly(at = Date.now()) {
+  finishWorkEarly(at = Date.now(), restCapture) {
     const wk = get().work
     if (!wk) return
     // Paused time is not held time: the end moved out by it, and a paused hold holds its seconds.
@@ -578,7 +594,7 @@ export const useUI = create((set, get) => ({
     const done = workDone || ownerDone(wk)
     vibrate(30)
     get().stopWork()
-    if (done) done(elapsed)
+    if (done) done(elapsed, { endedAt: at, ...(restCapture !== undefined ? { restCapture } : {}) })
   },
   // A rest is starting while a hold runs that is not the one being ticked — a set finished on
   // another row, or on another exercise, which the List layout puts one tap away. The hold cannot
@@ -867,12 +883,13 @@ export function restoreWork(now = Date.now()) {
     useUI.setState({ work: { ...wk, left: Math.round(saved.left), paused: true } })
     return true
   }
-  const left = Math.round((saved.endsAt - now) / 1000)
+  const remaining = saved.endsAt - now
+  const left = remaining > 0 ? Math.max(1, Math.round(remaining / 1000)) : Math.round(remaining / 1000)
   // Over while the app was away: held to the end (overtime past the target is not known, and
   // the target is what was planned), with no chime for an end nobody was there for.
-  if (left <= 0 && !(wk.overtime && left > -MAX_WORK_OVERTIME_SEC)) {
+  if (remaining <= 0 && !(wk.overtime && left > -MAX_WORK_OVERTIME_SEC)) {
     drop()
-    ownerDone(wk)(total)
+    ownerDone(wk)(total, { endedAt: wk.endsAt })
     return true
   }
   pageHiddenAt = typeof document !== 'undefined' && document.hidden ? now : null

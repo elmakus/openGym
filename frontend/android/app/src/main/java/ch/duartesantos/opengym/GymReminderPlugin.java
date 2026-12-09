@@ -61,7 +61,7 @@ public class GymReminderPlugin extends Plugin {
             notifyListeners("open", new JSObject(), true);
         }
         if (i != null && GymReminder.actionLeft(getContext()).equals(i.getAction())) {
-            GymReminder.answerLeft(getContext(), i.getStringExtra("answer"));
+            GymReminder.answerLeft(getContext(), i.getLongExtra("at", 0), i.getStringExtra("answer"));
             i.setAction(Intent.ACTION_MAIN);
         }
     }
@@ -73,7 +73,7 @@ public class GymReminderPlugin extends Plugin {
             notifyListeners("open", new JSObject(), true);
         }
         if (intent != null && GymReminder.actionLeft(getContext()).equals(intent.getAction())) {
-            GymReminder.answerLeft(getContext(), intent.getStringExtra("answer"));
+            GymReminder.answerLeft(getContext(), intent.getLongExtra("at", 0), intent.getStringExtra("answer"));
             tellLeft();
         }
     }
@@ -85,19 +85,19 @@ public class GymReminderPlugin extends Plugin {
     }
 
     private void tellLeft() {
-        JSObject r = new JSObject();
-        r.put("at", GymReminder.leftAt(getContext()));
-        r.put("answer", GymReminder.takeLeftAnswer(getContext()));
-        notifyListeners("left", r, true);
+        notifyListeners("left", leftResult(), true);
     }
 
     /** Forgotten workouts: when the phone last left a gym with a workout running, and the answer tapped. */
     @PluginMethod
-    public void left(PluginCall call) {
+    public void left(PluginCall call) { call.resolve(leftResult()); }
+
+    private JSObject leftResult() {
         JSObject r = new JSObject();
         r.put("at", GymReminder.leftAt(getContext()));
+        r.put("wid", GymReminder.leftWid(getContext()));
         r.put("answer", GymReminder.takeLeftAnswer(getContext()));
-        call.resolve(r);
+        return r;
     }
 
     private JSObject permissions() {
@@ -137,6 +137,7 @@ public class GymReminderPlugin extends Plugin {
         s.put("trainedOn", call.getString("trainedOn", ""));
         s.put("quietOn", call.getString("quietOn", ""));
         s.put("activeSince", GymReminderRules.millis(call.getData().opt("activeSince")));
+        s.put("activeWid", call.getString("activeWid", ""));
         s.put("title", call.getString("title", ""));
         s.put("body", call.getString("body", ""));
         s.put("channel", call.getString("channel", ""));

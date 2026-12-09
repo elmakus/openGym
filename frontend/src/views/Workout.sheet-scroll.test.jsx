@@ -11,6 +11,7 @@ import Workout from './Workout.jsx'
 import Modals from '../components/Modals.jsx'
 import { useUI } from '../store/useUI.js'
 import { DEF, useStore } from '../store/useStore.js'
+import { ensureSetIds } from '../lib/workout-model.js'
 
 vi.mock('../lib/sound.js', async importOriginal => ({
   ...(await importOriginal()), beep: vi.fn(), chime: vi.fn(), unlock: vi.fn(), vibrate: vi.fn(),
@@ -53,6 +54,7 @@ beforeEach(() => {
     id: 'a', name: 'Test', start: Date.now(), cur: 0,
     entries: [entry('0025', 'g'), entry('0043', 'g'), entry('0001')],
   }
+  ensureSetIds(S.active)
   useStore.setState({ S, user: null })
   useUI.setState({ sheets: [], timer: null, work: null, toastMsg: '' })
 

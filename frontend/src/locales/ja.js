@@ -1,5 +1,12 @@
 // Japanese UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Planned rest': '予定の休憩時間',
+  'Actual interval': '実際の間隔',
+  'Difference': '差',
+  'Unknown': '不明',
+  'Actual intervals include the next set’s execution.': '実際の間隔には次のセットを行う時間も含まれます。',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': '0回ではセットを完了できません。1回も行っていない場合は、セットを未完了のままにしてください。',
+  'Enter repetitions before completing the set.': 'セットを完了する前に回数を入力してください。',
   "Exercise technique": "エクササイズのテクニック",
   "Structure locked": "構成をロック中",
   "Structure unlocked": "構成のロック解除済み",
@@ -5548,6 +5555,9 @@ export default {
   "Still training?": "トレーニング中ですか？",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "{0}分間セットがありません。終了していれば、{1}分後に最後のセットで終了として締めくくります。",
   "Looks like you left the gym": "ジムを出たようです",
+  "Remind me when I leave the gym": "ジムを出たら通知する",
+  "No set for {0} minutes.": "{0}分間セットが記録されていません。",
+  "Your workout is still running.": "ワークアウトはまだ進行中です。",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "今すぐトレーニングを終了しますか？そのままの場合、{0}分後に自動で終了します。",
   "Keep going": "続ける",
   "Finish now": "今すぐ終了",

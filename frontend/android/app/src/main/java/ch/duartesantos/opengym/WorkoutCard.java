@@ -121,6 +121,7 @@ final class WorkoutCard {
         s.remove("holdLeft");
         s.remove("holdTotal");
         s.remove("holdKind");
+        s.remove("holdBusyUntil");
     }
 
     /**

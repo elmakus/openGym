@@ -1,5 +1,12 @@
 // Russian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Planned rest': 'Запланированный отдых',
+  'Actual interval': 'Фактический интервал',
+  'Difference': 'Разница',
+  'Unknown': 'Неизвестно',
+  'Actual intervals include the next set’s execution.': 'Фактический интервал включает время выполнения следующего подхода.',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': 'Нельзя завершить подход с 0 повторений. Если вы не сделали ни одного повторения, оставьте подход незавершённым.',
+  'Enter repetitions before completing the set.': 'Укажите число повторений, прежде чем завершить подход.',
   "Exercise technique": "Техника выполнения",
   "Structure locked": "Структура заблокирована",
   "Structure unlocked": "Структура разблокирована",
@@ -5613,6 +5620,9 @@ export default {
   "Still training?": "Ещё тренируешься?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "Подходов нет уже {0} мин. Если закончил, я завершу её через {1} мин, концом будет последний подход.",
   "Looks like you left the gym": "Похоже, ты ушёл из зала",
+  "Remind me when I leave the gym": "Напоминать при выходе из зала",
+  "No set for {0} minutes.": "Уже {0} мин. без записанных подходов.",
+  "Your workout is still running.": "Тренировка ещё идёт.",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "Завершить тренировку сейчас? Иначе она завершится сама через {0} мин.",
   "Keep going": "Продолжить",
   "Finish now": "Завершить сейчас",

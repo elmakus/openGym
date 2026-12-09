@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { parseHTML } from 'linkedom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Workout from './Workout.jsx'
+import { ensureSetIds } from '../lib/workout-model.js'
 import { effortPickerSheet } from '../sheets.jsx'
 import { menuItemsOf } from '../lib/menu-items.js'
 
@@ -92,6 +93,7 @@ async function mount(entries, cur = 0, active = {}, prep = null) {
     workouts: [], exWeights: {}, routines: [],
     active: { id: 'active', name: 'Test workout', start: Date.now(), cur, entries, ...active },
   }
+  ensureSetIds(mocks.S.active)
   installDom()
   prep?.()   // anything the first render must already find on the DOM: the screen's geometry
   await act(async () => { root.render(React.createElement(Workout)) })
@@ -256,7 +258,7 @@ describe('the superset card after a rating', () => {
   // Exercise ⋯ → Move up: the unit changes place and the marker's index follows it. Not a move,
   // so an on-screen row stays where it is.
   it('moving the marker\'s unit up or down does not scroll', async () => {
-    await mount([lifted('0001'), lifted('0025', 'g'), lifted('0043', 'g')], 1, {}, () => rowsAt(400))
+    await mount([lifted('0001'), lifted('0025', 'g'), lifted('0043', 'g')], 1, { tour: true }, () => rowsAt(400))
     const seen = watchScrolls()
     // Through the exercise's own ⋯ menu, as a thumb does it: the move records the marker's new
     // index itself, which is what tells it apart from a real move.

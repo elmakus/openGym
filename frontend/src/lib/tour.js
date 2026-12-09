@@ -9,6 +9,7 @@
 // on the phone says nothing about the laptop. Nothing about it leaves the device.
 import { useSyncExternalStore } from 'react'
 import { t } from './i18n.js'
+import { PERSONAL_BUILD } from './personal-build.ts'
 
 const KEY = 'gym_tour_v1'
 
@@ -108,7 +109,7 @@ const CUSTOM = [
   { id: 'c-media', route: '/library', anchor: 'cx-media', open: true, sheet: true, optional: true, lost: c => !c.sheets, back: 'c-new' },
   { id: 'c-save', route: '/library', anchor: 'cx-save', open: true, sheet: true, until: madeEx, lost: c => !c.sheets && !madeEx(c), back: 'c-new' },
   // Created: its page opens on its own. Not created (Next instead): there is no page to show.
-  { id: 'c-unit', route: '/library', anchor: 'ex-unit', sheet: true, optional: true },
+  { id: 'c-unit', route: '/library', anchor: PERSONAL_BUILD ? 'ex-loading' : 'ex-unit', sheet: true, optional: true },
   { id: 'c-done', route: null, anchor: null },
 ]
 
@@ -121,7 +122,7 @@ const EDIT = [
   { id: 'e-weighin', route: '/home', anchor: 'weighin-del', sheet: true, sandbox: 'edit', optional: true },
   { id: 'e-go-stats', route: '/home', anchor: 'tab-stats', go: '/stats', sandbox: 'edit' },
   { id: 'e-history', route: '/stats', anchor: 'stats-history', go: '/history', sandbox: 'edit' },
-  { id: 'e-past', route: '/history', anchor: 'history-add', sandbox: 'edit' },
+  { id: 'e-past', route: '/history', anchor: 'history-add', sandbox: 'edit', when: () => !PERSONAL_BUILD },
   { id: 'e-row', route: '/history', anchor: 'history-row', open: true, sandbox: 'edit', until: c => c.sheets > 0 },
   { id: 'e-edit', route: '/history', anchor: 'wd-edit', sheet: true, sandbox: 'edit', lost: c => !c.sheets, back: 'e-row' },
   { id: 'e-note', route: '/history', anchor: 'wd-note', sheet: true, sandbox: 'edit', optional: true, lost: c => !c.sheets, back: 'e-row' },
@@ -146,7 +147,7 @@ const BACKUP = [
   { id: 'b-auto', route: '/settings/data', anchor: 'data-auto', optional: true },
   { id: 'b-health', route: '/settings/data', anchor: 'data-health', optional: true },
   { id: 'b-import', route: '/settings/data', anchor: 'data-import' },
-  { id: 'b-apps', route: '/settings/data', anchor: 'data-apps' },
+  { id: 'b-apps', route: '/settings/data', anchor: 'data-apps', when: () => !PERSONAL_BUILD },
   { id: 'b-up2', route: '/settings/data', anchor: 'sp-back', go: '/settings' },
   { id: 'b-sync', route: '/settings', anchor: 'settings-account' },
   { id: 'b-done', route: null, anchor: null },

@@ -4,8 +4,22 @@ import { buildSnapshot, patchSetIn } from './watch-sync.js'
 import { buildCompletedWorkout } from './finish-workout.js'
 import { nextAdpPrescription, stampAdpAnchor } from './progression.js'
 import { buildSessionEntries } from './session-start.js'
-import { estimatedRepsForRow } from './reps-forecast.ts'
+import { estimatedOpeningLoad, estimatedRepsForRow } from './reps-forecast.ts'
 import { registerCustom } from './exercises.js'
+
+it('does not estimate an opening load from a substitute for a removed first work row', () => {
+  const id = '0861'
+  const target = { id, mode: 'reps', sets: 2, reps: 12, repsMin: 8 }
+  const start = Date.UTC(2026, 11, 4, 12)
+  const saved = [1, 2].map(days => ({
+    id: 'past-' + days, start: start - days * 86400000,
+    entries: [{ id, target, sets: [{ sid: 'other', w: 50, r: 10, done: true }] }],
+  }))
+  const S = { unit: 'kg', active: { start }, workouts: saved }
+  expect(estimatedOpeningLoad(S, target, 10)).toBe(50)
+  const withProvenance = saved.map(w => ({ ...w, entries: [{ ...w.entries[0], adpFirstSid: 'removed' }] }))
+  expect(estimatedOpeningLoad({ ...S, workouts: withProvenance }, target, 10)).toBeNull()
+})
 
 it.each(['each', 'total'])('uses recorded %s loads for bells but not after a custom lift changes to a barbell', dbLoad => {
   const id = 'c-bell-press'

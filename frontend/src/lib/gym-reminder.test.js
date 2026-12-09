@@ -142,12 +142,13 @@ describe('status for the native side', () => {
   it('the last day trained, a running session, an excused today', () => {
     const S = {
       workouts: [{ d: '2026-10-10' }, { d: '2026-10-14' }, { d: '2026-10-12' }],
-      active: { start: 1234, entries: [] },
+      active: { id: 'w1', start: 1234, entries: [] },
       dayNotes: { '2026-10-15': { tag: 'sick' } },
     }
     const st = statusOf(S, at('2026-10-15', '09:00'))
     expect(st.trainedOn).toBe('2026-10-14')
     expect(st.activeSince).toBe(1234)
+    expect(st.activeWid).toBe('w1')
     expect(st.title).toBe('Gym spotted')
     expect(st.body).toBe('Ready for your workout? 💪')
   })
@@ -156,6 +157,12 @@ describe('status for the native side', () => {
     expect(statusOf({ active: { start: 5, backfill: true } }).activeSince).toBe(0)
     expect(statusOf({}).activeSince).toBe(0)
   })
+  it('keeps arrival quiet during a paused workout without arming a leave reminder', () => {
+    const start = Date.UTC(2026, 9, 15, 18)
+    const active = { id: 'w', start, pausedAt: start + 60000 }
+    expect(statusOf({ active })).toMatchObject({ activeSince: start, activeWid: 'w', leaveGym: false })
+  })
+
   it('a gym with its own text uses it', () => {
     const st = statusOf({})
     expect(copyFor(gym({ text: 'Leg day lives here' }), st)).toEqual({ title: 'Gym spotted', body: 'Leg day lives here' })

@@ -1,5 +1,12 @@
 // Indonesian UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Planned rest': 'Istirahat terencana',
+  'Actual interval': 'Jeda aktual',
+  'Difference': 'Selisih',
+  'Unknown': 'Tidak diketahui',
+  'Actual intervals include the next set’s execution.': 'Jeda aktual mencakup waktu untuk melakukan set berikutnya.',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': 'Anda tidak dapat menyelesaikan set dengan 0 repetisi. Jika tidak melakukan satu pun repetisi, biarkan set belum selesai.',
+  'Enter repetitions before completing the set.': 'Masukkan jumlah repetisi sebelum menyelesaikan set.',
   "Exercise technique": "Teknik latihan",
   "Structure locked": "Struktur latihan terkunci",
   "Structure unlocked": "Struktur latihan tidak terkunci",
@@ -5574,6 +5581,9 @@ export default {
   "Still training?": "Masih latihan?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "Tidak ada set selama {0} mnt. Kalau sudah selesai, aku tutup dalam {1} mnt, berakhir di set terakhirmu.",
   "Looks like you left the gym": "Sepertinya kamu sudah keluar dari gym",
+  "Remind me when I leave the gym": "Ingatkan saat aku keluar dari gym",
+  "No set for {0} minutes.": "Belum ada set yang dicatat selama {0} menit.",
+  "Your workout is still running.": "Latihanmu masih berlangsung.",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "Selesaikan latihan sekarang? Kalau tidak, selesai sendiri dalam {0} mnt.",
   "Keep going": "Lanjut",
   "Finish now": "Selesai sekarang",

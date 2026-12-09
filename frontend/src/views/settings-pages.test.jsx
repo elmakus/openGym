@@ -341,6 +341,7 @@ describe('the search lands on a row', () => {
       }
     }
     expect(searchSettings('forgotten', { ...guestWeb, mobile: true }, s => s).map(h => h.title)).toContain('Ask “Still training?”')
+    expect(searchSettings('inactivity reminder', { ...guestWeb, mobile: true }, s => s).map(h => h.title)).toContain('Ask “Still training?”')
     expect(searchSettings('forgotten', guestWeb, s => s)).toEqual([])
   })
 

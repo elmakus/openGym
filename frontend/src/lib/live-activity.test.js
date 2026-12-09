@@ -152,6 +152,18 @@ describe('the Done taps', () => {
     expect(L.applyLiveEvents([ev('e2')], getState)).toEqual(['e2'])
     expect(calls).toEqual([])
   })
+  it('opens Finish once for the workout named by a live notification', () => {
+    const finish = vi.fn()
+    unbind = L.bindLiveActions({ setDone: vi.fn(), finish })
+    const tap = { id: 'finish', type: 'finish', wid: 'w1' }
+    expect(L.applyLiveEvents([
+      { ...tap, id: 'stale', wid: 'old' },
+      { ...tap, id: 'missing', wid: undefined },
+      tap, tap,
+    ], getState)).toEqual(['stale', 'missing', 'finish', 'finish'])
+    expect(finish).toHaveBeenCalledExactlyOnceWith('w1')
+    expect(state.active.id).toBe('w1')
+  })
   it('keeps the events queued, in order, until the workout screen is there', () => {
     expect(L.applyLiveEvents([ev('e1'), ev('e2', { setIdx: 1 })], getState)).toEqual([])
     bind()
@@ -178,6 +190,19 @@ describe('the Done taps', () => {
     await L.drainLiveEvents()
     expect(calls).toHaveLength(1)
     expect(acked).toEqual(['e1'])
+  })
+  it('does not show Finish for a replacement workout after the native read', async () => {
+    const read = Promise.withResolvers()
+    const started = Promise.withResolvers()
+    L._setLivePluginForTest({ drain: () => { started.resolve(); return read.promise } }, getState)
+    const finish = vi.fn()
+    unbind = L.bindLiveActions({ setDone: vi.fn(), finish })
+    L.requestLiveFinish('w1')
+    await started.promise
+    state = S({ ...A(), id: 'replacement' })
+    read.resolve({ events: [] })
+    await L.drainLiveEvents()
+    expect(finish).not.toHaveBeenCalled()
   })
 })
 

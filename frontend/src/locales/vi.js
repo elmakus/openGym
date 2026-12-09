@@ -1,5 +1,12 @@
 // Vietnamese UI strings. Generated for openGym.
 export default {
+  'Planned rest': 'Thời gian nghỉ dự kiến',
+  'Actual interval': 'Khoảng thời gian thực tế',
+  'Difference': 'Chênh lệch',
+  'Unknown': 'Không rõ',
+  'Actual intervals include the next set’s execution.': 'Khoảng thời gian thực tế bao gồm cả thời gian thực hiện hiệp tiếp theo.',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': 'Bạn không thể hoàn thành một hiệp với 0 lần lặp. Nếu chưa thực hiện lần lặp nào, hãy để hiệp đó ở trạng thái chưa hoàn thành.',
+  'Enter repetitions before completing the set.': 'Nhập số lần lặp trước khi hoàn thành hiệp.',
   "Exercise technique": "Kỹ thuật bài tập",
   "Structure locked": "Đã khóa cấu trúc buổi tập",
   "Structure unlocked": "Đã mở khóa cấu trúc buổi tập",
@@ -5575,6 +5582,9 @@ export default {
   "Still training?": "Vẫn đang tập à?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "Đã {0} phút không có hiệp nào. Nếu xong rồi, mình sẽ khép lại sau {1} phút, kết thúc ở hiệp cuối của bạn.",
   "Looks like you left the gym": "Hình như bạn đã rời phòng tập",
+  "Remind me when I leave the gym": "Nhắc tôi khi rời phòng tập",
+  "No set for {0} minutes.": "Không có hiệp nào được ghi lại trong {0} phút.",
+  "Your workout is still running.": "Buổi tập của bạn vẫn đang diễn ra.",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "Kết thúc buổi tập ngay? Nếu không, nó tự kết thúc sau {0} phút.",
   "Keep going": "Tiếp tục",
   "Finish now": "Kết thúc ngay",

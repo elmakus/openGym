@@ -16,6 +16,7 @@ import { t } from '../lib/i18n.js'
 import { workoutMediaOf, WORKOUT_MEDIA_MAX } from '../lib/media-refs.js'
 import { addWorkoutMedia, removeWorkoutMedia } from '../lib/workout-media.js'
 import { sameWorkout } from '../lib/workout-date.js'
+import { isLiveSession } from '../lib/workout-model.js'
 import { syncMedia } from '../lib/media-sync.js'
 import { useMediaPicker } from './CustomMediaField.jsx'
 import { CustomThumb, MediaView } from './CustomMedia.jsx'
@@ -56,6 +57,7 @@ export default function WorkoutMediaSection({ w, hint = false }) {
   const update = useStore(s => s.update)
   const user = useStore(s => s.user)
   const config = useStore(s => s.config)
+  const locked = useStore(s => isLiveSession(s.S.active))
   const { pick, busy, busyLabel, warning, note, storable, showAdd: pickerShowsAdd, canAdd: pickerCanAdd } = useMediaPicker()
   const fileRef = useRef(null)
   if (!rec) return null
@@ -64,13 +66,14 @@ export default function WorkoutMediaSection({ w, hint = false }) {
   // they live on their sets and have their own cap, so Add's room is the workout's own.
   const setVideos = workoutSetVideos(rec)
   const room = WORKOUT_MEDIA_MAX - list.length
-  const showAdd = pickerShowsAdd && serverTakesWorkoutMedia(user, config)
+  const showAdd = !locked && pickerShowsAdd && serverTakesWorkoutMedia(user, config)
   const canAdd = pickerCanAdd && showAdd
   if (!list.length && !setVideos.length && !(showAdd && storable)) return null
 
   const onFiles = async ev => {
     const picked = [...(ev.target.files || [])]
     ev.target.value = ''   // picking the same file again still fires onChange
+    if (isLiveSession(useStore.getState().S.active)) return
     // Only as many as still fit go through the ingest: a batch of twelve on a phone would
     // otherwise re-encode (and store as pending) six files nothing will ever name.
     const now = useStore.getState().S.workouts?.find(x => x && sameWorkout(x, w))
@@ -83,6 +86,7 @@ export default function WorkoutMediaSection({ w, hint = false }) {
       let res
       update(s => { res = addWorkoutMedia(s, w, got) })
       if (res === 'added') added++
+      else if (res === 'active') { toast(t('Finish the current workout first.')); full = false; break }
       else if (res === 'full') { full = true; break }
       else if (res === 'gone') { toast(t('Workout deleted')); full = false; break }
     }
@@ -137,6 +141,7 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select
 export function WorkoutMediaViewer({ w, index = 0, close }) {
   const rec = useRecord(w)
   const update = useStore(s => s.update)
+  const locked = useStore(s => isLiveSession(s.S.active))
   const list = workoutMediaOf(rec)
   const [i, setI] = useState(index)
   const [asking, setAsking] = useState(false)
@@ -182,7 +187,7 @@ export function WorkoutMediaViewer({ w, index = 0, close }) {
     <div className="mviewer-bar">
       <button type="button" className="iconbtn" aria-label={t('Close')} onClick={close}><Icon name="xmark" /></button>
       <span className="mviewer-count" dir="ltr">{at + 1} / {list.length}</span>
-      <button type="button" className="iconbtn" aria-label={t('Remove')} onClick={() => setAsking(a => !a)}><Icon name="trash" /></button>
+    <button type="button" className="iconbtn" aria-label={t('Remove')} disabled={locked} onClick={() => setAsking(a => !a)}><Icon name="trash" /></button>
     </div>
     <div className="mviewer-stage">
       <MediaView key={m.hash} m={m} cls="exmedia viewer" name={rec?.name || ''} />
@@ -191,7 +196,7 @@ export function WorkoutMediaViewer({ w, index = 0, close }) {
       <div className="mviewer-ask-t">{t('Remove this photo or video?')}</div>
       <div className="mviewer-ask-b">
         <Button variant="ghost" size="sm" onClick={() => setAsking(false)}>{t('Cancel')}</Button>
-        <Button variant="danger" size="sm" onClick={remove}>{t('Remove')}</Button>
+        <Button variant="danger" size="sm" disabled={locked} onClick={remove}>{t('Remove')}</Button>
       </div>
     </div>}
     {list.length > 1 && !asking && <div className="mviewer-nav">

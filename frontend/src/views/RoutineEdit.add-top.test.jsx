@@ -59,11 +59,22 @@ describe('RoutineEdit — Add exercise at the top', () => {
     const ex = EXIDX['0025']
     act(() => onPick(ex, true))
     expect(stored().map(e => e.id)).toEqual(['0025'])
-    act(() => onPick(ex, false))
+    act(() => onPick(EXIDX['0027'], false))
     expect(exConfigSheet).toHaveBeenCalledOnce()
     const save = exConfigSheet.mock.calls[0][2]
     act(() => save({ sets: 4, reps: 6, mode: 'reps', weight: 50 }))
     expect(stored()).toHaveLength(2)
-    expect(stored()[1]).toMatchObject({ id: '0025', sets: 4, reps: 6 })
+    expect(stored()[1]).toMatchObject({ id: '0027', sets: 4, reps: 6 })
+  })
+
+  it('does not add an exercise that was added while its settings were open', () => {
+    mount([])
+    act(() => addButton().click())
+    const onPick = exercisePicker.mock.calls[0][0]
+    act(() => onPick(EXIDX['0025'], false))
+    const save = exConfigSheet.mock.calls[0][2]
+    act(() => onPick(EXIDX['0025'], true))
+    act(() => save({ sets: 4, reps: 6, mode: 'reps', weight: 50 }))
+    expect(stored().map(e => e.id)).toEqual(['0025'])
   })
 })

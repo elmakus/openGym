@@ -30,6 +30,7 @@ import { photoNudge, monthGroups, photoCounts } from '../lib/photo-gallery.js'
 import { byDate, COMPARE_MAX } from '../lib/photo-compare.js'
 import { dateLocale } from '../lib/i18n-core.js'
 import { sameWorkout } from '../lib/workout-date.js'
+import { isLiveSession } from '../lib/workout-model.js'
 import { syncMedia } from '../lib/media-sync.js'
 import { useMediaPicker } from '../components/CustomMediaField.jsx'
 import { CustomThumb, MediaView, useMediaUrl } from '../components/CustomMedia.jsx'
@@ -94,6 +95,7 @@ export function daysBetween(a, b) {
 // moveProgressPhoto), and the viewer closes, since the photo may now be another entry.
 export function PhotoView({ p, close }) {
   const [asking, setAsking] = useState(false)
+  const locked = useStore(s => !p.day && isLiveSession(s.S.active))
   const remove = () => {
     const st = useStore.getState()
     if (p.day) {
@@ -112,8 +114,8 @@ export function PhotoView({ p, close }) {
     const ref = at >= 0 ? rec.media[at] : p.m
     let removed = false
     st.update(s => { removed = removeWorkoutMedia(s, p.w, p.m.hash) })
-    close()
     if (!removed) return
+    close()
     useUI.getState().toast(t('Photo removed'), {
       action: t('Undo'),
       onAction: () => useStore.getState().update(s => { restoreWorkoutMedia(s, p.w, ref, at) }),
@@ -127,23 +129,24 @@ export function PhotoView({ p, close }) {
       let res
       st.update(s => { res = moveProgressPhoto(s, p, d, { canDay }) })
       if (res === 'workout' || res === 'day') { close(); toast(t('Moved to {0}', fmtDate(d, true, true))) }
+      else if (res === 'active') toast(t('Finish the current workout first.'))
       else if (res === 'no-room') toast(t('Your server keeps photos only on days with a workout. An update lets it keep them for any day.'))
     },
   })
   return <div className="mviewer" role="dialog" aria-modal="true" aria-label={t('Photo')}>
     <div className="mviewer-bar">
       <button type="button" className="iconbtn" aria-label={t('Close')} onClick={close}><Icon name="xmark" /></button>
-      <button type="button" className="mviewer-count pp-redate" aria-label={t('Change the day')} onClick={redate}>
+      <button type="button" className="mviewer-count pp-redate" aria-label={t('Change the day')} disabled={locked} onClick={redate}>
         {fmtDate(p.d, true, true)} <Icon name="pencil" />
       </button>
-      <button type="button" className="iconbtn" aria-label={t('Remove')} onClick={() => setAsking(a => !a)}><Icon name="trash" /></button>
+      <button type="button" className="iconbtn" aria-label={t('Remove')} disabled={locked} onClick={() => setAsking(a => !a)}><Icon name="trash" /></button>
     </div>
     <div className="mviewer-stage"><MediaView m={p.m} cls="exmedia viewer" /></div>
     {asking && <div className="mviewer-ask">
       <div className="mviewer-ask-t">{t('Remove this photo or video?')}</div>
       <div className="mviewer-ask-b">
         <Button variant="ghost" size="sm" onClick={() => setAsking(false)}>{t('Cancel')}</Button>
-        <Button variant="danger" size="sm" onClick={remove}>{t('Remove')}</Button>
+        <Button variant="danger" size="sm" disabled={locked} onClick={remove}>{t('Remove')}</Button>
       </div>
     </div>}
   </div>
@@ -273,7 +276,7 @@ export default function ProgressPhotos() {
     useUI.getState().openSheet(close => <AddPhotosSheet items={items} close={close} save={save} />)
   }
   const save = async items => {
-    const n = { added: 0, noRoom: 0 }
+    const n = { added: 0, noRoom: 0, active: 0 }
     for (const it of items) {
       const got = await pick(it.file)
       if (!got) continue
@@ -281,9 +284,11 @@ export default function ProgressPhotos() {
       update(s => { res = fileProgressPhoto(s, it.d, got, { canDay }) })
       if (res === 'workout' || res === 'day') n.added++
       else if (res === 'no-room') n.noRoom++
+      else if (res === 'active') n.active++
     }
     if (n.added) { toast(tn('{0} photo added', '{0} photos added', n.added)); syncMedia({ force: true }) }
     if (n.noRoom) toast(t('Your server keeps photos only on days with a workout. An update lets it keep them for any day.'))
+    if (n.active) toast(t('Finish the current workout first.'))
   }
   const openCamera = () => useUI.getState().openSheet(close => <PhotoCamera photos={photos} close={close}
     onUse={file => save([{ file, d: todayISO() }])} />, { kind: 'viewer' })

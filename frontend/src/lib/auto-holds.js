@@ -23,6 +23,7 @@ export const COUNT_IN_SEC = 3
 
 /** A hold with no seconds of its own holds this long (Workout.jsx startTimed does the same). */
 export const DEFAULT_HOLD_SEC = 45
+export const MAX_WORK_OVERTIME_SEC = 15 * 60
 
 /**
  * Whether holds start by themselves for an exercise in the running workout. The exercise's own

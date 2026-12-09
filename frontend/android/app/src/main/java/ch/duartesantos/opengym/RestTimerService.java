@@ -22,13 +22,13 @@ import android.os.PowerManager;
 public class RestTimerService extends Service {
     // Up between onCreate and onDestroy: the workout card (WorkoutNotification) shares this
     // service's notification id and must not post over it while a rest is on.
-    private static volatile boolean alive;
+    private static volatile RestTimerService active;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private long endsAt;
+    private volatile long endsAt;
     private long totalMs;
     private long pausedLeft;
-    private boolean paused;
-    private boolean running;
+    private volatile boolean paused;
+    private volatile boolean running;
     private String pauseLabel = "Pause";
     private String resumeLabel = "Resume";
     private String minusLabel = "\u2212 15s";
@@ -57,13 +57,19 @@ public class RestTimerService extends Service {
     };
 
     static boolean isRunning() {
-        return alive;
+        return active != null;
+    }
+
+    /** The gym reminder checks this from its proximity-alert worker. */
+    static boolean isCounting(long now) {
+        RestTimerService service = active;
+        return service != null && service.running && !service.paused && service.endsAt > now;
     }
 
     @Override
     public void onCreate() {
         super.onCreate();
-        alive = true;
+        active = this;
         power = (PowerManager) getSystemService(POWER_SERVICE);
         screenOn = new BroadcastReceiver() {
             @Override
@@ -176,7 +182,7 @@ public class RestTimerService extends Service {
         }
         endsAt = 0;
         stopForegroundCompat();
-        alive = false;
+        active = null;
         // The rest is over (or skipped): the workout card takes the notification back.
         WorkoutNotification.post(getApplicationContext());
         super.onDestroy();

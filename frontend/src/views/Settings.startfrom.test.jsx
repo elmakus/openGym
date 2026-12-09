@@ -71,7 +71,7 @@ afterEach(() => {
 
 const mount = () => act(() => root.render(<Settings page="advanced" />))
 const row = () => [...host.querySelectorAll('.lrow')].find(r => r.textContent.includes('Planned sessions start from'))
-const choose = label => {
+const choose = (label, beforeClick) => {
   act(() => { row().click() })
   expect(sheet).toBeTypeOf('function')
   const box = document.createElement('div')
@@ -80,6 +80,7 @@ const choose = label => {
   act(() => sheetRoot.render(sheet(() => {})))
   const option = [...box.querySelectorAll('button.lrow')].find(b => b.querySelector('.lrow-t')?.textContent === label)
   expect(option).toBeTruthy()
+  beforeClick?.()
   act(() => { option.click() })
   act(() => sheetRoot.unmount())
   box.remove()
@@ -100,6 +101,17 @@ describe('Settings — planned sessions start from', () => {
     expect(row().textContent).toContain('Your last session')
     choose('Your plan')
     expect(mocks.S.startFrom).toBe('plan')
+  })
+
+  it('blocks an already-open progression choice during a live workout and permits a timer setting', () => {
+    mount()
+    choose('Your last session', () => { mocks.S.active = { id: 'live', entries: [] } })
+    expect(mocks.S.startFrom).toBeUndefined()
+    mount()
+    expect(row().tagName).not.toBe('BUTTON')
+    const overtime = host.querySelector('[aria-label="Keep timing after target"]')
+    act(() => overtime.click())
+    expect(mocks.S.timedSetOvertime).toBe(true)
   })
 
   it('shows the warm-up carry-over subtitle', () => {

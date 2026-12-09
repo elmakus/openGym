@@ -111,6 +111,7 @@ android {
         sideload.java.srcDirs += ['src/gms/java', 'src/ciq/java']
         if (project.hasProperty('personalFork')) {
             sideload.res.srcDir 'src/personal/res'
+            sideload.manifest.srcFile 'src/personal/AndroidManifest.xml'
         }
         play.java.srcDirs += ['src/gms/java', 'src/ciq/java']
         // openGym Offline answers "no watch, no Garmin, no packs, no updater" like F-Droid.

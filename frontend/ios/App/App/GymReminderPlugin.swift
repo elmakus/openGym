@@ -57,14 +57,15 @@ public class GymReminderPlugin: CAPPlugin, CAPBridgedPlugin {
     override public func load() {
         // A gym leave noticed while the app runs: the page hears of it at once (lib/forgotten-phone.js).
         NotificationCenter.default.addObserver(forName: GymReminderCenter.leftNotification, object: nil, queue: .main) { [weak self] note in
-            self?.notifyListeners("left", data: ["at": (note.userInfo?["at"] as? Double) ?? 0, "answer": ""], retainUntilConsumed: true)
+            self?.notifyListeners("left", data: ["at": (note.userInfo?["at"] as? Double) ?? 0,
+                                                "wid": (note.userInfo?["wid"] as? String) ?? "", "answer": ""], retainUntilConsumed: true)
         }
     }
 
     /// Forgotten workouts: when the phone last left a gym with a workout running. The answer to its
     /// notification comes through Capacitor's local-notifications handler (category og-left).
     @objc func left(_ call: CAPPluginCall) {
-        DispatchQueue.main.async { call.resolve(["at": self.center.leftAt, "answer": ""]) }
+        DispatchQueue.main.async { call.resolve(["at": self.center.leftAt, "wid": self.center.leftWid, "answer": ""]) }
     }
 
     private var center: GymReminderCenter { GymReminderCenter.shared }
@@ -83,6 +84,7 @@ public class GymReminderPlugin: CAPPlugin, CAPBridgedPlugin {
             "trainedOn": call.getString("trainedOn") ?? "",
             "quietOn": call.getString("quietOn") ?? "",
             "activeSince": call.getDouble("activeSince") ?? 0,
+            "activeWid": call.getString("activeWid") ?? "",
             "title": call.getString("title") ?? "",
             "body": call.getString("body") ?? "",
             // Forgotten workouts: ask when leaving a gym with a workout running, in the app's words.
@@ -446,26 +448,28 @@ final class GymReminderCenter: NSObject, CLLocationManagerDelegate {
     static let leftNotificationId = "3001"
     /// When the phone last walked out of a gym with a workout running (ms), 0 if never.
     var leftAt: Double { (store["leftAt"] as? NSNumber)?.doubleValue ?? 0 }
+    var leftWid: String { store["leftWid"] as? String ?? "" }
 
-    /// The page decides what follows (lib/forgotten-phone.js): it asks, and ends the workout after
-    /// its grace. The notification asks right away, with the og-left buttons the page registered
-    /// (Finish now / Keep going, both opening the app).
+    /// The page decides what to show (lib/forgotten-phone.js). The notification asks right away,
+    /// with the og-left buttons the page registered (Finish / Keep going, both opening the app).
     func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
         guard region.identifier.hasPrefix(GymReminderCenter.regionPrefix) else { return }
         let st = status
         let now = Date().timeIntervalSince1970 * 1000
         guard GymReminderRules.asksOnLeave(on: isOn, leaveGym: (st["leaveGym"] as? Bool) == true,
                                            activeSince: (st["activeSince"] as? NSNumber)?.doubleValue ?? 0, nowMs: now) else { return }
+        let wid = st["activeWid"] as? String ?? ""
         store["leftAt"] = now
+        store["leftWid"] = wid
         writeStore()
-        NotificationCenter.default.post(name: GymReminderCenter.leftNotification, object: nil, userInfo: ["at": now])
+        NotificationCenter.default.post(name: GymReminderCenter.leftNotification, object: nil, userInfo: ["at": now, "wid": wid])
         let content = UNMutableNotificationContent()
         let title = st["leftTitle"] as? String ?? ""
         content.title = title.isEmpty ? "Looks like you left the gym" : title
         content.body = st["leftBody"] as? String ?? ""
         content.sound = .default
         content.categoryIdentifier = "og-left"
-        content.userInfo = ["cap_extra": ["forgotten": true]]
+        content.userInfo = ["cap_extra": ["leftAt": now, "wid": wid]]
         var task: UIBackgroundTaskIdentifier = .invalid
         task = UIApplication.shared.beginBackgroundTask(withName: "gym-left") {
             UIApplication.shared.endBackgroundTask(task)

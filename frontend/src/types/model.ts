@@ -60,6 +60,8 @@ export interface Entry {
   /** What the session prescribed; older workouts have none. */
   target?: Partial<RoutineSlot> | null
   planned?: { policy?: string; [key: string]: unknown }
+  /** The first ordinary ADP row's ID, or null if there was no ordinary row. Absent on legacy entries. */
+  adpFirstSid?: string | null
   note?: string
   [key: string]: unknown
 }

@@ -3,6 +3,7 @@ import Icon from './Icon.jsx'
 import { useMemo } from 'react'
 import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
+import { PERSONAL_BUILD } from '../lib/personal-build.ts'
 import { startFlow, menuSheet } from '../sheets.jsx'
 import { t, tn, exerciseNameFor, exerciseNameClass } from '../lib/i18n.js'
 import { exCount, todayISO, DAYN, fmtDaysAgo } from '../lib/format.js'
@@ -27,7 +28,7 @@ export function startOrPreview(routineIds) {
   const ids = [].concat(routineIds || [])
   // #985: the last session ended before its routine did. Asked once per such session, then the
   // answer is remembered (S.leftoverSeen) and Start goes back to one tap.
-  const left = ids.length ? leftoversBefore(S(), todayISO(), ids) : null
+  const left = !PERSONAL_BUILD && ids.length ? leftoversBefore(S(), todayISO(), ids) : null
   if (left) return askLeftovers(left, ids)
   if (S().previewStart === true && ids.length) { previewSheet(ids); return }
   startFlow(ids)
@@ -67,7 +68,7 @@ function StartPicker({ close }) {
   const go = ids => { close(); startOrPreview(ids) }
   const nameOf = s => deriveSessionName(s.routines.map(r => r.name))
   const firstOpen = sessions.find(x => !x.done)
-  const left = leftoversBefore(st, today, firstOpen ? firstOpen.ids : [])
+  const left = !PERSONAL_BUILD && leftoversBefore(st, today, firstOpen ? firstOpen.ids : [])
   return <>
     <h3 style={{ marginBottom: 2 }}>{t('What are we training?')}</h3>
     <div className="muted small" style={{ marginBottom: 12 }}>
@@ -95,9 +96,9 @@ function StartPicker({ close }) {
           accessory="chevron" onClick={() => go([r.id])} />)}
       </div>
     </>}
-    <div className="list menu-list" style={{ marginBottom: 14 }}>
+    {!PERSONAL_BUILD && <div className="list menu-list" style={{ marginBottom: 14 }}>
       <Row icon="shuffle" title={t('Freestyle workout (pick as you go)')} accessory="chevron" onClick={() => { close(); startFlow([]) }} />
-    </div>
+    </div>}
     <Button variant="ghost" className="dim" onClick={close}>{t('Cancel')}</Button>
   </>
 }

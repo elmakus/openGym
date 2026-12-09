@@ -1,6 +1,7 @@
 import Icon from './Icon.jsx'
 import { BrandMark } from './BrandLogo.jsx'
 import { t } from '../lib/i18n.js'
+import { PERSONAL_BUILD } from '../lib/personal-build.ts'
 import { islandChips } from '../lib/live-glance.js'
 import { useState } from 'react'
 
@@ -194,7 +195,7 @@ export function GlanceNotification ({ view, live, now = Date.now(), stillSrc }) 
     : [view.sub, view.big, ...view.chips.map(c => c.t)].filter(Boolean).join(' · ')
   // Android's actions are words, every one of them (no icons in a notification's action row), so
   // Log set keeps its words there; the effort action says where the set stands, as on the phone.
-  const acts = resting ? [t('Pause'), '+ 15s', t('Skip')] : view.buttons.map(k => (k === 'restAdd' ? '+15 s' : k === 'pause' && view.paused ? st.tl?.['a.resume'] : k === 'effort' && st.cur?.tv?.effort ? st.cur.tv.effort : btnLabel(k, st.tl, live.attributes.labels)))
+  const acts = PERSONAL_BUILD ? [] : resting ? [t('Pause'), '+ 15s', t('Skip')] : view.buttons.map(k => (k === 'restAdd' ? '+15 s' : k === 'pause' && view.paused ? st.tl?.['a.resume'] : k === 'effort' && st.cur?.tv?.effort ? st.cur.tv.effort : btnLabel(k, st.tl, live.attributes.labels)))
   return <div className="gl-android" aria-hidden="true">
     <div className="gl-and-head">
       <Icon name="dumbbell" /><span>openGym</span>
@@ -215,6 +216,7 @@ export function GlanceNotification ({ view, live, now = Date.now(), stillSrc }) 
 /** The buttons of a surface as words, in the order it draws them (the preview's spoken label). */
 export function buttonWords (view, live, surface) {
   const st = live.state
+  if (PERSONAL_BUILD && surface === 'android') return []
   if (surface === 'android' && (view.phase === 'rest' || view.phase === 'switch')) return [t('Pause'), '+ 15s', t('Skip')]
   const steps = (view.steps || []).flatMap(x => [st.tl?.['a.' + x.f + 'Down'], st.tl?.['a.' + x.f + 'Up']])
   const list = view.buttons.filter(k => k !== 'log' && k !== 'finish').concat(view.buttons.filter(k => k === 'log' || k === 'finish'))

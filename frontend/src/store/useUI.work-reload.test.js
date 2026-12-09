@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { PERSONAL_BUILD } from '../lib/personal-build.ts'
 // A reload or the app being killed mid-hold (a timed set, a plank) used to drop the bar and the
 // seconds with it. The hold is kept with the set it belongs to, carries on after the reload, and
 // one that ended while the app was away is written to its set as held to the end.
@@ -20,7 +21,7 @@ beforeEach(() => {
   original = useStore.getState().S
   useStore.setState({ S: { ...original, sound: true, active: { id: 'a', entries: [
     { id: 'squat', sets: [{ w: 100, r: 5 }] },
-    { id: 'plank', sets: [{ sec: 45 }, { sec: 45 }] },
+    { id: 'plank', target: { mode: 'time', restSec: 120 }, sets: [{ sec: 45 }, { sec: 45 }] },
   ] } } })
   useUI.setState({ timer: null, work: null })
   localStorage.clear()
@@ -65,15 +66,50 @@ describe('a hold across a reload', () => {
     useUI.getState().bindWork(wk => { expect(wk.owner).toEqual(owner); return handler })
     vi.advanceTimersByTime(10_000)
     useUI.getState().finishWorkEarly()
-    expect(handler).toHaveBeenCalledWith(15)
+    expect(handler).toHaveBeenCalledWith(15, { endedAt: Date.now() })
     expect(plankSet().done).toBeUndefined()   // the screen's handler ticks it, not the fallback
   })
 
+  it('does not complete a restored hold during the last fraction of a second', () => {
+    const endsAt = Date.now() + 400
+    localStorage.setItem(WORK_KEY, JSON.stringify({ endsAt, total: 45, label: 'Plank', owner }))
+    expect(restoreWork()).toBe(true)
+    expect(useUI.getState().work.left).toBe(1)
+    expect(plankSet().done).not.toBe(true)
+    vi.advanceTimersByTime(399)
+    expect(plankSet().done).not.toBe(true)
+    vi.advanceTimersByTime(1)
+    expect(useUI.getState().work).toBeNull()
+    expect(plankSet()).toMatchObject({ done: true, sec: 45, at: endsAt })
+  })
+
   it('one that ended while the app was away is written as held to the end', () => {
-    localStorage.setItem(WORK_KEY, JSON.stringify({ endsAt: Date.now() - 5_000, total: 45, label: 'Plank', overtime: false, owner }))
+    const endsAt = Date.now() - 5_000
+    localStorage.setItem(WORK_KEY, JSON.stringify({ endsAt, total: 45, label: 'Plank', overtime: false, owner }))
     expect(restoreWork()).toBe(true)
     expect(useUI.getState().work).toBeNull()
-    expect(plankSet()).toMatchObject({ sec: 45, done: true })
+    expect(plankSet()).toMatchObject({ sec: 45, done: true, at: endsAt })
+    if (PERSONAL_BUILD) expect(plankSet().restPlan).toEqual({ at: endsAt, sec: 120 })
+    else expect(plankSet().restPlan).toBeUndefined()
+    expect(saved()).toBeNull()
+  })
+
+  it('restores the hold fact without inventing a rest plan when its target is absent', () => {
+    useStore.getState().update(s => { delete s.active.entries[1].target }, false)
+    const endsAt = Date.now() - 5000
+    localStorage.setItem(WORK_KEY, JSON.stringify({ endsAt, total: 45, label: 'Plank', owner }))
+    expect(restoreWork()).toBe(true)
+    expect(plankSet()).toMatchObject({ sec: 45, done: true, at: endsAt })
+    expect(plankSet().restPlan).toBeUndefined()
+  })
+
+  it('restores a later hold according to the build’s sequential policy', () => {
+    const nextOwner = { ...owner, i: 1 }
+    localStorage.setItem(WORK_KEY, JSON.stringify({ endsAt: Date.now() - 5_000, total: 45, label: 'Plank', owner: nextOwner }))
+    restoreWork()
+    const restored = useStore.getState().S.active.entries[1].sets[1]
+    if (PERSONAL_BUILD) expect(restored).toEqual({ sec: 45 })
+    else expect(restored).toMatchObject({ sec: 45, done: true, at: Date.now() - 5000 })
     expect(saved()).toBeNull()
   })
 

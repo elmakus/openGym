@@ -69,6 +69,18 @@ describe('closing the saved-workout editor', () => {
     expect(navigated).toEqual(['/history', '/history'])
   })
 
+  it('a stale empty-editor Delete confirmation leaves the live session and history intact', () => {
+    useStore.getState().update(s => { s.active.entries[0].sets[0].done = false })
+    saveWorkoutEdits()
+    const confirm = renderTop()
+    const live = { id: 'live', entries: [] }
+    act(() => useStore.setState(s => ({ S: { ...s.S, active: live } })))
+    act(() => button(confirm, 'Delete workout').click())
+    expect(useStore.getState().S.active).toEqual(live)
+    expect(useStore.getState().S.workouts).toEqual([saved()])
+    expect(navigated).toEqual([])
+  })
+
   it('after a prompt was answered, the next close asks afresh', () => {
     exitWorkoutEdit()
     const h = renderTop()

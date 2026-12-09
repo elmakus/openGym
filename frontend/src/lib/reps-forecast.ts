@@ -6,7 +6,7 @@ import { usesBands, setBandsOf } from './bands.js'
 import { dbLoadFor, entryAs, entryDbLoad, isBellEx } from './dumbbells.js'
 import { canonicalExId, exerciseOf, isAssisted, isBuiltinEx, isLoadedEq } from './exercises.js'
 import { adpOverridden, entryExcluded, isBw, isPerSide, repStep, sideReps, workoutAt } from './history.js'
-import { isSideSet, isWarmupRow, modeForSet } from './workout-model.js'
+import { isSideSet, isWarmupRow, modeForSet, adpStructuralFirst } from './workout-model.js'
 import { estimateRepsAtLoad, nuzzoFraction } from './nuzzo.ts'
 import type { Entry, RoutineSlot, SetRow, State, Workout } from '../types/model.ts'
 
@@ -133,7 +133,9 @@ function observations(S: State, { active, ex, id, ordinal, mode, at, meaning }: 
     const oldMeaning = entryDbLoad(old)
     if (oldMeaning !== meaning && (oldMeaning === 'as' || meaning === 'as')) continue
     const rows = ordinaryRows(entryAs(old, meaning))
-    const prior = (forOpening && rows.find(row => row.adpAnchor === true && row.done === true)) || rows[ordinal]
+    const prior = forOpening && Object.hasOwn(old, 'adpFirstSid')
+      ? adpStructuralFirst({ ...old, sets: rows })
+      : (forOpening && rows.find(row => row.adpAnchor === true && row.done === true)) || rows[ordinal]
     if (!prior || isSideSet(prior) !== !!side) continue
     if (typeof w.end === 'number' && w.end > at) continue
     const sides = prior.sides

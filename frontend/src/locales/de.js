@@ -1,5 +1,12 @@
 // German UI strings. Keys are the English source strings (see lib/i18n.js).
 export default {
+  'Planned rest': 'Geplante Satzpause',
+  'Actual interval': 'Tatsächlicher Abstand',
+  'Difference': 'Differenz',
+  'Unknown': 'Unbekannt',
+  'Actual intervals include the next set’s execution.': 'Der tatsächliche Abstand schließt die Ausführung des nächsten Satzes ein.',
+  'You cannot complete a set with 0 repetitions. If you did not perform any repetitions, leave the set incomplete.': 'Du kannst keinen Satz mit 0 Wiederholungen abschließen. Wenn du keine Wiederholung gemacht hast, lass den Satz offen.',
+  'Enter repetitions before completing the set.': 'Gib die Wiederholungen ein, bevor du den Satz abschließt.',
   "Exercise technique": "Übungstechnik",
   "Structure locked": "Struktur gesperrt",
   "Structure unlocked": "Struktur entsperrt",
@@ -5629,6 +5636,9 @@ export default {
   "Still training?": "Trainierst du noch?",
   "No set for {0} minutes. If you’re done, I’ll wrap it up in {1} minutes, ending at your last set.": "Seit {0} Min. kein Satz. Wenn du fertig bist, schließe ich es in {1} Min. ab, mit Ende bei deinem letzten Satz.",
   "Looks like you left the gym": "Sieht aus, als hättest du das Gym verlassen",
+  "Remind me when I leave the gym": "Beim Verlassen des Gyms erinnern",
+  "No set for {0} minutes.": "Seit {0} Minuten keinen Satz erfasst.",
+  "Your workout is still running.": "Dein Training läuft noch.",
   "Finish the workout now? Otherwise it ends by itself in {0} minutes.": "Training jetzt beenden? Sonst endet es in {0} Min. von selbst.",
   "Keep going": "Weitermachen",
   "Finish now": "Jetzt beenden",

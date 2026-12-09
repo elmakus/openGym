@@ -111,8 +111,12 @@ test('PUT /api/data: an older app\'s push does not wipe the records, and its del
   const get = async () => (await fetch(`${base}/api/data`, { headers })).json();
 
   // the RC app pushes a delete it stamped itself
-  let r = await put({ state: { _ts: 1, workouts: [{ id: 'w2', d: '2026-10-02', start: 3, end: 4 }], routines: [], deleted: { workouts: { w1: 1000 } } }, stamped: true });
+  const entry = { id: '0025', adpFirstSid: 'first', planned: { policy: 'adp' },
+    sets: [{ sid: 'first', done: false }, { sid: 'later', w: 55, r: 14, done: true }] };
+  const workout = { id: 'w2', d: '2026-10-02', start: 3, end: 4, entries: [entry] };
+  let r = await put({ state: { _ts: 1, workouts: [workout], routines: [], deleted: { workouts: { w1: 1000 } } }, stamped: true });
   assert.equal(r.status, 200);
+  assert.deepEqual((await get()).state.workouts[0].entries, [entry]);
   // an older app, which read rev 1, pushes its copy without the records and with w2 deleted
   r = await put({ state: { _ts: 2, workouts: [], routines: [] }, baseRev: 1 });
   assert.equal(r.status, 200);
@@ -176,11 +180,11 @@ test('a set taken out of the middle is not guessed at, and the app\'s own pushes
 
 test('an unstamped ADP reorder matches repeated exercise occurrences by surviving SID', () => {
   const cur = stored();
-  const first = { id: '0017', planned: { policy: 'adp', adpGoal: null }, sets: [
+  const first = { id: '0017', adpFirstSid: 'z', planned: { policy: 'adp', adpGoal: null }, sets: [
     { sid: 'z', w: 0, r: 8, done: true, adpAnchor: true, adpZero: true },
     { sid: 'p', w: 20, r: 8, done: true },
   ] };
-  const second = { id: '0017', planned: { policy: 'adp', adpGoal: { min: 0, max: 2 } }, sets: [
+  const second = { id: '0017', adpFirstSid: 'other', planned: { policy: 'adp', adpGoal: { min: 0, max: 2 } }, sets: [
     { sid: 'other', w: 30, r: 8, done: true },
   ] };
   cur.workouts[0].entries = [first, second];
@@ -336,6 +340,28 @@ test('current token: a stale R tick alongside a fresh L tick recovers only L', (
   assert.equal(next.workouts[0].adpDeferred, undefined);
 });
 
+test('an over-read stale limb cannot replace the original rest or lend it to a mixed pair', () => {
+  const L = { w: 20, r: 8, done: true, at: NOW };
+  const R = { w: 20, r: 8, done: true, at: NOW + 30, eat: NOW + 20 };
+  const row = { sid: 'pair', done: true, at: R.at, sides: { L, R }, restPlan: { at: R.at, sec: 120 } };
+  const cur = { workouts: [{ id: 'w', entries: [{ id: 'curl', planned: { policy: 'adp' }, sets: [row] }] }] };
+  const put = mixed => {
+    const next = clone(cur);
+    const sent = next.workouts[0].entries[0].sets[0];
+    sent.sides.R.at = NOW + 10;
+    delete sent.sides.R.eat;
+    if (mixed) sent.sides.L.at = NOW + 50;
+    sent.restPlan = { at: mixed ? NOW + 50 : NOW + 10, sec: 45 };
+    stampPut(cur, next, { overRead: true, now: NOW + 60 });
+    return next.workouts[0].entries[0].sets[0];
+  };
+  assert.deepEqual(put(false).restPlan, { at: R.at, sec: 120 });
+  const mixed = put(true);
+  assert.equal(mixed.sides.R.at, R.at);
+  assert.equal(mixed.sides.L.at, NOW + 50);
+  assert.equal(mixed.restPlan, undefined);
+});
+
 test('current token: an R edit preserves the untouched L evidence and native fields', () => {
   const left = { w: 0, r: 8, done: true, at: NOW + 40, eat: NOW + 20, adpZero: true, nativeFuture: { n: 1 } };
   const right = { w: 0, r: 7, done: true, at: NOW, adpZero: true, rir: 0, eat: NOW };
@@ -382,7 +408,7 @@ for (const echo of [false, true]) test(`a token keeps the whole logged exercise 
   cur.exUnit = { lift: { unit: 'lb' } };
   const later = { id: '0043', sets: [{ sid: 'later', w: 50, r: 6, done: true }] };
   const open = { sid: 'pending', w: null, r: null, done: false };
-  const gap = { id: 'lift', position: 1, adpUnit: 'kg', planned: { policy: 'adp', weight: 20.4117, inc: 2.5 },
+  const gap = { id: 'lift', position: 1, adpUnit: 'kg', adpFirstSid: 'pending', planned: { policy: 'adp', weight: 20.4117, inc: 2.5 },
     sets: [{ sid: 'issued', phase: 'warmup', capturedTag: 'keep', done: false }, open] };
   const trailing = { id: 'curl', position: 2, planned: { policy: 'adp' }, sets: [{ sid: 'curl', done: false }] };
   const removed = { id: '0043', removed: true, sets: [{ sid: 'deleted' }] };
@@ -398,7 +424,7 @@ for (const echo of [false, true]) test(`a token keeps the whole logged exercise 
   else delete w.adpDeferred;
   const report = {};
   stampPut(cur, next, { overRead: true, stamped: false, now: NOW, report });
-  assert.deepEqual(w.entries, [later, added, { id: 'lift', note: 'native edit', planned: { policy: 'adp', weight: 45, inc: 5 },
+  assert.deepEqual(w.entries, [later, added, { id: 'lift', note: 'native edit', adpFirstSid: 'pending', planned: { policy: 'adp', weight: 45, inc: 5 },
     sets: [{ ...fact, phase: 'warmup', capturedTag: 'keep' }, open, extra] }]);
   assert.deepEqual(w.adpDeferred, [{ ...trailing, position: 3 }, removed]);
   assert.equal(w._f.entries, w._f.adpDeferred);

@@ -3,6 +3,7 @@
 // and would quietly stay English. modules.js keeps the same English, which the settings search
 // matches on; modules-copy.test.js holds the two together.
 import { t } from './i18n.js'
+import { PERSONAL_BUILD } from './personal-build.ts'
 
 export const moduleCopy = () => ({
   effort: [t('Effort'), t('Rate each set in RIR or RPE, and see in Stats how hard you really push.')],
@@ -15,7 +16,7 @@ export const moduleCopy = () => ({
   health: [t('Health'), t('Apple Health or Health Connect, heart rate and recovery tips.')],
   motivation: [t('Motivation'), t('Streaks, challenges, badges, recaps and your year in openGym.')],
   coach: [t('AI Coach'), t('Reviews your training and suggests changes. You still say yes or no.')],
-  integrations: [t('Integrations'), t('Webhooks for Home Assistant and friends, and the MCP server.')],
+  integrations: [t('Integrations'), PERSONAL_BUILD ? t('Webhooks') : t('Webhooks for Home Assistant and friends, and the MCP server.')],
   community: [t('Community'), t('Exercises, plans and sounds people on your server shared, and a way to share yours.')],
   seasonal: [t('Seasonal themes'), t('Halloween and friends, little extras for the time of year. All optional.')],
 })
@@ -29,5 +30,5 @@ export const groupCopy = () => ({
 export const presetCopy = () => ({
   training: [t('Just training'), t('Log, plan, progress. Nothing else on the screen.')],
   body: [t('Training and body'), t('Plus weigh-ins, measurements, photos and your health apps.')],
-  all: [t('Everything'), t('Streaks, the Coach, themes, the lot.')],
+  all: [t('Everything'), PERSONAL_BUILD ? undefined : t('Streaks, the Coach, themes, the lot.')],
 })

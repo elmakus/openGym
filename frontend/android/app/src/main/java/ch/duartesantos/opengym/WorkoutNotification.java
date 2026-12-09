@@ -35,13 +35,18 @@ final class WorkoutNotification {
     private static final String K_ATTRS = "attributes";
     private static final String K_STATE = "state";
     private static final String K_EVENTS = "events";
-    private static final Object LOCK = new Object();
+    static final Object LOCK = new Object();
     private static final int FLAGS = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
     // The extra Notification.Builder#setRequestPromotedOngoing sets (Android 16 QPR2). compileSdk 36
     // does not have the method yet; the system reads the extra on every Android 16.
     private static final String EXTRA_PROMOTE = "android.requestPromotedOngoing";
 
     private WorkoutNotification() {}
+
+    // Personal logging happens on the workout screen; keep the ongoing countdown and open intent.
+    static boolean actionsEnabled() {
+        return !"personal".equals(BuildConfig.CHANNEL);
+    }
 
     static SharedPreferences prefs(Context ctx) {
         return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -247,7 +252,7 @@ final class WorkoutNotification {
         // The chip's own text: a rest counts down in it by itself, a set shows how far along you are.
         if (!resting) chip(b, WorkoutCard.chipText(state.optInt("done", 0), state.optInt("total", 0)));
         String wid = wid(attrs);
-        if (cur != null) {
+        if (actionsEnabled() && cur != null) {
             String setSid = WorkoutCard.sid(cur);
             b.addAction(action(ctx, WorkoutCardReceiver.LOG, wid, WorkoutCard.key(cur), setSid, WorkoutCard.adpRevision(cur), WorkoutCard.label(attrs, "done", "Log set"), 61));
             if (resting) b.addAction(action(ctx, WorkoutCardReceiver.SKIP, wid, WorkoutCard.key(cur), setSid, null, WorkoutCard.label(attrs, "skipRest", "Skip rest"), 62));
@@ -306,9 +311,11 @@ final class WorkoutNotification {
         boolean resting = WorkoutCard.resting(state, now);
         int code = 64;
         // Android lists the actions in order: the primary (Log set) first.
-        for (String k : WorkoutCard.buttons(state, now, 3)) {
-            Notification.Action a = layoutAction(ctx, attrs, state, k, wid, cur, resting, code++);
-            if (a != null) b.addAction(a);
+        if (actionsEnabled()) {
+            for (String k : WorkoutCard.buttons(state, now, 3)) {
+                Notification.Action a = layoutAction(ctx, attrs, state, k, wid, cur, resting, code++);
+                if (a != null) b.addAction(a);
+            }
         }
         return b.build();
     }
@@ -352,9 +359,9 @@ final class WorkoutNotification {
                 return t.isEmpty() ? null : new Notification.Action.Builder(null, t, rowAction(ctx, code, i)).build();
             }
             case "finish": {
-                if (title.isEmpty()) return null;
+                if (title.isEmpty() || wid.isEmpty()) return null;
                 Intent i = new Intent(ctx, MainActivity.class).setAction(Intent.ACTION_VIEW)
-                        .setData(Uri.parse("opengym://start?do=finish"))
+                        .setData(Uri.parse("opengym://start?do=finish").buildUpon().appendQueryParameter("wid", wid).build())
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 return new Notification.Action.Builder(null, title, PendingIntent.getActivity(ctx, code, i, FLAGS)).build();
             }
@@ -408,9 +415,11 @@ final class WorkoutNotification {
         } else {
             b.setProgress(total, Math.min(gone, total), false);
         }
-        b.addAction(new Notification.Action.Builder(null, paused ? resume : pause, RestAlert.control(ctx, RestAlert.ACTION_PAUSE, 51)).build());
-        b.addAction(new Notification.Action.Builder(null, plus, RestAlert.control(ctx, RestAlert.ACTION_PLUS, 53)).build());
-        b.addAction(new Notification.Action.Builder(null, skip, RestAlert.control(ctx, RestAlert.ACTION_SKIP, 54)).build());
+        if (actionsEnabled()) {
+            b.addAction(new Notification.Action.Builder(null, paused ? resume : pause, RestAlert.control(ctx, RestAlert.ACTION_PAUSE, 51)).build());
+            b.addAction(new Notification.Action.Builder(null, plus, RestAlert.control(ctx, RestAlert.ACTION_PLUS, 53)).build());
+            b.addAction(new Notification.Action.Builder(null, skip, RestAlert.control(ctx, RestAlert.ACTION_SKIP, 54)).build());
+        }
         return b.build();
     }
 
