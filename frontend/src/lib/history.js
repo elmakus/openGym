@@ -11,7 +11,7 @@ import { isCardio, isHold, isDistanceEx, isOneLimb, isBodyweightEq, isAssisted, 
 import { barWeightFor } from './bar.js'
 import { phaseForSet, modeForSet, modeForEntry, isWarmupRow, isFailureSet, isDropSet, isRestPauseSet, normalizeMode, completedVolumeOf, hasCompletedWork, nextDropWeight, splitBurstReps, splitClusterReps, makeSideSet, isSideSet, syncSideAggregate, WEIGHT_ORIGIN_MANUAL, dropsOf, clustersOf, setType } from './workout-model.js'
 import { backoffAt, backoffStepOf, backoffWeights } from './backoff.js'
-import { dbLoadOf, bellsIn, volumeFactor, historyAs, ownedFloor } from './dumbbells.js'
+import { dbLoadOf, bellsIn, volumeFactor, historyAs, ownedFloor, ownedCeil } from './dumbbells.js'
 import { isRungRow, rungWeight } from './warmup-snap.js'
 import { bodyLoadOf, bodyweightFor, countsBodyweight } from './bw-load.js'
 const objectOf = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
@@ -805,6 +805,7 @@ function buildWorkSets(S, cfg, options = {}) {
   }
   const conf = (S.exWeights || {})[cfg.id]
   const shared = options.shared && isPerSide(cfg)
+  const configuredAssistance = isAssisted(cfg) && Array.isArray(options.step)
   for (let i = 0; i < n; i++) {
     const prev = prevAt(i)
     const usable = prev && prev.r > 0 ? prev : null
@@ -843,8 +844,20 @@ function buildWorkSets(S, cfg, options = {}) {
     // each seeded with half the total reps at the same weight. When "last time" was itself a
     // per-side set, carry its reps when the plan does not own them. Only native independent
     // logging carries unequal past loads into a new draft.
-    if (isPerSide(cfg)) sets.push(usable && isSideSet(usable) ? seedSideFromLast(row, usable, planReps, shared) : makeSideSet(row))
-    else sets.push(row)
+    let seeded = isPerSide(cfg)
+      ? (usable && isSideSet(usable) ? seedSideFromLast(row, usable, planReps, shared) : makeSideSet(row))
+      : row
+    // A listed zero is a valid opening only when the historical seed actually proved it.
+    const proven = old => old?.done === true && old.w === 0 && old.adpZero === true && old.adpUnverified !== true
+    if (configuredAssistance && w === 0 && prior?.r > 0) {
+      if (isSideSet(seeded) && isSideSet(prior) && proven(prior.sides.L) && proven(prior.sides.R)
+        && seeded.sides.L.w === 0 && seeded.sides.R.w === 0) {
+        seeded = syncSideAggregate({ ...seeded, sides: {
+          L: { ...seeded.sides.L, adpZero: true }, R: { ...seeded.sides.R, adpZero: true },
+        } })
+      } else if (!isSideSet(seeded) && !isSideSet(prior) && proven(prior)) seeded.adpZero = true
+    }
+    sets.push(seeded)
   }
   return sets
 }
@@ -1209,6 +1222,7 @@ export function cascadeWeight(rows, from, value, side, backoffStep = 0, opts = {
     if (value == null) delete out.w
     else out.w = stepDown ? backoffAt(value, k, backoffStep) : value
     if (out.w !== 0 || row.w !== 0) { delete out.adpZero; delete out.adpZeroIntent }
+    if (opts?.assistanceZero === true && out.w === 0) out.adpZero = true
     return out
   }
   const setSideWeight = (row, key) => {
@@ -1280,13 +1294,18 @@ const rungDown = (x, step) => (typeof step === 'function' ? step(x) : Array.isAr
 // part of your body weight, so less load is harder, and halving it made the warm-up harder than
 // the work sets. Its warm-ups give MORE help instead: the first at 1.5× the work weight, each
 // next one halving what is left down to it, rounded UP to the step (a notch more help is still a
-// warm-up). `from` is the warm-up before it, 0 for the first. The step is never a dumbbell list
-// here (ownedWeightsFor), but should one arrive the rung is kept as is rather than snapped down.
-function assistedRung(from, to, step) {
-  const top = from > 0 ? from : 2 * to
-  if (!(top > to)) return to
-  const x = to + (top - to) / 2
-  if (Array.isArray(step) || typeof step === 'function') return x
+// warm-up). `from` is the warm-up before it, 0 for the first. A configured assistance
+// stack rounds upward, clamped to the most assistance actually available.
+function assistedRung(from, to, step, rung = null) {
+  const own = Array.isArray(step) && isRungRow(rung)
+  // A saved percentage selects a point on the same native inverse ramp.
+  // 50% gives the ordinary first rung (1.5 times the working assistance).
+  const top = !own && from > 0 ? from : to > 0 ? 2 * to : Array.isArray(step) ? (step.find(w => w > 0) ?? 0) : 0
+  if (!(top > to)) return Array.isArray(step) ? ownedCeil(step, to) : to
+  const share = own ? (rung.wb ? 0 : Math.max(0, Math.min(100, rung.wp))) / 100 : 0.5
+  const x = to + (top - to) * (1 - share)
+  if (Array.isArray(step)) return ownedCeil(step, x) ?? (step.at(-1) >= to ? step.at(-1) : null)
+  if (typeof step === 'function') return x
   return Math.max(to, Math.round(Math.ceil(x / step - 1e-9) * step * 1000) / 1000)   // 1e-9: 37.5 / 2.5 must stay 15, not 16
 }
 
@@ -1296,25 +1315,35 @@ export function rerampWarmups(rows, step = 2.5, floor = 0, assisted = false, kee
   const firstWork = rows.findIndex(x => !isWarmupRow(x))
   if (firstWork <= 0) return rows
   const target = rows[firstWork].w || 0
-  if (!(target > 0)) return rows
+  const configured = assisted && Array.isArray(step)
+  const hasLoad = target > 0 || (configured && target === 0 && rows[firstWork].adpZero === true)
+  if (!hasLoad && !configured) return rows
   const out = rows.slice()
   let from = 0
   for (let i = 0; i < firstWork; i++) {
     if (keep(out[i])) { from = out[i].w || 0; continue }
     // A rung of a generated or saved block (lib/warmup-ramp.js) keeps its own share of the work
     // weight instead of halving the gap: 60% stays 60% of whatever the work set now weighs.
-    const w = isRungRow(out[i]) && !assisted
+    const w = !hasLoad ? null : isRungRow(out[i]) && !assisted
       ? rungWeight(out[i], target, step, floor)
       : assisted
-      ? assistedRung(from, target, step)
+      ? assistedRung(from, target, step, out[i])
       : target > from
         ? Math.min(target, Math.max(0, floor, rungDown(from + (target - from) / 2, step)))
         : target
     // A per-side warm-up ramps the same bar for both limbs: set each side's weight and resync
     // the aggregate, so the L/R rows and the row's own `w` agree. A straight row sets `w` alone.
+    const setLoad = row => {
+      const next = { ...row, w: configured ? w ?? 0 : w }
+      if (configured) {
+        if (w === 0 && hasLoad && step.includes(0)) next.adpZero = true
+        else delete next.adpZero
+      }
+      return next
+    }
     out[i] = isSideSet(out[i])
-      ? syncSideAggregate({ ...out[i], sides: { L: { ...out[i].sides.L, w }, R: { ...out[i].sides.R, w } } })
-      : { ...out[i], w }
+      ? syncSideAggregate({ ...out[i], sides: { L: setLoad(out[i].sides.L), R: setLoad(out[i].sides.R) } })
+      : setLoad(out[i])
     from = w
   }
   return out
@@ -1338,7 +1367,10 @@ export function insertWarmupRow(rows, mode, target, step = 2.5, floor = 0) {
   const rampTo = to => {
     const from = prev ? (prev.w || 0) : 0
     // Nothing to ramp toward: bodyweight, cardio, a timed hold with no load.
-    if (!(to > 0)) return 0
+    if (!(to > 0)) {
+      if (isAssisted(target) && Array.isArray(step) && work?.adpZero === true) return assistedRung(from, 0, step)
+      return 0
+    }
     if (isAssisted(target)) return assistedRung(from, to, step)
     // Already at or past the work weight — which happens when a warm-up was edited by hand
     // above it. Returning `from` here handed the next warm-up that same too-heavy number and
@@ -1380,7 +1412,16 @@ export function insertWarmupRow(rows, mode, target, step = 2.5, floor = 0) {
   // even target), so makeSideSet halves it the same way a work row is split; both sides share
   // the ramped weight. Only reps-mode warm-ups split — a timed hold or a cardio warm-up is not
   // per-side. makeSideSet spreads the row, so `phase`/`warmup` carry onto the side set.
-  const warmRow = mode === 'reps' && isPerSide(target) ? makeSideSet(warm) : warm
+  if (mode === 'reps' && isAssisted(target) && Array.isArray(step)) {
+    if (warm.w === 0 && work?.adpZero === true && step.includes(0)) warm.adpZero = true
+    if (warm.w == null) warm.w = 0
+  }
+  let warmRow = mode === 'reps' && isPerSide(target) ? makeSideSet(warm) : warm
+  if (isSideSet(warmRow) && warm.adpZero === true) {
+    warmRow = syncSideAggregate({ ...warmRow, sides: {
+      L: { ...warmRow.sides.L, adpZero: true }, R: { ...warmRow.sides.R, adpZero: true },
+    } })
+  }
   const next = rows.slice()
   next.splice(at, 0, warmRow)
   return next

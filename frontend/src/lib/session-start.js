@@ -3,12 +3,12 @@
 // to identical entries, or the two paths drift apart the first time a prescription rule changes.
 // Imports both history.js and progression.js (which itself imports history.js); nothing in
 // either imports this file, so there is no cycle.
-import { buildSets, applyIntensifierPlan, modeOf, barFloor, isBw, isPerSide, lastEntryFor, insertWarmupRow, bandClimbReps } from './history.js'
+import { buildSets, applyIntensifierPlan, modeOf, barFloor, isBw, isPerSide, lastEntryFor, insertWarmupRow, rerampWarmups, bandClimbReps } from './history.js'
 import { isWarmupRow, isSideSet, syncSideAggregate, isLiveSession } from './workout-model.js'
 import { nextPrescription, applyPrescription, defaultIncrement, weightIncrement, plannedOf, deloadTo, DELOAD_FACTOR, sessionsFor, policyFor, profileRule, adpHistoryView, adpAliasHistory, adpSupported, adpOpeningLimit, adpFactualBaseline } from './progression.js'
 import { dropGrid } from './plates.js'
 import { backoffStepOf, applyBackoff } from './backoff.js'
-import { dbLoadFor, historyAs, ownedFloor, ownedWeightsFor, rowsOnOwned, withMeaning } from './dumbbells.js'
+import { dbLoadFor, historyAs, ownedFloor, ownedCeil, ownedWeightsFor, assistanceWeights, rowsOnOwned, withMeaning } from './dumbbells.js'
 import { isAssisted } from './exercises.js'
 import { sessionHistory } from './backfill.js'
 import { programmeSlot, pctWeight, programmeStatus } from './programmes.js'
@@ -173,7 +173,15 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   const fromLast = !noProg && policyKind === 'off' && !slot && startsFromLast(st)
   // Warm-ups ramp over the dumbbells you own when the profile lists them (issue #376): a rung
   // lands on the heaviest bell under it, never on a weight in between that no rack holds.
-  const ramp = (modeOf(cfg) === 'reps' && ownedWeightsFor(st, cfg)) || step
+  const assistance = modeOf(cfg) === 'reps' ? assistanceWeights(st, cfg, adpOpeningLimit(st, cfg)) : null
+  const ramp = assistance ?? ((modeOf(cfg) === 'reps' && ownedWeightsFor(st, cfg)) || step)
+  if (assistance && plan.weight != null) {
+    const weight = ownedCeil(assistance, plan.weight)
+    if (weight == null) {
+      const { weight: _, ...rest } = plan
+      plan = { ...rest, why: ['No suitable weight is available.'] }
+    } else plan = { ...plan, weight }
+  }
   // Back-off sets step down from the top set by the exercise's own step (lib/backoff.js).
   const backoffStep = modeOf(cfg) === 'reps' && backoffStepOf(cfg, st.unit) ? step : 0
   // Warm-ups carried from the last session ("Your last session") are final: they go in front
@@ -191,17 +199,19 @@ function planEntry(stored, cfg, routine, { noProg = false, first } = {}) {
   // On the gym's own bells or stack: history or the confirmed weight may hold a load this rack lacks.
   // ADP's directional solver already chose a legal move or a deliberate hold.
   const decided = plan.policy === 'adp' && ['up', 'hold'].includes(plan.kind)
-  const owned = modeOf(cfg) === 'reps' && !decided ? ownedWeightsFor(st, cfg) : null
+  const owned = modeOf(cfg) === 'reps' && !decided && !isAssisted(cfg) ? ownedWeightsFor(st, cfg) : null
   // With no eligible ADP anchor, another set's load or the global remembered
   // load is not a baseline. Open at the plan's own numbers for manual entry.
-  const manual = plan.policy === 'adp' && plan.weight == null && (plan.kind === 'first' || compatibleDeload || limit < Infinity)
+  const manual = plan.policy === 'adp' && plan.weight == null && (plan.kind === 'first' || compatibleDeload || limit < Infinity || assistance != null)
   const seed = manual ? { ...st, workouts: [], exWeights: {} } : st
   const openingCfg = manual && cfg.weight > 0 ? { ...rowCfg, weight: 0 } : rowCfg
-  const built = rowsOnOwned(applyPrescription(buildSets(seed, warmCarry || block ? { ...openingCfg, warmupSets: 0 } : openingCfg, buildOpts), plan, ramp, barFloor(st, cfg.id), isAssisted(cfg)), owned)
+  const prescribed = applyPrescription(buildSets(seed, warmCarry || block ? { ...openingCfg, warmupSets: 0 } : openingCfg, buildOpts), plan, ramp, barFloor(st, cfg.id), isAssisted(cfg))
+  const built = assistance == null ? rowsOnOwned(prescribed, owned)
+    : rerampWarmups(rowsOnOwned(prescribed, assistance, true), ramp, barFloor(st, cfg.id), true)
   const rows = backoffStep ? applyBackoff(built, backoffStep) : built
   const shaped = applyIntensifierPlan(rows, cfg, dropGrid(st, cfg))
   const sets = warmCarry ? withCarriedWarmups(shaped, warmCarry, modeOf(cfg), cfg, ramp, barFloor(st, cfg.id), shared)
-    : block ? withWarmupBlock(st, cfg, shaped, { grid: dropGrid(st, cfg), floor: barFloor(st, cfg.id), unit: st.unit })
+    : block ? withWarmupBlock(st, cfg, shaped, { grid: dropGrid(st, cfg), floor: barFloor(st, cfg.id), unit: st.unit, assistance })
       : shaped
   // `preType` is the routine editor's memory of the slot before a routine type (lib/circuit.js), not a target.
   const { preType: _preType, rirMin: _rirMin, rirMax: _rirMax, ...target } = cfg
@@ -333,11 +343,15 @@ function freestyleEntry(st, id, cfg) {
   const past = sessionHistory(st)
   // Freestyle stamps the meaning of a dumbbell weight and reads last time in it, the way
   // buildPlannedEntry does for a planned exercise (lib/dumbbells.js).
-  const step = modeOf(full) === 'reps' ? (ownedWeightsFor(st, full) || weightIncrement(full, st.unit)) : defaultIncrement(id, st.unit)
+  const assistance = modeOf(full) === 'reps' ? assistanceWeights(st, full, adpOpeningLimit(st, full)) : null
+  const step = assistance ?? (modeOf(full) === 'reps' ? (ownedWeightsFor(st, full) || weightIncrement(full, st.unit)) : defaultIncrement(id, st.unit))
   const block = ['auto', 'own'].includes(warmupSource(st, full).kind)
   const owned = modeOf(full) === 'reps' ? ownedWeightsFor(st, full) : null
-  const rows = applyIntensifierPlan(rowsOnOwned(buildSets(historyAs(past, id, dbLoadFor(st, full)), block ? { ...full, warmupSets: 0 } : full, { step, preferLast: true, shared: sharedSeed(st, full) }), owned), full, dropGrid(st, full))
-  const sets = block ? withWarmupBlock(st, full, rows, { grid: dropGrid(st, full), floor: barFloor(st, id), unit: st.unit }) : rows
+  const seeded = buildSets(historyAs(past, id, dbLoadFor(st, full)), block ? { ...full, warmupSets: 0 } : full, { step, preferLast: true, shared: sharedSeed(st, full) })
+  const built = assistance == null ? rowsOnOwned(seeded, owned)
+    : rerampWarmups(rowsOnOwned(seeded, assistance, true), step, barFloor(st, id), true)
+  const rows = applyIntensifierPlan(built, full, dropGrid(st, full))
+  const sets = block ? withWarmupBlock(st, full, rows, { grid: dropGrid(st, full), floor: barFloor(st, id), unit: st.unit, assistance }) : rows
   return { target: withMeaning(st, cfg, id), plan: null, sets }
 }
 

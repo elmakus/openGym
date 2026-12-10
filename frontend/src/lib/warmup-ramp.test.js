@@ -216,3 +216,41 @@ describe('saving today’s warm-ups as your own', () => {
     expect(warmupBlock(state(), cfg(BENCH, { weight: 0, warmup: 'own', warmupRows: [{ wp: 50, r: 5 }] }), [{ w: 0, r: 5 }], { grid: 2.5 })).toEqual([])
   })
 })
+
+describe('configured assistance warmups', () => {
+  const S = state({ stackWeights: { [ASSISTED]: { unit: 'kg', weights: [0, 5, 15, 30, 35, 45, 80], _ts: 1 } } })
+  const c = cfg(ASSISTED, { weight: 30, warmup: 'own', warmupRows: [{ wp: 40, r: 8 }, { wp: 75, r: 4 }] })
+  it('keeps saved percentages and reps on the inverse ramp, including live re-ramp', () => {
+    const rows = planned(S, c).sets
+    expect(pairs(rows)).toEqual([[80, 8], [45, 4]])
+    expect(warm(rows).map(r => r.wp)).toEqual([40, 75])
+    expect(pairs(liveReramp(rows.map(r => isWarmupRow(r) ? r : { ...r, w: 15 }), [0, 5, 15, 30, 35, 45, 80], 0, true))).toEqual([[30, 8], [30, 4]])
+    expect(pairs(planned(S, { ...c, warmup: 'auto' }).sets)).toEqual([])
+  })
+  it('round-trips an edited inverse warmup at the same work weight', () => {
+    const rows = [{ w:45,r:8,done:true,warmup:true,phase:'warmup',edited:true }, {w:30,r:8}]
+    const own = ownRowsFromSession(rows,0,true)
+    expect(own).toEqual([{wp:50,r:8}])
+    expect(pairs(warmupBlock(S,{...c,warmupRows:own},rows,{assistance:[5,30,45,80]}))).toEqual([[45,8]])
+  })
+  it('round-trips an inverse warmup on an irregular assistance stack', () => {
+    const rows = [{ w:50,r:8,done:true,warmup:true,phase:'warmup',edited:true }, {w:30,r:8}]
+    const own = ownRowsFromSession(rows,0,true)
+    expect(own).toEqual([{wp:34,r:8}])
+    expect(pairs(warmupBlock(S,{...c,warmupRows:own},rows,{assistance:[30,45,50,55]}))).toEqual([[50,8]])
+  })
+  it('does not build a harder or unavailable warmup at the assistance limit', () => {
+    const rows = [{ w: 30, r: 5 }]
+    expect(pairs(warmupBlock(S, c, rows, { assistance: [5, 30] }))).toEqual([[30, 8], [30, 4]])
+    expect(warmupBlock(S, c, rows, { assistance: [] })).toEqual([])
+  })
+  it('uses an actual positive neighbor when warming up to a confirmed zero', () => {
+    expect(pairs(warmupBlock(S, c, [{ w: 0, adpZero: true, r: 5 }], { assistance: [0, 5, 15] }))).toEqual([[5, 8], [5, 4]])
+    expect(warmupBlock(S, c, [{ w: 0, r: 5 }], { assistance: [0, 5, 15] })).toEqual([])
+  })
+  it('snaps new freestyle seeds without changing ordinary stack logic', () => {
+    const e = buildSessionEntry(S, ASSISTED, { ...c, weight: 32 }, null)
+    expect(e.sets.filter(r => !isWarmupRow(r)).every(r => r.w === 35)).toBe(true)
+    expect(warm(e.sets).every(r => [35, 45, 80].includes(r.w))).toBe(true)
+  })
+})

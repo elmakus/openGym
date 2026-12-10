@@ -46,3 +46,17 @@ test('an older app that edits the plates writes the top-level list only, and eve
   assert.deepEqual(next.equipProfiles.find(p => p.id === 'big').plates, { kg: { _ts: 6 } });
   assert.deepEqual(next.equipProfiles.find(p => p.id === 'home').plates, INV.plates);
 });
+
+test('an assisted stack update stays in its equipment profile and leaves actual loads factual', () => {
+  const cur = stored();
+  cur.workouts[0].entries = [{ id: '0017', sets: [{ w: 12.5, r: 8, done: true }, { w: 0, r: 6, done: true, adpZero: true }] }];
+  const next = clone(cur);
+  const entry = { unit: 'kg', weights: [0, 5, 11.3, 100], _ts: NOW - 100 };
+  next.stackWeights['0017'] = entry;
+  next.equipProfiles[0].stackWeights['0017'] = entry;
+  stampPut(cur, next, { overRead: true, stamped: true, now: NOW });
+  assert.deepEqual(next.stackWeights['0017'], entry);
+  assert.deepEqual(next.equipProfiles[0].stackWeights['0017'], entry);
+  assert.deepEqual(next.equipProfiles[1].stackWeights, {});
+  assert.deepEqual(next.workouts[0].entries[0].sets, cur.workouts[0].entries[0].sets);
+});

@@ -28,7 +28,7 @@ import { usesBands, setBandsOf } from './bands.js'
 import { plateLoadsAround } from './plates.js'
 import { bodyLoadOf, bodyweightForAdp, recordedAdpBw } from './bw-load.js'
 import { exView, viewTarget, viewEntry, storedWeight, profileUnit } from './ex-unit.js'
-import { dbLoadFor, historyAs, isBellEx, ownedWeightsFor, ownedKindFor, ownedFloor, ownedUp, ownedDeload, ownedAround } from './dumbbells.js'
+import { dbLoadFor, historyAs, isBellEx, ownedWeightsFor, ownedKindFor, ownedFloor, ownedUp, ownedDeload, ownedAround, assistanceWeights, ownedCeil, ownedDown } from './dumbbells.js'
 import { frozenAdpValue } from '../../../api/weight-units.js'
 import { estimatedOpeningLoad, priorBodyweight } from './reps-forecast.ts'
 import { PERSONAL_BUILD } from './personal-build.ts'
@@ -235,7 +235,7 @@ export function stampAdpExposure(active, previous, S) {
 
 // The correction and the next exposure are both based on the actual set load, never
 // on the previous recommendation. A rack supplies exact loads; otherwise use the native step.
-export function adpDecision({ weight, actualReps, repsMin, reps, step, owned = null, floor = 0, plateLoads, assisted = false, weighted = false, bodyweight = null }) {
+export function adpDecision({ weight, actualReps, repsMin, reps, step, owned = null, floor = 0, plateLoads, assisted = false, weighted = false, bodyweight = null, assistanceMax = null }) {
   const bodyLoad = assisted || weighted
   if (![weight, actualReps, repsMin, reps, floor].every(Number.isFinite) || actualReps <= 0
     || weight < 0 || (!bodyLoad && weight === 0) || repsMin <= 0 || reps < repsMin || floor < 0) return null
@@ -246,10 +246,17 @@ export function adpDecision({ weight, actualReps, repsMin, reps, step, owned = n
   const deviation = actualReps < repsMin - eps ? actualReps - repsMin
     : actualReps > reps + eps ? actualReps - reps : 0
   const delta = deviation || (Math.abs(actualReps - reps) <= eps ? 1 : 0)
+  // Facts use the performed exposure's BW; a configured receiving stack uses its own limit.
+  const maxAssistance = owned != null && assistanceMax != null ? assistanceMax : knownBody ? bodyweight : Infinity
   const legal = w => Number.isFinite(w) && (w > 0 || (bodyLoad && w === 0)) && w >= floor
-    && (!assisted || !knownBody || w < bodyweight)
-  // At zero assistance, only a miss below MIN can change the load; reps progress separately.
-  if (!delta || (assisted && weight === 0 && deviation >= 0)) {
+    && (!assisted || w < maxAssistance)
+  const assistance = assisted && owned != null ? owned.filter(legal) : null
+  const minimum = assistance?.[0] ?? 0
+  const hold = assistance ? ownedCeil(assistance, weight) : weight
+  // At minimum assistance, only a miss below MIN changes the load.
+  if (!delta || (assisted && weight === minimum && deviation >= 0)) {
+    if (assistance) return { remaining: hold, next: hold, limited: hold == null,
+      ...(hold == null ? { why: ['No suitable weight is available.'] } : {}) }
     if (weight === 0) return { remaining: 0, next: 0, limited: false }
     // The performed load stays factual; the next gym may not have that bell or plate combination.
     const loads = (owned ?? plateLoads?.(weight, weight))?.filter(legal)
@@ -262,7 +269,7 @@ export function adpDecision({ weight, actualReps, repsMin, reps, step, owned = n
   // A missing body weight cannot justify a percentage of assistance or added weight.
   const raw = bodyLoad ? (knownBody ? (assisted ? bodyweight - rawLoad : rawLoad - bodyweight) : weight + dir * step) : rawLoad
   if (!Number.isFinite(raw) || ((!bodyLoad || knownBody) && !(rawLoad > 0))) return null
-  let candidates = owned ?? plateLoads?.(raw, weight)
+  let candidates = assistance ?? owned ?? plateLoads?.(raw, weight)
   if (candidates == null) {
     if (!Number.isFinite(step) || step <= 0) return null
     // A changed bar may now be heavier than the actual recorded load. In that
@@ -278,11 +285,12 @@ export function adpDecision({ weight, actualReps, repsMin, reps, step, owned = n
       .map(k => Math.max(minStep, Math.min(k, limit)))
       .map(k => k === 0 ? base : addStep(base, dir * k * step, step, true))
   }
+  const ideal = assistance && !knownBody ? weight : raw
   const corrected = candidates
     .filter(w => legal(w) && dir * (w - weight) > eps)
-    .reduce((best, w) => best == null || Math.abs(w - raw) < Math.abs(best - raw) - eps
-      || (Math.abs(Math.abs(w - raw) - Math.abs(best - raw)) <= eps && Math.abs(w - weight) < Math.abs(best - weight)) ? w : best, null)
-  return { remaining: deviation ? corrected ?? weight : weight, next: corrected ?? weight, limited: corrected == null,
+    .reduce((best, w) => best == null || Math.abs(w - ideal) < Math.abs(best - ideal) - eps
+      || (Math.abs(Math.abs(w - ideal) - Math.abs(best - ideal)) <= eps && Math.abs(w - weight) < Math.abs(best - weight)) ? w : best, null)
+  return { remaining: deviation ? corrected ?? hold : hold, next: corrected ?? hold, limited: corrected == null,
     ...(corrected == null ? { why: [dir > 0 ? 'No heavier weight is available.' : 'No lighter weight is available.'] } : {}) }
 }
 
@@ -301,7 +309,8 @@ export function canConfirmAdpZero(S, entry, row, value = row) {
     || setType(row) !== 'straight' || setBandsOf(row).length
     || setType(value) !== 'straight' || setBandsOf(value).length) return false
   const cfg = { ...entry.target, id: entry.id }
-  return adpZeroAllowed(cfg) && adpSupported(S, cfg)
+  const list = assistanceWeights(S, cfg)
+  return adpZeroAllowed(cfg) && adpSupported(S, cfg) && (list == null || list.includes(0))
 }
 
 // Read a supported loaded rep set on the exercise's native load grid.
@@ -312,7 +321,7 @@ export function adpForSet(S, cfg, row, bodyweight = null) {
   return facts ? adpDecisionForFacts(S, cfg, facts, range, bodyweight) : null
 }
 
-function adpDecisionForFacts(S, cfg, facts, range, bodyweight) {
+function adpDecisionForFacts(S, cfg, facts, range, bodyweight, maxWeight = adpMaxWeight(cfg, bodyweight)) {
   const kind = adpBodyKind(cfg)
   const assisted = kind === 'assisted', weighted = kind === 'weighted'
   const fullBody = bodyLoadOf(cfg.id)?.share === 1
@@ -321,10 +330,10 @@ function adpDecisionForFacts(S, cfg, facts, range, bodyweight) {
     ...facts, repsMin: range.repsMin / stride, reps: range.reps / stride,
     step: weightIncrement(cfg, S.unit || 'kg'), assisted, weighted,
     bodyweight: fullBody ? bodyweight : null,
-    ...(!assisted ? {
+    ...(assisted ? { owned: assistanceWeights(S, cfg, maxWeight), assistanceMax: maxWeight } : {
       floor: barFloor(S, cfg.id), owned: ownedWeightsFor(S, cfg),
       plateLoads: (raw, current) => plateLoadsAround(S, cfg, raw, current, weighted),
-    } : {}),
+    }),
   })
 }
 
@@ -419,7 +428,10 @@ function adpBaseline(sessions, cfg) {
 
 // Seed from an actual load, never a harder one. No legal baseline means manual entry.
 function adpFactualWeight(S, cfg, weight, maxWeight = adpOpeningLimit(S, cfg)) {
-  if (isAssisted(cfg)) return weight < maxWeight ? weight : null
+  if (isAssisted(cfg)) {
+    const list = assistanceWeights(S, cfg, maxWeight)
+    return list ? ownedCeil(list, weight) : weight < maxWeight ? weight : null
+  }
   const floor = barFloor(S, cfg.id)
   if (weight < floor) return null
   if (weight === 0) return weight
@@ -441,11 +453,11 @@ function adpForecastWeight(S, cfg, range, maxWeight) {
   const allowZero = adpZeroAllowed(cfg)
   const desired = Math.max(floor, raw)
   const step = weightIncrement(cfg, S.unit)
-  const owned = assisted ? null : ownedWeightsFor(S, cfg)
+  const owned = assisted ? assistanceWeights(S, cfg, maxWeight) : ownedWeightsFor(S, cfg)
   const plates = assisted ? null : plateLoadsAround(S, cfg, desired, desired, allowZero)
   const grid = [Math.floor(desired / step), Math.ceil(desired / step)]
     .map(n => Math.max(floor || (allowZero ? 0 : step), roundToStep(n * step, step)))
-  const candidates = [...(owned ?? plates ?? grid), ...(allowZero && floor === 0 ? [0] : [])]
+  const candidates = [...(owned ?? plates ?? grid), ...(allowZero && floor === 0 && !(assisted && owned) ? [0] : [])]
   return candidates.filter(w => Number.isFinite(w) && w >= floor && w < maxWeight && (w > 0 || (allowZero && w === 0)))
     .reduce((best, w) => {
       if (best == null) return w
@@ -476,21 +488,22 @@ export function adpFactualBaseline(S, cfg) {
 }
 
 // Fold actual sets into two recommendations: at MAX a later set earns an increase only for next.
-function adpExposureDecision(S, cfg, entry, anchor, bodyweight, maxNext = Infinity) {
+function adpExposureDecision(S, cfg, entry, anchor, bodyweight, maxNext = adpMaxWeight(cfg, bodyweight)) {
   if (!adpSupported(S, cfg)) return null
   const first = adpSetFacts(cfg, anchor, bodyweight)
   if (!first) return null
   const stride = repStep(cfg)
   const range = normalizeRepRange(cfg.reps, cfg.repsMin, stride)
-  const decision = adpDecisionForFacts(S, cfg, first, range, bodyweight)
+  const decision = adpDecisionForFacts(S, cfg, first, range, bodyweight, maxNext)
   if (!decision) return null
   const limit = result => result?.limited ? { limited: true, why: result.why } : {}
   let remaining = { weight: decision.remaining, ...limit(decision) }
   let next = { weight: decision.next, ...limit(decision) }
   const assisted = isAssisted(cfg)
-  // A miss at zero help needs assistance before the zero-help climb can resume.
-  if (assisted && first.weight === 0) return { remaining, next }
-  const harder = (weight, than) => (weight - than) * (assisted ? -1 : 1) > 1e-9
+  // At the assistance floor the climb owns progression, not later-set load corrections.
+  const minimum = assistanceWeights(S, cfg)?.[0] ?? 0
+  if (assisted && first.weight === minimum) return { remaining, next }
+  const harder = (weight, than) => Number.isFinite(weight) && Number.isFinite(than) && (weight - than) * (assisted ? -1 : 1) > 1e-9
   const min = range.repsMin / stride
   const max = range.reps / stride
   const pick = (best, earned, phase, actual, weight, bound) => {
@@ -498,7 +511,7 @@ function adpExposureDecision(S, cfg, entry, anchor, bodyweight, maxNext = Infini
     const candidate = harder(correction, weight) && correction < bound ? correction : actual
     if (candidate == null || candidate >= bound) return best
     const capped = candidate === weight ? limit(earned) : {}
-    return harder(candidate, best.weight) || (candidate === best.weight && !best.limited && capped.limited)
+    return harder(candidate, best.weight ?? first.weight) || (candidate === best.weight && !best.limited && capped.limited)
       ? { weight: candidate, ...capped } : best
   }
   // Editing the saved order does not change which other actual sets can earn a raise.
@@ -507,9 +520,10 @@ function adpExposureDecision(S, cfg, entry, anchor, bodyweight, maxNext = Infini
     const facts = adpSetFacts(cfg, row, bodyweight)
     if (!facts || facts.actualReps < min - 1e-9) continue
     // Confirmation may use a legal load at or below the actual resistance, never a harder snap.
-    const actual = adpFactualWeight(S, cfg, facts.weight, Infinity)
+    const bound = assisted && assistanceWeights(S, cfg) != null ? maxNext : Math.min(maxNext, adpMaxWeight(cfg, bodyweight))
+    const actual = adpFactualWeight(S, cfg, facts.weight, assisted ? bound : Infinity)
     const aboveMax = facts.actualReps > max + 1e-9
-    const earned = facts.actualReps >= max - 1e-9 ? adpDecisionForFacts(S, cfg, facts, range, bodyweight) : null
+    const earned = facts.actualReps >= max - 1e-9 ? adpDecisionForFacts(S, cfg, facts, range, bodyweight, maxNext) : null
     remaining = pick(remaining, aboveMax ? earned : null, 'remaining', actual, facts.weight, Infinity)
     next = pick(next, earned, 'next', actual, facts.weight, maxNext)
   }
@@ -549,15 +563,24 @@ export function nextAdpPrescription(S, cfg, routine, planned = null, useForecast
   const native = historyAs(view, cfg.id, dbLoadFor(view, viewCfg))
   const history = adpHistoryView(native, viewCfg, { ...viewCfg, policy: 'adp', first: planned?.first }, { shared: true })
   const range = normalizeRepRange(viewCfg.reps, viewCfg.repsMin, repStep(viewCfg))
-  const zeroGoal = { reps: range.repsMin, sets: Math.max(1, viewCfg.sets || 1) }
+  const minimumGoal = { reps: range.repsMin, sets: Math.max(1, viewCfg.sets || 1) }
   const maxWeight = adpOpeningLimit(view, viewCfg)
+  const available = assistanceWeights(view, viewCfg, maxWeight)
+  if (available && !available.length) return null
+  const minimum = available?.[0] ?? 0
+  const legalOpening = baseline => {
+    if (!baseline) return null
+    const weight = available ? ownedCeil(available, baseline.weight) : baseline.weight
+    if (weight == null || weight >= maxWeight) return null
+    return { ...baseline, weight, ...(assisted && weight === minimum ? minimumGoal : {}) }
+  }
   const sessions = sessionsFor(history, cfg.id, viewCfg, routine?.id, { withEntry: true })
     .filter(s => s.mode === 'reps')
   const cfgWeight = Number.isFinite(Number(viewCfg.weight)) && Number(viewCfg.weight) > 0 && viewCfg.weight < maxWeight
     ? Number(viewCfg.weight) : null
   if (cfgWeight != null && sessions.length) {
     const previous = lastRoutinePlan(native, viewCfg, routine, sessions.at(-1))?.weight
-    if (Number.isFinite(previous) && previous >= 0 && previous !== cfgWeight) return { policy: 'adp', kind: 'first', weight: cfgWeight }
+    if (Number.isFinite(previous) && previous >= 0 && previous !== cfgWeight) return legalOpening({ policy: 'adp', kind: 'first', weight: cfgWeight })
   }
   for (let i = sessions.length - 1; i >= 0; i--) {
     const session = sessions[i]
@@ -567,15 +590,17 @@ export function nextAdpPrescription(S, cfg, routine, planned = null, useForecast
     if (!anchor) continue
     const decision = adpExposureDecision(history, viewCfg, session.entry, anchor.row, session.adpBw, maxWeight)?.next
     if (!decision) continue
-    if (assisted && decision.weight === 0) {
-      if (anchor.facts.weight > 0) return { policy: 'adp', kind: 'up', weight: 0, ...zeroGoal }
-      const rows = session.entry.sets.filter(r => !isWarmupRow(r)).slice(0, session.target.sets || session.entry.sets.length)
-      const zero = r => r.done === true && r.adpUnverified !== true && setType(r) === 'straight' && r.w === 0 && r.adpZero === true
-      const allAtZero = rows.every(r => zero(r) && (!isSideSet(r) || ['L', 'R'].every(side =>
-        zero(r.sides[side]) && r.sides[side].r >= session.goal / repStep(viewCfg))))
-      // Any renewed positive help ends the old zero-help climb, even if this exposure
-      // opened at zero before the lifter needed help again.
-      const climb = adpZeroClimb(viewCfg, session, anchor.facts.actualReps, allAtZero)
+    if (decision.weight == null) return null
+    if (assisted && decision.weight === minimum) {
+      if (anchor.facts.weight !== minimum) return { policy: 'adp', kind: anchor.facts.weight > minimum ? 'up' : 'hold', weight: minimum, ...minimumGoal }
+      const ordinary = session.entry.sets.filter(r => !isWarmupRow(r))
+      const count = session.target.sets || ordinary.length
+      const rows = ordinary.slice(0, count)
+      const atMinimum = r => r.done === true && r.adpUnverified !== true && setType(r) === 'straight'
+        && r.w === minimum && (minimum > 0 || r.adpZero === true)
+      const allAtMinimum = rows.length === count && rows.every(r => atMinimum(r) && (!isSideSet(r) || ['L', 'R'].every(side =>
+        atMinimum(r.sides[side]) && r.sides[side].r >= session.goal / repStep(viewCfg))))
+      const climb = adpZeroClimb(viewCfg, session, anchor.facts.actualReps, allAtMinimum, minimum, available != null)
       if (climb) return climb
     }
     if (decision.weight >= maxWeight) break
@@ -584,16 +609,15 @@ export function nextAdpPrescription(S, cfg, routine, planned = null, useForecast
       ...(decision.limited ? { limited: true, why: decision.why } : {}) }
   }
   const compatible = view.lastFrom === 'compatible'
-  if (compatible && cfgWeight != null) return { policy: 'adp', kind: 'first', weight: cfgWeight }
+  if (compatible && cfgWeight != null) return legalOpening({ policy: 'adp', kind: 'first', weight: cfgWeight })
   const estimate = cfgWeight == null && useForecast && !view.active?.backfill ? adpForecastWeight(view, viewCfg, range, maxWeight) : null
   const baseline = estimate != null ? { policy: 'adp', kind: 'first', weight: estimate }
     : compatible ? adpFactualBaseline(native, viewCfg) : adpBaseline(sessions, viewCfg)
-  if (!baseline || baseline.weight >= maxWeight) return null
-  return assisted && baseline.weight === 0 ? { ...baseline, ...zeroGoal } : baseline
+  return legalOpening(baseline)
 }
 
 // Reversible recommendations belong only to untouched open rows, in the stored unit.
-function adpOpenWeight(S, id, row, recommendation) {
+function adpOpenWeight(S, id, row, recommendation, unavailable = false) {
   if (row.done) return row
   const prior = row.adpWeight
   if (row.weightOrigin === WEIGHT_ORIGIN_MANUAL || (prior && row.w !== prior.after)) {
@@ -601,17 +625,17 @@ function adpOpenWeight(S, id, row, recommendation) {
     const { adpWeight, ...kept } = row
     return { ...kept, weightOrigin: WEIGHT_ORIGIN_MANUAL }
   }
-  if (recommendation == null && !prior) return row
+  if (recommendation == null && !prior && !unavailable) return row
   const before = prior ? prior.before : row.w
   const beforeZero = before === 0 && (prior ? prior.beforeZero === true : row.adpZero === true)
-  const w = recommendation == null ? before : storedWeight(S, id, recommendation, row.w)
+  const w = unavailable ? 0 : recommendation == null ? before : storedWeight(S, id, recommendation, row.w)
   const out = { ...row }
   if (w === undefined) delete out.w
   else out.w = w
   // On an open row this marks intended load, not a completed fact. Undo restores its old proof.
-  if (w === 0 && (recommendation === 0 || beforeZero)) out.adpZero = true
+  if (!unavailable && w === 0 && (recommendation === 0 || beforeZero)) out.adpZero = true
   else delete out.adpZero
-  if (recommendation == null) delete out.adpWeight
+  if (recommendation == null && !unavailable) delete out.adpWeight
   else out.adpWeight = { before, after: w, ...(beforeZero ? { beforeZero: true } : {}) }
   return out
 }
@@ -645,11 +669,11 @@ function adpOpenReps(row, hint, entered = row.repEntered?.set) {
 }
 
 // Clear only ADP-owned live provenance when an entry leaves the policy.
-function adpLeaveWeight(row, entered = row?.repEntered?.set, keepPair = false) {
+function adpLeaveWeight(row, entered = row?.repEntered?.set, keepPair = false, keepZero = false) {
   if (!row) return row
   const openEvidence = !row.done && (row.adpZero === true || row.adpZeroIntent === true || row.adpUnverified === true)
   if (isSideSet(row)) {
-    const L = adpLeaveWeight(row.sides.L, row.repEntered?.L, keepPair), R = adpLeaveWeight(row.sides.R, row.repEntered?.R, keepPair)
+    const L = adpLeaveWeight(row.sides.L, row.repEntered?.L, keepPair, keepZero), R = adpLeaveWeight(row.sides.R, row.repEntered?.R, keepPair, keepZero)
     if (L === row.sides.L && R === row.sides.R && !row.adpWeight && !row.adpReps && !row.adpAnchor && !openEvidence) return row
     const { adpWeight, adpReps, adpAnchor, ...kept } = row
     if (openEvidence) { delete kept.adpZero; delete kept.adpZeroIntent; delete kept.adpUnverified }
@@ -657,7 +681,10 @@ function adpLeaveWeight(row, entered = row?.repEntered?.set, keepPair = false) {
   }
   if (!row.adpWeight && !row.adpReps && !row.adpAnchor && !openEvidence) return row
   const { adpWeight, adpReps, adpAnchor, ...kept } = adpOpenReps(keepPair ? row : adpOpenWeight(null, null, row, null), null, entered)
-  if (!kept.done) { delete kept.adpZero; delete kept.adpZeroIntent; delete kept.adpUnverified }
+  if (!kept.done) {
+    if (!keepZero || kept.w !== 0 || (keepPair && row.adpWeight && row.adpWeight.beforeZero !== true)) delete kept.adpZero
+    delete kept.adpZeroIntent; delete kept.adpUnverified
+  }
   return kept
 }
 
@@ -676,9 +703,10 @@ export function applyAdpLiveWeights(S) {
     const sharedEntry = shared && !cleanCircuit(entry.target?.sgCircuit)
     const paired = (row, i) => sharedEntry && isSideSet(row) ? sharedWeightPair(entry.sets, i) : null
     if (entry.planned?.policy !== 'adp') {
+      const keepZero = assistanceWeights(S, { ...entry.target, id: entry.id })?.includes(0) === true
       if (entry.sets) entry.sets = entry.sets.map((row, i) => {
         const pair = paired(row, i)
-        return adpLeaveWeight(row, row.repEntered?.set, pair && !pairInheritsAdpWeight(pair))
+        return adpLeaveWeight(row, row.repEntered?.set, pair && !pairInheritsAdpWeight(pair), keepZero)
       })
       if (entry.plan && Object.hasOwn(entry.plan, 'liveWhy')) {
         const { liveWhy: _, ...kept } = entry.plan
@@ -707,18 +735,19 @@ export function applyAdpLiveWeights(S) {
       entry.plan = kept
     }
     const hints = decision ? adpRepHints(anchor, cfg) : null
-    if (hints && isAssisted(cfg) && entry.target?.weight === 0 && decision.weight === 0) {
-      // The zero-help climb owns its prescribed rep goal, not the ordinary first-set hint.
+    const minimum = assistanceWeights(exView(S, entry.id, !sharedEntry), cfg)?.[0] ?? 0
+    if (hints && isAssisted(cfg) && viewTarget(S, entry.id, entry.target).weight === minimum && decision.weight === minimum) {
+      // The minimum-assistance climb owns its goal, not the ordinary first-set hint.
       const total = entry.target.reps || hints.total
       Object.assign(hints, { total, L: total / repStep(cfg), R: total / repStep(cfg) })
     }
     entry.sets = (entry.sets || []).map((row, i) => {
       const d = !isWarmupRow(row) && setType(row) === 'straight' && !setBandsOf(row).length ? decision : null
-      if (!isSideSet(row)) return adpOpenReps(adpOpenWeight(S, entry.id, row, d?.weight), d ? hints.total : null)
+      if (!isSideSet(row)) return adpOpenReps(adpOpenWeight(S, entry.id, row, d?.weight, d?.weight === null), d ? hints.total : null)
       const pair = paired(row, i)
       const keep = row.sides.L.done || row.sides.R.done || (pair && !pairInheritsAdpWeight(pair))
-      const L = adpOpenReps(keep ? row.sides.L : adpOpenWeight(S, entry.id, row.sides.L, d?.weight), d ? hints.L : null, row.repEntered?.L)
-      const R = adpOpenReps(keep ? row.sides.R : adpOpenWeight(S, entry.id, row.sides.R, d?.weight), d ? hints.R : null, row.repEntered?.R)
+      const L = adpOpenReps(keep ? row.sides.L : adpOpenWeight(S, entry.id, row.sides.L, d?.weight, d?.weight === null), d ? hints.L : null, row.repEntered?.L)
+      const R = adpOpenReps(keep ? row.sides.R : adpOpenWeight(S, entry.id, row.sides.R, d?.weight, d?.weight === null), d ? hints.R : null, row.repEntered?.R)
       return L === row.sides.L && R === row.sides.R ? row : syncSideAggregate({ ...row, sides: { L, R } })
     })
   }
@@ -1188,19 +1217,19 @@ function bodyweightPrescription(cfg, last, policy) {
   return { policy, kind: 'up', weight: 0, reps: next, ...keep, why: ['Bodyweight: every rep last time, so go for {0} this time.', next] }
 }
 
-// The caller has a valid assisted anchor and a legal zero-help next load. Only
-// the prescribed zero-help rows may earn a rep/sets increase, using the same
-// native bodyweight ceiling.
-export function adpZeroClimb(cfg, last, firstReps, allAtZero) {
+// The caller has a valid assisted anchor and a legal minimum-assistance next load.
+// Only the prescribed rows at that floor may earn a rep/sets increase, using the
+// same native bodyweight ceiling.
+export function adpZeroClimb(cfg, last, firstReps, allAtZero, minimum = 0, configured = false) {
   const stride = repStep(cfg)
   const { repsMin, reps } = normalizeRepRange(cfg.reps, cfg.repsMin, stride)
-  if (!isAssisted(cfg) || !Number.isFinite(firstReps) || firstReps < repsMin / stride) return null
-  if (last.target?.weight !== 0 || !last.planned || !(last.goal >= repsMin && last.goal <= reps) || last.goal % stride !== 0) {
-    return { policy: 'adp', kind: 'hold', weight: 0, reps: repsMin, sets: Math.max(1, cfg.sets || 1) }
+  if (!isAssisted(cfg) || !Number.isFinite(firstReps) || firstReps <= 0 || (!configured && firstReps < repsMin / stride)) return null
+  if (last.target?.weight !== minimum || !last.planned || !(last.goal >= repsMin && last.goal <= reps) || last.goal % stride !== 0) {
+    return { policy: 'adp', kind: 'hold', weight: minimum, reps: repsMin, sets: Math.max(1, cfg.sets || 1) }
   }
-  return bodyweightPrescription({ ...cfg, reps: repsMin, repsMax: reps }, {
+  return { ...bodyweightPrescription({ ...cfg, reps: repsMin, repsMax: reps }, {
     ...last, ok: last.ok && allAtZero === true && firstReps >= last.goal / stride,
-  }, 'adp')
+  }, 'adp'), weight: minimum }
 }
 
 /**
@@ -1213,7 +1242,18 @@ export function adpZeroClimb(cfg, last, firstReps, allAtZero) {
  * planned sessions from the last session, in which case the rows keep last time's (see
  * startsFromLast in session-start.js).
  */
-export function nextPrescription(S, cfg, routine, { planned = null, useForecast = true } = {}) {
+export function nextPrescription(S, cfg, routine, options = {}) {
+  const p = nativePrescription(S, cfg, routine, options)
+  if (p.policy === 'adp' || p.weight == null) return p
+  const list = assistanceWeights(S, cfg, adpOpeningLimit(S, cfg))
+  if (list == null) return p
+  const weight = ownedCeil(list, p.weight)
+  if (weight != null) return { ...p, weight }
+  const { weight: _, ...manual } = p
+  return { ...manual, kind: 'hold', why: ['No suitable weight is available.'] }
+}
+
+function nativePrescription(S, cfg, routine, { planned = null, useForecast = true } = {}) {
   const mode = modeOf(cfg)
   const policy = policyFor(cfg, routine, mode, profileRule(S))
   if (policy === 'adp') {
@@ -1238,15 +1278,18 @@ export function nextPrescription(S, cfg, routine, { planned = null, useForecast 
   // Without a list, null, and the increment's grid decides as it always did. A machine with its
   // own stack listed (#688) walks that list the same way.
   const owned = mode === 'reps' && !assisted ? ownedWeightsFor(S, cfg) : null
-  const harder = (weight, step) => (assisted ? Math.max(0, addStep(weight, -step, inc))
+  const assistance = mode === 'reps' ? assistanceWeights(S, cfg, adpOpeningLimit(S, cfg)) : null
+  const harder = (weight, step) => (assisted ? assistance
+    ? ownedDown(assistance, weight, step > inc ? 2 : 1) ?? weight
+    : Math.max(0, addStep(weight, -step, inc))
     : owned ? ownedUp(owned, weight, step > inc ? 2 : 1) ?? weight
       : addStep(weight, step, inc))
-  const easier = weight => (assisted ? addStep(weight, inc, inc) : owned ? ownedDeload(owned, weight, DELOAD_FACTOR) : deloadTo(weight, inc))
+  const easier = weight => (assisted ? assistance ? ownedUp(assistance, weight) ?? weight : addStep(weight, inc, inc) : owned ? ownedDeload(owned, weight, DELOAD_FACTOR) : deloadTo(weight, inc))
   // At the heaviest bell there is nothing to raise to: the weight holds and the line says why.
-  const topped = weight => !!owned && ownedUp(owned, weight) == null
+  const topped = weight => assistance ? ownedDown(assistance, weight) == null : !!owned && ownedUp(owned, weight) == null
   // A machine's own stack (#688) walks the same way; only the line at the top says which it is.
   const onStack = !!owned && ownedKindFor(S, cfg) === 'stack'
-  const toppedOut = (weight, extra = {}) => ({ policy, kind: 'hold', weight, ...extra, why: onStack
+  const toppedOut = (weight, extra = {}) => ({ policy, kind: 'hold', weight, ...extra, why: assistance ? ['No lighter weight is available.'] : onStack
     ? ['That’s the whole stack: {0} {1} is the heaviest it goes, so the weight stays.', weight, unit]
     : ['You’ve outgrown the rack: {0} {1} is your heaviest dumbbell, so the weight stays.', weight, unit] })
 
@@ -1273,6 +1316,15 @@ export function nextPrescription(S, cfg, routine, { planned = null, useForecast 
     if (steady) return { policy, kind: 'first', reps: rangeS.repsMin, rowReps: Array(Math.max(1, cfg.sets || 1)).fill(rangeS.repsMin), why: ['Nothing logged yet, so this session sets the baseline.'] }
     if (triple) return { policy, kind: 'first', reps: range3.repsMin, sets: sets3.setsMin, rowReps: startRows(range3.repsMin), why: ['Nothing logged yet, so this session sets the baseline.'] }
     return { policy, kind: 'first', why: ['Nothing logged yet, so this session sets the baseline.'] }
+  }
+
+  // A configured assistance machine can climb at zero only from actual zero proof.
+  if (assistance != null && last.weight <= 0) {
+    const actual = lastEntryFor(S, cfg.id, routine?.id)?.sets || []
+    if (!actual.length || !actual.every(row => adpFirstSetFacts(row, isPerSide(cfg), true)?.weight === 0)) {
+      return { policy, kind: 'hold', ...(cfg.weight > 0 ? { weight: cfg.weight } : {}),
+        why: ['No weight logged last time. Enter what you lift and progression takes it from there.'] }
+    }
   }
 
   // Start again from the plan (issue #275) when the last session was built from a different one:
@@ -1342,7 +1394,7 @@ export function nextPrescription(S, cfg, routine, { planned = null, useForecast 
   // of the individual policies because it is true for all of them. The trigger is work with no
   // load to enter logged without one (climbsReps): a dip done with a belt has a load to progress
   // and belongs on the normal policies.
-  if (w <= 0 && climbsReps(cfg)) return bodyweightPrescription(cfg, last, policy)
+  if (w <= 0 && climbsReps(cfg) && (!assistance || assistance.includes(0))) return bodyweightPrescription(cfg, last, policy)
   // A loaded lift logged at 0 had its weight never typed in — a quick-added exercise starts at
   // 0 kg. Climbing its reps as though it were a push-up turned a 2 × 10 bench into 2 × 11, 12…
   // There is nothing to progress from, so it asks for the weight: the plan's, when it has one.
@@ -1445,6 +1497,7 @@ export function nextPrescription(S, cfg, routine, { planned = null, useForecast 
       return out('hold', w, [...got.slice(0, n - 1).map(() => top), aim], ['Same weight, aim for {0} reps on the last set.', aim])
     }
     if (n < setsMax) return out('up', w, [...got.map(() => top), bottom], ['{0} reps in every set! Add a set at {1} reps.', top, bottom])
+    if (assistance && topped(w)) return out('hold', w, got, ['No lighter weight is available.'])
     return out('up', harder(w, inc), startRows(bottom), assisted
       ? ['Top of the range on all {0} sets. {1} {2} less help, back to {3} sets of {4}.', n, inc, unit, setsMin, bottom]
       : ['Top of the range on all {0} sets. {1} {2} more, back to {3} sets of {4}.', n, inc, unit, setsMin, bottom])
@@ -1460,11 +1513,11 @@ export function nextPrescription(S, cfg, routine, { planned = null, useForecast 
     if (last.ok && aim >= top) {
       if (topped(w)) return toppedOut(w, { reps: top })
       const up = harder(w, inc)
-      const by = owned ? Math.round((up - w) * 100) / 100 : inc
+      const by = owned || assistance ? Math.round(Math.abs(up - w) * 100) / 100 : inc
       return {
         policy, kind: 'up', weight: up, reps: bottom,
         why: assisted
-          ? ['Top of the rep range in every set. {0} {1} less help, back to {2} reps.', inc, unit, bottom]
+          ? ['Top of the rep range in every set. {0} {1} less help, back to {2} reps.', by, unit, bottom]
           : ['Top of the rep range in every set. {0} {1} more, back to {2} reps.', by, unit, bottom]
       }
     }
@@ -1497,9 +1550,9 @@ export function nextPrescription(S, cfg, routine, { planned = null, useForecast 
     if (last.ok) {
       if (topped(w)) return toppedOut(w, { rest })
       const up = harder(w, inc)
-      const by = owned ? Math.round((up - w) * 100) / 100 : inc
+      const by = owned || assistance ? Math.round(Math.abs(up - w) * 100) / 100 : inc
       return { policy, kind: 'up', weight: up, rest: start, why: assisted
-        ? ['Clean at your shortest rest. {0} {1} less help, rest back to {2}s.', inc, unit, start]
+        ? ['Clean at your shortest rest. {0} {1} less help, rest back to {2}s.', by, unit, start]
         : ['Clean at your shortest rest. {0} {1} more, rest back to {2}s.', by, unit, start] }
     }
     // Missing reps on short rest is the rest talking, so a stall gives the rest back, not the weight.
@@ -1529,11 +1582,11 @@ export function nextPrescription(S, cfg, routine, { planned = null, useForecast 
       if (topped(w)) return toppedOut(w, { reps: top })
       const up = harder(w, inc)
       // Over owned bells the step is whatever the next one is: 9 → 11 is 2 kg, 18 → 19 is 1.
-      const by = owned ? Math.round((up - w) * 100) / 100 : inc
+      const by = owned || assistance ? Math.round(Math.abs(up - w) * 100) / 100 : inc
       return {
         policy, kind: 'up', weight: up, reps: bottom,
         why: assisted
-          ? ['Top of the rep range in every set. {0} {1} less help, back to {2} reps.', inc, unit, bottom]
+          ? ['Top of the rep range in every set. {0} {1} less help, back to {2} reps.', by, unit, bottom]
           : ['Top of the rep range in every set. {0} {1} more, back to {2} reps.', by, unit, bottom]
       }
     }
@@ -1560,7 +1613,7 @@ export function nextPrescription(S, cfg, routine, { planned = null, useForecast 
     if (topped(w)) return toppedOut(w)
     const up = harder(w, dbl ? inc * 2 : inc)
     // Over owned bells the jump is the distance to the bell it lands on.
-    const step = owned ? Math.round((up - w) * 100) / 100 : dbl ? inc * 2 : inc
+    const step = owned || assistance ? Math.round(Math.abs(up - w) * 100) / 100 : dbl ? inc * 2 : inc
     return {
       policy, kind: 'up', weight: up,
       why: dbl
@@ -1652,7 +1705,7 @@ export function applyPrescription(sets, p, step = 2.5, floor = 0, assisted = fal
   // and an ADP baseline's explicit starting load.
   if (!p || p.kind === 'off'
     || (p.kind === 'first' && !p.rowReps && !(p.policy === 'adp' && p.weight != null))) return sets
-  const provenZero = p.policy === 'adp' && ['first', 'up', 'hold', 'deloadweek'].includes(p.kind)
+  const provenZero = (p.policy === 'adp' || (assisted && Array.isArray(step) && step.includes(0))) && ['first', 'up', 'hold', 'deloadweek'].includes(p.kind)
   const prescribeWeight = row => {
     const w = p.weight
     if (w == null) return row

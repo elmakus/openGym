@@ -9,6 +9,8 @@ import { cleanCircuit } from './circuit.js'
 import { PERSONAL_BUILD } from './personal-build.ts'
 import { exView, inEntryUnit } from './ex-unit.js'
 import { dropGrid } from './plates.js'
+import { assistanceWeights } from './dumbbells.js'
+import { adpOpeningLimit } from './progression.js'
 import { isAssisted } from './exercises.js'
 import { isBackoff } from './backoff.js'
 import { isPyramid } from './pyramid.js'
@@ -57,7 +59,8 @@ export function rerampOpen(s, e, i, shared = false) {
   const cfg = { ...e.target, id: e.id }
   if (modeOf(cfg) !== 'reps') return
   const V = exView(s, e.id, false)
-  e.sets = liveReramp(e.sets, dropGrid(V, cfg), barFloor(V, e.id), isAssisted(cfg), shared)
+  const grid = assistanceWeights(V, cfg, adpOpeningLimit(V, cfg)) ?? dropGrid(V, cfg)
+  e.sets = liveReramp(e.sets, grid, barFloor(V, e.id), isAssisted(cfg), shared)
 }
 
 // A deliberate load edit, shared by the workout fields and the live card. A recorded tick
@@ -72,6 +75,7 @@ export function editPairWeight(s, idx, i, side, w, meta) {
     const row = e.sets[i]
     const old = sharedWeightPair(e.sets, i)
     const prev = old[source].w
+    const configured = assistanceWeights(exView(s, e.id, false), { ...e.target, id: e.id }) != null
     const entered = meta?.blank === true ? false
       : meta?.blank === false || meta?.zeroEntered === true || (meta?.zeroEntered !== false && w === 0 && prev > 0) ? true
         : meta?.zeroEntered
@@ -79,14 +83,14 @@ export function editPairWeight(s, idx, i, side, w, meta) {
       const { adpWeight, ...next } = limb
       next.w = w
       next.weightOrigin = WEIGHT_ORIGIN_MANUAL
-      return stampAdpZero(next, limb.w, e.planned?.policy === 'adp', entered)
+      return stampAdpZero(next, limb.w, e.planned?.policy === 'adp' || configured, entered)
     })
     if (count === 1) e.sets[i] = markWarmupEdited(syncSideAggregate({ ...row, sides: { L, R } }), 'w')
     else {
       e.sets[start] = markWarmupEdited(L, 'w')
       e.sets[start + 1] = markWarmupEdited(R, 'w')
     }
-    if (pair[0].w === pair[1].w) e.sets = cascadeWeight(e.sets, start + count - 1, w, undefined, e.target?.backoffStep, { prev, shared: true })
+    if (pair[0].w === pair[1].w) e.sets = cascadeWeight(e.sets, start + count - 1, w, undefined, e.target?.backoffStep, { prev, shared: true, assistanceZero: configured && w === 0 && entered === true })
     rerampOpen(s, e, start, true)
   })
   // Pinned-unit round trips can retain two old stored values that display as the same number.

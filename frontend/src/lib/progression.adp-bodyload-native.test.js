@@ -3,6 +3,7 @@ import { applyAdpLiveWeights, applyPrescription, nextAdpPrescription, stampAdpAn
 import { bodyLoadOf } from './bw-load.js'
 import { buildSessionEntries } from './session-start.js'
 import { buildCompletedWorkout } from './finish-workout.js'
+import { syncSideAggregate } from './workout-model.js'
 import { EXDB } from './exercises.js'
 import { storedWeight, viewRow } from './ex-unit.js'
 import { convertStateUnit } from './units.js'
@@ -427,4 +428,213 @@ describe('known assisted resistance validity', () => {
     expect(e.sets[2].w).toBe(30)
     expect(next(e, 80).weight).toBe(30)
   })
+})
+
+describe('configured assistance stack ADP', () => {
+  const stackWeights = { [assisted]: { unit: 'kg', weights: [5, 10, 15, 20, 25, 30, 35, 40, 100], _ts: 1 } }
+  it('uses the next legal assistance rather than the routine increment', () => {
+    const e = entry(assisted, [row(30, 12), row(30, 12), row(30, 12)])
+    expect(nextAdpPrescription(history(e, 80, { stackWeights }), config(), null)?.weight).toBe(25)
+  })
+  it('climbs reps at positive minimum assistance', () => {
+    const cfg = config(assisted, { weight: 5, repsMin: 8, reps: 12 })
+    const e = entry(assisted, [row(5, 8), row(5, 8), row(5, 8)], { weight: 5 }, { reps: 8 })
+    const p = nextAdpPrescription(history(e, 80, { stackWeights }), cfg, null)
+    expect(p).toMatchObject({ weight: 5, reps: 9 })
+  })
+})
+
+describe('configured assistance opening in the native builder', () => {
+  const stackWeights = { [assisted]: { unit: 'kg', weights: [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 75, 80, 100], _ts: 1 } }
+  const state = { unit: 'kg', lastFrom: 'compatible', workouts: [], stackWeights,
+    active: { id: 'opening', adpBw: 80, entries: [] } }
+  const build = (s, cfg) => buildSessionEntries(s, { id: 'r', ex: [cfg] })[0]
+  it('keeps an explicit positive opening legal, without using the ordinary downward snap', () => {
+    const e = build(state, config(assisted, { weight: 12.5 }))
+    expect(e.plan.weight).toBe(15)
+    expect(e.sets.map(r => r.w)).toEqual([15, 15, 15])
+  })
+  it('does not substitute a performed zero or invent assistance when there is no eligible load', () => {
+    const empty = { ...state, stackWeights: { [assisted]: { unit: 'kg', weights: [80, 100], _ts: 1 } } }
+    const e = build(empty, config(assisted, { weight: 0 }))
+    expect(e.plan.weight).toBeUndefined()
+    expect(e.sets.every(r => !r.w && r.adpZero !== true)).toBe(true)
+  })
+  it('opens warmup count rungs on the same legal assistance list', () => {
+    const e = build(state, config(assisted, { weight: 30, warmupSets: 2 }))
+    expect(e.sets.map(r => r.w)).toEqual([45, 40, 30, 30, 30])
+  })
+  it('keeps old off-list facts and selects a non-harder opening for incompatible history', () => {
+    const old = entry(assisted, [row(12.5, 12)], { weight: 12.5 })
+    const s = { ...state, workouts: history(old, 80).workouts }
+    const cfg = config(assisted, { weight: 0, reps: 10, repsMin: 6 })
+    const result = nextAdpPrescription(s, cfg, null)
+    expect(result?.weight).toBe(15)
+    expect(s.workouts[0].entries[0].sets[0].w).toBe(12.5)
+  })
+})
+
+it('holds the reached goal and set count if a floor miss has no easier legal assistance', () => {
+  const cfg = config(assisted, { weight: 5, sets: 4, repsMin: 6, reps: 10 })
+  const e = entry(assisted, [row(5, 4), row(5, 8), row(5, 8), row(5, 8), row(5, 8)],
+    { weight: 5, sets: 4, repsMin: 6, reps: 10 }, { sets: 5, reps: 8 })
+  const s = history(e, 80, { stackWeights: { [assisted]: { unit: 'kg', weights: [5], _ts: 1 } } })
+  expect(nextAdpPrescription(s, cfg, null)).toMatchObject({ weight: 5, reps: 8, sets: 5, kind: 'hold' })
+})
+
+describe('F02 minimum assistance across actual Finish and Start', () => {
+  const cfg = config(assisted, { weight: 5, sets: 4, repsMin: 6, reps: 10 })
+  const routine = { id: 'floor', ex: [cfg] }
+  const stackWeights = { [assisted]: { unit: 'kg', weights: [5, 10, 15, 20, 30, 80], _ts: 1 } }
+  const build = S => buildSessionEntries(S, routine)[0]
+  const save = (S, e, n, change = r => r) => {
+    const d = '2026-12-' + String(11 + n).padStart(2, '0')
+    const done = buildCompletedWorkout({ id: 'floor-' + n, d, start: 1000+n*3000,
+      adpBw: 80, routineIds: ['floor'],
+      entries: [{ ...e, sets: e.sets.map((r,i) => change({ ...r, done: true }, i)) }],
+    }, { end: 2000+n*3000 })
+    return { ...S, workouts: [...S.workouts, done] }
+  }
+  it('earns one rep then one set up to six through repeated real session builds', () => {
+    let S = { unit: 'kg', lastFrom: 'compatible', workouts: [], stackWeights }
+    const goals = [[4,6],[4,7],[4,8],[4,9],[4,10],[5,6],[5,7],[5,8],[5,9],[5,10],[6,6],[6,7],[6,8],[6,9],[6,10],[6,10]]
+    for (let i=0;i<goals.length;i++) {
+      const [sets,reps] = goals[i]
+      const e = build(S)
+      expect(e.target).toMatchObject({weight:5, sets, reps})
+      expect(e.sets).toHaveLength(sets)
+      expect(e.sets.every(r => r.w===5 && r.r===reps && !r.done)).toBe(true)
+      S = save(S,e,i)
+    }
+  })
+  it('holds late fatigue and partial completion, regresses only a low first set, then resets on reentry', () => {
+    let S = { unit:'kg', lastFrom:'compatible', workouts:[], stackWeights }
+    S=save(S,build(S),0)
+    const seven=build(S)
+    expect(seven.target.reps).toBe(7)
+    expect(build(save(S,seven,1,(r,i)=>i===3?{...r,r:4}:r)).target).toMatchObject({weight:5,sets:4,reps:7})
+    expect(build(save(S,seven,1,(r,i)=>i===3?{...r,done:false}:r)).target).toMatchObject({weight:5,sets:4,reps:7})
+    expect(build(save(S,seven,1,(r,i)=>i===3?{...r,w:10}:r)).target).toMatchObject({weight:5,sets:4,reps:7})
+    S=save(S,seven,1,(r,i)=>i===0?{...r,r:5}:r)
+    const easier=build(S)
+    expect(easier.target.weight).toBeGreaterThan(5)
+    S=save(S,easier,2,r=>({...r,r:20}))
+    const back=build(S)
+    expect(back.target).toMatchObject({weight:5,sets:4,reps:6})
+  })
+})
+
+describe('independent acceptance cases for configured assistance', () => {
+  const stackWeights = { [assisted]: { unit:'kg', weights:[5,10,15,20,25,30,35,75,80], _ts:1 } }
+  it('keeps the floor goal in live hints rather than replacing it by a fatigued first set', () => {
+    const e = entry(assisted, [row(5,6), open(5), open(5), open(5)], { weight:5, sets:4, reps:10, repsMin:6 }, { reps:7 })
+    const S = active(e,80,{ stackWeights })
+    apply(S)
+    expect(e.sets.slice(1).map(r => [r.w,r.r])).toEqual([[5,7],[5,7],[5,7]])
+  })
+  it('uses the weaker completed limb at the floor and does not earn an increase when a later limb misses the goal', () => {
+    const c=config(assisted,{side:true, weight:5,sets:4,reps:20,repsMin:12})
+    const pair=r=>syncSideAggregate({sides:{L:row(5,9),R:row(5,r)}})
+    const e=entry(assisted,[pair(7),pair(7),pair(7),pair(7)],c,{reps:14})
+    const S=history(e,80,{stackWeights})
+    expect(nextAdpPrescription(S,c,null)).toMatchObject({weight:5,reps:16})
+    e.sets[1]=pair(6)
+    expect(nextAdpPrescription(S,c,null)).toMatchObject({weight:5,reps:14,kind:'hold'})
+  })
+  it('keeps performed and manual values, and restores automatic weight and rep drafts on Undo', () => {
+    const e=entry(assisted,[row(30,10),{w:30,r:6,done:false},{w:35,r:7,done:false,weightOrigin:'manual',repEntered:{set:true}},{w:30,r:9,done:false,repEntered:{set:true}}],{weight:30,sets:4,reps:10,repsMin:6})
+    const S=active(e,80,{stackWeights})
+    apply(S)
+    expect(e.sets.map(r=>r.w)).toEqual([30,30,35,30])
+    e.sets[0].r=12
+    applyAdpLiveWeights(S)
+    expect(e.sets.map(r=>r.w)).toEqual([30,25,35,25])
+    expect(e.sets.map(r=>r.r)).toEqual([12,10,7,9])
+    e.sets[0].done=false
+    applyAdpLiveWeights(S)
+    expect(e.sets.map(r=>r.w)).toEqual([30,30,35,30])
+    expect(e.sets.map(r=>r.r)).toEqual([12,6,7,9])
+  })
+  it('keeps a verified historical zero when starting a configured native non-ADP session', () => {
+    const c=config(assisted,{prog:'off',weight:0,sets:3})
+    const e=entry(assisted,Array.from({length:3},()=>row(0,10,{adpZero:true})),c)
+    const S=history(e,80,{startFrom:'last',stackWeights:{[assisted]:{unit:'kg',weights:[0,5,10],_ts:1}}})
+    const out=buildSessionEntries(S,{id:'zero',ex:[c]})[0]
+    expect(out.sets.every(r=>r.w===0&&r.adpZero===true)).toBe(true)
+    e.sets.forEach(r=>delete r.adpZero)
+    expect(buildSessionEntries(S,{id:'zero',ex:[c]})[0].sets.every(r=>r.w===0&&r.adpZero!==true)).toBe(true)
+  })
+})
+
+describe('off-list actual assistance without a legal non-harder hold', () => {
+  const stackWeights = { [assisted]: { unit:'kg', weights:[5,10,20,30], _ts:1 } }
+  const cfg=config(assisted,{weight:0,reps:10,repsMin:6,sets:3})
+  it('keeps the earned legal next load, but does not invent a live hold', () => {
+    const e=entry(assisted,[row(35,10),open(35),open(25,{weightOrigin:'manual'})],cfg)
+    const S=active(e,80,{stackWeights})
+    apply(S)
+    expect(e.sets[0]).toMatchObject({w:35,done:true})
+    expect(e.sets[1]).toMatchObject({w:0,done:false})
+    expect(e.sets[1].adpZero).toBeUndefined()
+    expect(e.sets[2].w).toBe(25)
+    expect(nextAdpPrescription(history(e,80,{stackWeights}),cfg,null)).toMatchObject({weight:30,kind:'up'})
+    e.sets[0].done=false
+    applyAdpLiveWeights(S)
+    expect(e.sets[1].w).toBe(35)
+    expect(e.sets[2].w).toBe(25)
+  })
+  it('does not replace a valid but unholdable anchor by an older exposure', () => {
+    const recent=entry(assisted,[row(35,8)],cfg)
+    const older=entry(assisted,[row(20,10)],cfg)
+    const S={unit:'kg',lastFrom:'compatible',stackWeights,workouts:[
+      {id:'older',d:'2026-12-01',adpBw:80,entries:[older]},
+      {id:'recent',d:'2026-12-02',adpBw:80,entries:[recent]}
+    ]}
+    expect(nextAdpPrescription(S,cfg,null)).toBeNull()
+  })
+})
+
+it.each(['off','linear'])('uses proven historical zero, not an ambiguous draft, in a native %s session', prog => {
+  const c=config(assisted,{prog,weight:0,sets:3})
+  const e=entry(assisted,Array.from({length:3},()=>row(0,10,{adpZero:true})),c)
+  const S=history(e,80,{startFrom:'last',stackWeights:{[assisted]:{unit:'kg',weights:[5,10],_ts:1}}})
+  const build=()=>buildSessionEntries(S,{id:'zero',ex:[c]})[0]
+  expect(build().sets.every(r=>r.w===5&&r.adpZero!==true)).toBe(true)
+  S.stackWeights[assisted].weights=[0,5,10]
+  expect(build().sets.every(r=>r.w===0&&r.adpZero===true)).toBe(true)
+  e.sets.forEach(r=>delete r.adpZero)
+  expect(build().sets.every(r=>r.w===0&&r.adpZero!==true)).toBe(true)
+})
+
+it('uses the receiving frozen BW for a non-harder stack hold while preserving the historical fact', () => {
+  const c = config(assisted, { weight:70, reps:10, repsMin:6, sets:3, inc:5 })
+  const e = { id: assisted, target:c, planned:{ ...c, policy:'adp', first:true }, sets:[row(70,8),row(70,8),row(70,8)] }
+  const S = history(e, 75, { lastFrom:'compatible', active:{adpBw:80},
+    stackWeights:{[assisted]:{unit:'kg',weights:[75,85],_ts:1}} })
+  const before = structuredClone(S.workouts)
+  expect(nextAdpPrescription(S,c,null,{first:true})).toMatchObject({weight:75,kind:'hold'})
+  expect(buildSessionEntries(S,{id:'r',ex:[c]})[0].sets.map(r=>r.w)).toEqual([75,75,75])
+  expect(S.workouts).toEqual(before)
+})
+
+it('uses one actual neighbor with unknown BW and exact MAX, keeping live load unchanged', () => {
+  const c=config(assisted,{weight:30,reps:10,repsMin:6,inc:2.5})
+  const e=entry(assisted,[row(30,10),open(30)],c)
+  const stackWeights={[assisted]:{unit:'kg',weights:[5,20,27,30,70],_ts:1}}
+  apply(active(e,0,{stackWeights}))
+  expect(e.sets[1].w).toBe(30)
+  expect(nextAdpPrescription(history(e,0,{stackWeights}),c,null)).toMatchObject({weight:27,kind:'up'})
+})
+it('uses the Forecast legal opening before a non-harder factual fallback', () => {
+  const c=config(assisted,{weight:0,reps:10,repsMin:6})
+  const r={id:'r',ex:[c]}
+  const start=Date.UTC(2026,11,10)
+  const workouts=[2,1].map(i=>({id:'h'+i,d:'2026-12-0'+(10-i),start:start-i*86400000,adpBw:80,entries:[{id:assisted,sets:[row(16,8)]}]}))
+  const S={unit:'kg',active:{start,adpBw:80},lastFrom:'compatible',workouts,routines:[r],stackWeights:{[assisted]:{unit:'kg',weights:[5,15,20,80],_ts:1}}}
+  expect(buildSessionEntries(S,r)[0].sets[0].w).toBe(15)
+  // Targetless assisted imports can supply Forecast evidence, but not a factual
+  // seed with ambiguous load meaning. A documented comparable target can.
+  expect(nextAdpPrescription(S,c,r,{first:true},false)).toBeNull()
+  workouts.forEach(w => { w.entries[0].target = { ...c } })
+  expect(nextAdpPrescription(S,c,r,{first:true},false)).toMatchObject({weight:20})
 })

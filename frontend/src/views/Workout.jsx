@@ -55,7 +55,7 @@ import LinkSign, { showLinkSign } from '../components/LinkSign.jsx'
 import LiveCard from '../components/LiveCard.jsx'
 import Icon from '../components/Icon.jsx'
 import { Button, Check, NumberField } from '../components/ui.jsx'
-import { canConfirmAdpZero, defaultIncrement, weightIncrement, stepWeight, lastEntryForPlan } from '../lib/progression.js'
+import { canConfirmAdpZero, defaultIncrement, weightIncrement, stepWeight, lastEntryForPlan, adpOpeningLimit } from '../lib/progression.js'
 import { progressionGuidance } from '../lib/progression-copy.js'
 import { rpeAs } from '../lib/programmes.js'
 import { buildPlannedEntry, buildSessionEntry, plannedConfigOf, builtOutOfProgression } from '../lib/session-start.js'
@@ -86,7 +86,7 @@ import { PERSONAL_BUILD } from '../lib/personal-build.ts'
 import { isPaused, canPause, pauseWorkout, resumeWorkout } from '../lib/workout-pause.js'
 import { restCompletion, validRestPlan, validTick } from '../lib/rest-history.ts'
 import { SeasonDeco } from '../components/Seasonal.jsx'
-import { entryDbLoad, bellsIn, ownedWeightsFor, stepOwned } from '../lib/dumbbells.js'
+import { entryDbLoad, bellsIn, ownedWeightsFor, stepOwned, assistanceWeights, assistanceInputAllowed, stepAssistance } from '../lib/dumbbells.js'
 import { sessionGymView, gymsOf, activeGym, gymLabel, switchGym, reRoundOpenSets } from '../lib/gym-inventory.js'
 import { gymNoteFor } from '../lib/journal.js'
 import { exView, viewEntry, inEntryUnit, shownWeight } from '../lib/ex-unit.js'
@@ -343,13 +343,13 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, showTechnique, editin
       return field === 'r' && canEnterReps(S, row, side) ? withEnteredReps(edited, side) : edited
     }, side)
     const current = editable(i, side)
-    if (!current || setWeightLocked(current, entryIdx, i)) return
+    if (!current || setWeightLocked(current, entryIdx, i) || !validAssistance(v, meta)) return
     if (liveWeightPair(current, entryIdx, i)) return update(s => editPairWeight(s, entryIdx, i, side, v, meta), true)
     update(s => inEntryUnit(s, entryIdx, e => {
       const prev = e.sets[i]?.sides?.[side]?.w
       const row = setSideField(e.sets[i], side, field, v)
       row.sides[side].weightOrigin = WEIGHT_ORIGIN_MANUAL
-      stampAdpZero(row.sides[side], prev, e.planned?.policy === 'adp', meta?.blank === true ? false : meta?.blank === false || (v === 0 && prev > 0) ? true : undefined)
+      stampAdpZero(row.sides[side], prev, e.planned?.policy === 'adp' || assistedOwned != null || (editing && isAssisted(cfg)), meta?.blank === true ? false : meta?.blank === false || (v === 0 && prev > 0) ? true : undefined)
       e.sets[i] = markWarmupEdited(syncSideAggregate(row), field)
       e.sets = cascadeWeight(e.sets, i, v, side, e.target?.backoffStep, { prev })
       rerampOpen(s, e, i)
@@ -506,9 +506,20 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, showTechnique, editin
   // With the dumbbells you own listed (issue #376), + and − walk from bell to bell — 9, 11, 13 —
   // instead of along the increment's grid; an off-list weight goes to the nearest bell that way.
   // A machine's own stack (#688) is walked the same way: 5, 11.3, 18.1.
-  const owned = mode === 'reps' ? ownedWeightsFor(S, cfg) : null
+  const assistedOwned = !editing && mode === 'reps' ? assistanceWeights(S, cfg, adpOpeningLimit(S, cfg)) : null
+  const owned = mode === 'reps' && !isAssisted(cfg) ? ownedWeightsFor(S, cfg) : null
   // From the weight on screen: a stored 44.996 lb steps as the 45 it shows.
-  const stepLoad = (v, step, dir) => { const c = cleanNum(v, step); return owned ? stepOwned(owned, c, dir) : stepWeight(c, step, dir) }
+  const stepLoad = (v, step, dir, row) => {
+    if (assistedOwned) return stepAssistance(assistedOwned, v === 0 && row?.adpZero !== true ? null : v, dir)
+    const c = cleanNum(v, step)
+    return owned ? stepOwned(owned, c, dir) : stepWeight(c, step, dir)
+  }
+  const displayedLoad = row => assistedOwned != null && !row.done && row.w === 0 && row.adpZero !== true ? '' : row.w
+  const validAssistance = (v, meta) => {
+    if (assistanceInputAllowed(assistedOwned, v, meta?.blank)) return true
+    useUI.getState().toast(t('Enter a valid weight'))
+    return false
+  }
   // The weight column says what a dumbbell weight means when the exercise has said (#474): one
   // bell or both together. A one-arm exercise holds one bell, so its plain heading is already true.
   const bells = !bw && bellsIn(cfg) === 2 ? meaning : 'as'
@@ -565,7 +576,11 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, showTechnique, editin
     const row = fresh || s
     if (col.f === 'r' && hidesSuggestedReps(S, entry, row)) return onField(i, col.f, estimatedRepsForRow(useStore.getState().S, entryIdx, i) ?? (valueOf(col, row) || 0))
     const cur = valueOf(col, row)
-    if (mode === 'reps' && col.f === 'w') return onField(i, col.f, stepLoad(cur, col.step, dir))
+    if (mode === 'reps' && col.f === 'w') {
+      const next = stepLoad(cur, col.step, dir, row)
+      if (next != null) return onField(i, col.f, next, assistedOwned ? { blank: false } : undefined)
+      return
+    }
     // The step is in the unit on screen: +0.5 mph, not +0.5 km/h shown as +0.31.
     const next = Math.max(0, Math.round(((viewOf(col, cur) || 0) + dir * col.step) * 100) / 100)
     onField(i, col.f, col.store ? col.store(next) : next)
@@ -579,10 +594,10 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, showTechnique, editin
   const cell = (s, i, col, cls, disabled) => (
     <div className={'stp ' + cls + (wc.steppers ? '' : ' plain')} role="group" aria-label={inSet(s, i, col.hd)}>
       {wc.steppers && <button disabled={disabled} aria-label={inSet(s, i, nameIn(col.hd, t('Decrease')))} onClick={() => bump(s, i, col, -1)}><Icon name="minus" /></button>}
-      <span className="val"><NumberField disabled={disabled} decimal={col.dec} nullable={col.opt} value={col.f === 'r' && hidesSuggestedReps(S, entry, s) ? '' : (viewOf(col, valueOf(col, s)) ?? '')} aria-label={inSet(s, i, col.hd)}
-        reportInput={col.f === 'w'} commitSame={col.f === 'w' ? s.w === 0 && canConfirmAdpZero(S, entry, s)
+      <span className="val"><NumberField disabled={disabled} decimal={col.dec} nullable={col.opt} value={col.f === 'r' && hidesSuggestedReps(S, entry, s) ? '' : (col.f === 'w' ? displayedLoad(s) ?? '' : viewOf(col, valueOf(col, s)) ?? '')} aria-label={inSet(s, i, col.hd)}
+        reportInput={col.f === 'w'} commitOnBlur={col.f === 'w' && assistedOwned != null} commitSame={col.f === 'w' ? s.w === 0 && (canConfirmAdpZero(S, entry, s) || (editing && isAssisted(cfg)))
           : col.f === 'r' && !editing && canEnterReps(S, s)}
-        onChange={(v, meta) => onField(i, col.f, col.store ? col.store(v) : v, meta)} /></span>
+        onChange={(v, meta) => { if (col.f !== 'w' || validAssistance(v, meta)) onField(i, col.f, col.store ? col.store(v) : v, meta) }} /></span>
       {wc.steppers && <button disabled={disabled} aria-label={inSet(s, i, nameIn(col.hd, t('Increase')))} onClick={() => bump(s, i, col, 1)}><Icon name="plus" /></button>}
     </div>
   )
@@ -887,7 +902,11 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, showTechnique, editin
     const fresh = row?.sides?.[side]
     if (col.f === 'r' && hidesSuggestedReps(S, entry, row, side)) return setSide(i, side, col.f, estimatedRepsForRow(useStore.getState().S, entryIdx, i, side) ?? (fresh?.r || 0))
     const cur = fresh ? fresh[col.f] : 0
-    if (col.f === 'w') return setSide(i, side, col.f, stepLoad(cur, col.step, dir))
+    if (col.f === 'w') {
+      const next = stepLoad(cur, col.step, dir, fresh)
+      if (next != null) return setSide(i, side, col.f, next, assistedOwned ? { blank: false } : undefined)
+      return
+    }
     // Reps step by one per side: repCol's step of two keeps the *combined* total evenly
     // splittable, but here each side is logged directly, so one tap is one rep.
     const step = col.f === 'r' ? 1 : col.step
@@ -896,8 +915,8 @@ function ExerciseBlock({ entryIdx, compact, listed, dense, showTechnique, editin
   const sideCell = (s, sd, i, side, col, cls, disabled) => (
     <div className={'stp ' + cls + (wc.steppers ? '' : ' plain')} role="group" aria-label={inSet(s, i, col.hd, side)}>
       {wc.steppers && <button disabled={disabled} aria-label={inSet(s, i, nameIn(col.hd, t('Decrease')), side)} onClick={() => sideBump(i, side, col, -1)}><Icon name="minus" /></button>}
-      <span className="val"><NumberField disabled={disabled} decimal={col.dec} value={col.f === 'r' && hidesSuggestedReps(S, entry, s, side) ? '' : (sd[col.f] ?? '')} aria-label={inSet(s, i, col.hd, side)}
-        reportInput={col.f === 'w'} commitSame={col.f === 'w' ? sd.w === 0 && canConfirmAdpZero(S, entry, s, sd)
+      <span className="val"><NumberField disabled={disabled} decimal={col.dec} value={col.f === 'r' && hidesSuggestedReps(S, entry, s, side) ? '' : (col.f === 'w' ? displayedLoad(sd) ?? '' : sd[col.f] ?? '')} aria-label={inSet(s, i, col.hd, side)}
+        reportInput={col.f === 'w'} commitOnBlur={col.f === 'w' && assistedOwned != null} commitSame={col.f === 'w' ? sd.w === 0 && (canConfirmAdpZero(S, entry, s, sd) || (editing && isAssisted(cfg)))
           : col.f === 'r' && !editing && canEnterReps(S, s, side)}
         onChange={(v, meta) => setSide(i, side, col.f, v, meta)} /></span>
       {wc.steppers && <button disabled={disabled} aria-label={inSet(s, i, nameIn(col.hd, t('Increase')), side)} onClick={() => sideBump(i, side, col, 1)}><Icon name="plus" /></button>}
@@ -1771,10 +1790,11 @@ function ActiveWorkout() {
     // warm-up edit stays on its own row, and the later rungs keep their ramp loads.
     if (field === 'w') {
       e.sets[i].weightOrigin = WEIGHT_ORIGIN_MANUAL
-      stampAdpZero(e.sets[i], prev, e.planned?.policy === 'adp', meta?.blank === true ? false : meta?.blank === false || meta?.zeroEntered === true || (meta?.zeroEntered !== false && v === 0 && prev > 0) ? true : undefined)
+      const configured = !editing && assistanceWeights(exView(useStore.getState().S, e.id), { ...e.target, id: e.id }) != null
+      stampAdpZero(e.sets[i], prev, e.planned?.policy === 'adp' || configured || (editing && isAssisted({ ...e.target, id: e.id })), meta?.blank === true ? false : meta?.blank === false || meta?.zeroEntered === true || (meta?.zeroEntered !== false && v === 0 && prev > 0) ? true : undefined)
       // Only the later sets that still held this set's old weight follow (#1166): a pyramid's
       // or last time's per-set loads stay their own.
-      e.sets = cascadeWeight(e.sets, i, v, undefined, e.target?.backoffStep, { prev })
+      e.sets = cascadeWeight(e.sets, i, v, undefined, e.target?.backoffStep, { prev, assistanceZero: configured && e.sets[i].adpZero === true })
       rerampOpen(useStore.getState().S, e, i)
     }
     // A warm-up you changed is yours from now on ("Your last session" carries it, #525).
@@ -1819,7 +1839,8 @@ function ActiveWorkout() {
     const m = modeOf({ ...(e.target || {}), id: e.id })
     const V = exView(S, e.id)
     // A warm-up of a dumbbell lift lands on a bell you own when the profile lists them (#376).
-    const ramp = (m === 'reps' && ownedWeightsFor(V, { ...(e.target || {}), id: e.id })) || defaultIncrement(e.id, V.unit)
+    const cfg = { ...e.target, id: e.id }
+    const ramp = (m === 'reps' && (assistanceWeights(V, cfg, adpOpeningLimit(V, cfg)) ?? ownedWeightsFor(V, cfg))) || defaultIncrement(e.id, V.unit)
     const at = e.sets.findIndex(x => !isWarmupRow(x))
     e.sets = insertWarmupRow(e.sets, m, { ...(e.target || {}), id: e.id }, ramp, barFloor(V, e.id))
     // A warm-up added by hand is part of your setup, so the block keeps its length next time.
@@ -1910,7 +1931,7 @@ function ActiveWorkout() {
     const entry = A.entries[idx]
     const routine = !editing && entry?.rid ? S.routines.find(r => r.id === entry.rid) : null
     if (routineInLiveSession(A, routine?.id)) return null
-    const found = routine ? routineChangesFromEntry(routine, A.entries, idx, barFloor(S, entry.id)) : null
+    const found = routine ? routineChangesFromEntry(routine, A.entries, idx, barFloor(S, entry.id), assistanceWeights(S, { ...entry.target, id: entry.id }) != null) : null
     if (!found) return null
     const activeId = A.id
     const entryId = entry.id
@@ -1930,7 +1951,7 @@ function ActiveWorkout() {
             // The sheet can outlive the workout, or the exercise at this index: fail closed.
             const target = s.routines.find(r => r.id === routine.id)
             if (!target || s.active?.id !== activeId || s.active.entries?.[idx]?.id !== entryId || routineInLiveSession(s.active, routine.id)) return
-            applied = updateRoutineFromEntry(target, s.active.entries, idx, barFloor(s, entryId))
+            applied = updateRoutineFromEntry(target, s.active.entries, idx, barFloor(s, entryId), assistanceWeights(s, { ...s.active.entries[idx].target, id: entryId }) != null)
           })
           if (applied) useUI.getState().toast(t('Routine updated'))
         },
@@ -1946,7 +1967,7 @@ function ActiveWorkout() {
     if (!routine || routineInLiveSession(A, routine.id) || !(entry.sets || []).some(isWarmupRow)) return null
     const at = routineSlotIndex(routine, A.entries, idx)
     if (at < 0) return null
-    const rows = ownWarmupsChange(routine.ex[at], entry, barFloor(S, entry.id), { force: true })
+    const rows = ownWarmupsChange(routine.ex[at], entry, barFloor(S, entry.id), { force: true, assistance: assistanceWeights(S, { ...entry.target, id: entry.id }) != null })
     if (!rows) return null
     const activeId = A.id, entryId = entry.id
     return () => {
@@ -2523,6 +2544,20 @@ function ActiveWorkout() {
     const m = modeOf({ ...target.target, id: target.id })
     const cardioEntry = m === 'cardio'
     const profile = useStore.getState().S
+    if (PERSONAL_BUILD && !recorded && !row.done && !live.editingWorkoutId && !live.backfill && m === 'reps') {
+      const cfg = { ...target.target, id: target.id }
+      const V = exView(sessionGymView(profile), target.id)
+      const list = assistanceWeights(V, cfg, adpOpeningLimit(V, cfg))
+      if (list != null) {
+        const viewed = V.active.entries[idx].sets[i]
+        const value = side ? viewed.sides[side] : viewed
+        const blank = value.w === 0 && value.adpZero !== true
+        if (!assistanceInputAllowed(list, value.w, blank)) {
+          useUI.getState().toast(t('Enter a valid weight'))
+          return false
+        }
+      }
+    }
     const checkReps = PERSONAL_BUILD && !recorded && m === 'reps' && tracksRepEntry(profile) && !row.done
     const key = side || 'set'
     const blank = blankR?.includes(key) ?? hidesSuggestedReps(profile, target, set, side)

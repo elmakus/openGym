@@ -22,7 +22,7 @@
 // work weight moves the open rungs move with it (history.js rerampWarmups) and a block saved as
 // your own scales with your progress instead of freezing at the day you saved it.
 import { isOn } from './modules.js'
-import { modeOf, isBw, isPerSide } from './history.js'
+import { modeOf, isBw, isPerSide, rerampWarmups } from './history.js'
 import { isWarmupRow, makeSideSet } from './workout-model.js'
 import { exerciseOf, isAssisted } from './exercises.js'
 import { rungWeight } from './warmup-snap.js'
@@ -175,10 +175,22 @@ export const workLoadOf = rows => {
  * or null when the source is 'count' or 'none' (history.js builds those as before). `unit` is the
  * unit the rows are in; `grid` and `floor` the active gym's loading (plates.js dropGrid, barFloor).
  */
-export function warmupBlock(S, cfg, rows, { grid, floor = 0, unit = 'kg' } = {}) {
+export function warmupBlock(S, cfg, rows, { grid, floor = 0, unit = 'kg', assistance = null } = {}) {
   const source = warmupSource(S, cfg)
   if (source.kind !== 'auto' && source.kind !== 'own') return null
   const work = workLoadOf(rows)
+  if (assistance != null && modeOf(cfg) === 'reps') {
+    if (source.kind !== 'own') return []
+    const first = rows.find(r => !isWarmupRow(r))
+    if (!first || !assistance.includes(work) || (work === 0 && first.adpZero !== true)) return []
+    // Keep the saved percentage provenance and use the same inverse ramp at
+    // opening and whenever the work weight changes.
+    const warm = source.rows.map(rung => {
+      const row = { ...rung, w: 0, done: false, phase: 'warmup', warmup: true }
+      return isPerSide(cfg) ? makeSideSet({ ...row, r: rung.r * 2 }) : row
+    })
+    return rerampWarmups([...warm, first], assistance, floor, true).filter(isWarmupRow)
+  }
   if (!(work > 0)) return []
   const perSide = isPerSide(cfg)
   if (source.kind === 'own') return rungRows(source.rows, { work, grid, floor, perSide })
@@ -205,7 +217,7 @@ export function withWarmupBlock(S, cfg, rows, opts) {
  * (the bare bar stays the bar), so it scales when the work weight climbs. Null with nothing to
  * keep: no warm-ups, or no work weight to measure them against.
  */
-export function ownRowsFromSession(rows, floor = 0) {
+export function ownRowsFromSession(rows, floor = 0, assisted = false) {
   const work = workLoadOf(rows)
   const warm = (rows || []).filter(isWarmupRow)
   if (!(work > 0) || !warm.length) return null
@@ -213,7 +225,7 @@ export function ownRowsFromSession(rows, floor = 0) {
     const r = isSideSetRow(row) ? Math.max(Number(row.sides.L?.r) || 0, Number(row.sides.R?.r) || 0) : Number(row.r) || 0
     const w = Number(row.w) || 0
     if (floor > 0 && Math.abs(w - floor) < 1e-6) return cleanOwnRow({ wb: true, r })
-    return cleanOwnRow({ wp: Math.round((w / work) * 100), r })
+    return cleanOwnRow({ wp: assisted ? Math.ceil((2 - w / work) * 100 - 1e-9) : Math.round(w / work * 100), r })
   }).filter(Boolean)
   return out.length ? out : null
 }

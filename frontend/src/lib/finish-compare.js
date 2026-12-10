@@ -9,8 +9,10 @@ import { todayISO } from './format.js'
 import { targetsFor, checkTarget } from './session-targets.js'
 import { canonicalExId, isAssisted } from './exercises.js'
 import { setBandsOf } from './bands.js'
-import { adpCompletedAnchor, adpFirstSetFacts, adpHistoryView, adpSupported, policyFor, profileRule } from './progression.js'
+import { adpCompletedAnchor, adpFirstSetFacts, adpHistoryView, adpSupported, policyFor, profileRule, readSession } from './progression.js'
 import { programmeSlot } from './programmes.js'
+import { assistanceWeights } from './dumbbells.js'
+import { exView, shownWeight } from './ex-unit.js'
 
 // Keep the native compact line when a common load is factual. Otherwise render the original
 // sides as History does; only completed limbs count toward the summary's trend.
@@ -144,29 +146,38 @@ export function finishCompare(st, w) {
         // the way the Today line leaves it out (night QA 146).
         const firstWork = (Array.isArray(built.sets) ? built.sets : []).find(s => s && !isWarmupRow(s))
         const adp = built.plan?.policy === 'adp'
-        if (nw === 0 && (adp ? firstWork?.adpZero !== true : top(today) === 0)) nw = null
+        const stack = isAssisted(cfg) ? assistanceWeights(exView(st, cfg.id), cfg) : null
+        // Start already validated in the exercise's pinned unit. Do not round its stored load again.
+        const missingAssistance = stack != null && (!firstWork || !Number.isFinite(firstWork.w) || (firstWork.w === 0 && firstWork.adpZero !== true))
+        if (stack != null && !missingAssistance) {
+          nw = firstWork.w
+          nr = built.plan?.kind === 'off' ? firstWork.r : built.target?.reps ?? firstWork.r
+        }
+        if (nw === 0 && (adp || stack != null ? firstWork?.adpZero !== true : top(today) === 0)) nw = null
         // A band lift says which bands it opens with; going to a heavier one is the step up.
         const nb = firstWork ? setBandsOf(firstWork) : []
         const todayBands = (entry.sets || []).filter(s => s && s.done && !isWarmupRow(s)).map(setBandsOf).filter(b => b.length).at(-1) || []
         const bandUp = nb.length > 0 && todayBands.length > 0 && nb.join('+') !== todayBands.join('+')
-        const manualLoad = adp && built.plan.kind === 'first' && built.plan.weight == null
+        const manualLoad = missingAssistance || (adp && built.plan.kind === 'first' && built.plan.weight == null)
         const [scheduled] = adp ? targetsFor(st, routine.id, st.active?.d || todayISO()) : []
         const checked = scheduled && checkTarget(scheduled, routine, { modeOf, isPerSide })
         const overridden = checked?.ok && checked.slots.has(routine.ex.indexOf(cfg))
         if (!overridden && !manualLoad && (nw != null || nr != null)) {
           const topR = today.reduce((m, s) => Math.max(m, s.r), 0)
-          const assisted = adp && isAssisted(cfg)
+          const assisted = stack != null || (adp && isAssisted(cfg))
           const anchor = adp ? adpCompletedAnchor(st, w, entry, true) : null
-          const reference = adp ? adpFirstSetFacts(anchor, false, true)?.weight : top(today)
-          const change = nw == null || reference == null ? 0 : (nw - reference) * (assisted ? -1 : 1)
-          const zeroClimb = assisted && nw === 0 && built.plan.kind === 'up'
+          const reference = adp ? adpFirstSetFacts(anchor, false, true)?.weight : stack != null ? readSession(entry, cfg).weight : top(today)
+          const change = nw == null || reference == null ? 0
+            : stack != null ? shownWeight(st, cfg.id, reference) - shownWeight(st, cfg.id, nw)
+              : (nw - reference) * (assisted ? -1 : 1)
+          const floorClimb = adp && assisted && nw != null && reference != null && Math.abs(change) <= 1e-9 && built.plan.kind === 'up'
           const kind = built.plan?.kind === 'deload' ? 'deload'
             : adp && reference == null ? null
-            : bandUp || zeroClimb || change > 1e-9 ? 'up'
+            : bandUp || floorClimb || change > 1e-9 ? 'up'
               : change < -1e-9 ? 'down'
                 : nw == null && nr != null && nr > topR ? 'up'
                   : nw == null && nr != null && nr < topR ? 'down' : 'hold'
-          const showSets = assisted && nw === 0 && built.plan.sets != null && built.target.sets !== entry.target?.sets
+          const showSets = adp && assisted && built.plan.kind !== 'deloadweek' && nw != null && built.plan.sets != null && built.target.sets !== entry.target?.sets
           next = { w: nw ?? null, r: nr ?? null, sets: built.target?.sets ?? null, kind,
             ...(showSets ? { showSets: true } : {}), ...(nb.length ? { bands: nb } : {}) }
         }

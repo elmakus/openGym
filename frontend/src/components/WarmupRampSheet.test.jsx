@@ -13,6 +13,8 @@ vi.mock('../store/useStore.js', () => {
   return { useStore }
 })
 import WarmupRampSheet, { rampLine } from './WarmupRampSheet.jsx'
+import WarmupConfig from './WarmupConfig.jsx'
+import { buildPlannedEntry } from '../lib/session-start.js'
 
 let host, root
 beforeEach(() => { mocks.S = {}; host = document.createElement('div'); document.body.appendChild(host); root = createRoot(host) })
@@ -41,4 +43,16 @@ describe('Your warm-up ramp', () => {
     await act(async () => { btn('Save').click() })
     expect('warmupRamp' in mocks.S).toBe(false)
   })
+})
+
+it.each([[30,40],[32,50]])('previews the same legal assistance warmup that Start uses at known BW (work=%s)', (weight,warm) => {
+  const id='0017'
+  const c={id,mode:'reps',prog:'off',sets:3,reps:8,weight,warmup:'own',warmupRows:[{wp:75,r:5}]}
+  const S={unit:'kg',active:{adpBw:80},workouts:[],stackWeights:{[id]:{unit:'kg',weights:[30,40,50,80,100],_ts:1}}}
+  mocks.S=S
+  act(()=>root.render(<WarmupConfig st={S} ex={{id}} c={c} setC={vi.fn()} />))
+  expect(host.textContent).toContain(warm+' × 5')
+  expect(host.textContent).toContain('With '+(weight===30?30:40)+' kg today:')
+  expect(host.textContent).not.toContain('80 × 5')
+  expect(buildPlannedEntry(S,c,{id:'r',ex:[c]}).sets[0]).toMatchObject({w:warm,r:5})
 })

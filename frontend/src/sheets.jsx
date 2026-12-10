@@ -1180,12 +1180,12 @@ function DbLoadPicker({ ex, cfg, value, onChange, disabled }) {
 // or space separated (lib/dumbbells.js parseWeightList). Folded away behind one button until
 // wanted, so the single field stays the simple way in.
 const decimalComma = () => { try { return new Intl.NumberFormat(dateLocale()).format(1.5).includes(',') } catch { return false } }
-function WeightListPaste({ unit, onAdd }) {
+function WeightListPaste({ unit, onAdd, allowZero = false }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   if (!open) return <Button variant="ghost" icon="list" onClick={() => setOpen(true)} style={{ marginBottom: 8 }}>{t('Add several at once')}</Button>
   const add = () => {
-    const ws = parseWeightList(text, decimalComma())
+    const ws = parseWeightList(text, decimalComma(), allowZero)
     if (!ws.length) { toast(t('Enter a valid weight')); return }
     onAdd(ws)
     setText('')
@@ -1213,14 +1213,15 @@ function StackEditor({ ex }) {
   const st = exView(useStore(s => s.S), ex.id)
   const unit = st.unit === 'lb' ? 'lb' : 'kg'
   const list = stackOf(st, ex.id)
+  const allowZero = isAssisted(ex)
   const [draft, setDraft] = useState(null)
   const [first, setFirst] = useState(null)
   const [step, setStep] = useState(null)
   const [top, setTop] = useState(null)
   const save = ws => update(s => { s.stackWeights = withStack({ unit, stackWeights: s.stackWeights }, ex.id, ws) })
   const add = () => {
-    const w = cleanWeights([draft])[0]
-    if (!w) { toast(t('Enter a valid weight')); return }
+    const w = cleanWeights([draft], allowZero)[0]
+    if (w == null || (!allowZero && w === 0)) { toast(t('Enter a valid weight')); return }
     save([...list, w])
     setDraft(null)
   }
@@ -1228,7 +1229,7 @@ function StackEditor({ ex }) {
   // (LifeFitness and friends) is two fills, the second one added to the first.
   // From, step and the heaviest plate (#1163); without a top it is ten plates, as it always was.
   const fill = () => {
-    const ws = stackFromStep(first, step, top == null || top === '' ? 10 : stackCountTo(first, step, top))
+    const ws = stackFromStep(first, step, top == null || top === '' ? 10 : stackCountTo(first, step, top, allowZero), allowZero)
     if (!ws.length) { toast(t('Enter a valid weight')); return }
     save(list.length ? [...list, ...ws] : ws)
     if (list.length) { setFirst(null); setStep(null); setTop(null) }
@@ -1249,17 +1250,17 @@ function StackEditor({ ex }) {
     <div className="row" style={{ gap: 8, marginBottom: 8 }}>
       {/* Named with their section for a screen reader (P4): the same sheet has a Weight and a
           Step field for progression and for the 1RM, and they would all be called the same. */}
-      <NumberField className="input" decimal value={draft ?? ''} onChange={v => setDraft(v)}
+      <NumberField className="input" decimal nullable={allowZero} value={draft ?? ''} onChange={v => setDraft(v)}
         aria-label={nameIn(t('Weight stack'), t('Weight ({0})', unit))} placeholder={t('Weight ({0})', unit)} onKeyDown={e => { if (e.key === 'Enter') add() }} />
       <Button icon="plus" aria-label={nameIn(t('Weight stack'), t('Add'))} onClick={add} style={{ flex: '0 0 auto', width: 'auto' }}>{t('Add')}</Button>
     </div>
-    <WeightListPaste unit={unit} onAdd={ws => save([...list, ...ws])} />
+    <WeightListPaste unit={unit} allowZero={allowZero} onAdd={ws => save([...list, ...ws])} />
     {/* An evenly spaced stack in three numbers, to fix the odd ones on after; with a list already
         there, the same three numbers add a run on top of it. */}
     <div className="small dim" style={{ margin: '6px 0 8px' }}>{list.length > 0 ? t('Add an even run on top:') : t('Or fill in a whole run, lightest to heaviest:')}</div>
     <>
       <div className="row" style={{ gap: 8, marginBottom: 8 }}>
-        <NumberField className="input" decimal value={first ?? ''} onChange={setFirst} aria-label={nameIn(t('Weight stack'), t('First ({0})', unit))} placeholder={t('First ({0})', unit)} />
+        <NumberField className="input" decimal nullable={allowZero} value={first ?? ''} onChange={setFirst} aria-label={nameIn(t('Weight stack'), t('First ({0})', unit))} placeholder={t('First ({0})', unit)} />
         <NumberField className="input" decimal value={step ?? ''} onChange={setStep} aria-label={nameIn(t('Weight stack'), t('Step ({0})', unit))} placeholder={t('Step ({0})', unit)} />
       </div>
       <div className="row" style={{ gap: 8, marginBottom: 8 }}>

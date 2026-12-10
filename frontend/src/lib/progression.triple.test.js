@@ -222,3 +222,11 @@ describe('triple progression in the plan around it', () => {
     expect(ex).toMatchObject({ prog: 'triple', sets: 3, setsMax: 5, reps: 12, repsMin: 8 })
   })
 })
+
+it('holds the achieved complete native triple cycle at the configured assistance floor', () => {
+  const c={...cfg,id:'0017',sets:3,setsMax:4,weight:5,inc:5}
+  const r={id:'assist',ex:[c]}
+  const entry={id:c.id,rid:r.id,target:{...c,sets:4,rowReps:[12,12,12,12]},planned:plannedOf(c),sets:Array.from({length:4},()=>({w:5,r:12,done:true}))}
+  const S={unit:'kg',routines:[r],workouts:[{d:'2026-12-01',routineId:r.id,entries:[entry]}],stackWeights:{[c.id]:{unit:'kg',weights:[5,10,15],_ts:1}}}
+  expect(nextPrescription(S,c,r)).toMatchObject({kind:'hold',weight:5,sets:4,rowReps:[12,12,12,12]})
+})

@@ -6,6 +6,8 @@ import { SelectRow, Stepper, Button } from './ui.jsx'
 import { fmtNum } from '../lib/format.js'
 import { MAX_PLANNED_WARMUPS, barFloor, isBw, modeOf } from '../lib/history.js'
 import { dropGrid } from '../lib/plates.js'
+import { assistanceWeights, ownedCeil } from '../lib/dumbbells.js'
+import { adpOpeningLimit } from '../lib/progression.js'
 import { warmupAutoOf, warmupModeOf, warmupBlock, isCompoundEx, ownRowsOf, autoRungs, rampOf, MAX_OWN_WARMUPS, OWN_PCT_MAX } from '../lib/warmup-ramp.js'
 import { isWarmupRow } from '../lib/workout-model.js'
 import { isAssisted } from '../lib/exercises.js'
@@ -26,9 +28,9 @@ export function withWarmupChoice(c, choice, seedRows) {
 }
 
 /** The rows today's work weight would open with, as "20 × 10 · 40 × 5". Null when there is none to show. */
-function previewLine(st, cfg, work, unit) {
+function previewLine(st, cfg, work, unit, assistance) {
   if (!(work > 0)) return null
-  const rows = warmupBlock(st, cfg, [{ w: work, r: cfg.reps || 5 }], { grid: dropGrid(st, cfg), floor: barFloor(st, cfg.id), unit })
+  const rows = warmupBlock(st, cfg, [{ w: work, r: cfg.reps || 5 }], { grid: dropGrid(st, cfg), floor: barFloor(st, cfg.id), unit, assistance })
   if (!rows) return null
   if (!rows.length) return t('Nothing at {0} {1}: that one starts cold.', fmtNum(work), unit)
   return rows.filter(isWarmupRow).map(r => isoRun(fmtNum(r.w) + ' × ' + (r.sides ? r.sides.L.r : r.r))).join(' · ')
@@ -68,7 +70,9 @@ export default function WarmupConfig({ st, ex, c, setC }) {
     { value: 'none', label: t('None'), subtitle: t('Straight into the work sets.') },
   ]
   const shown = choice === 'auto' || (choice === 'default' && followsAuto) || choice === 'own'
-  const preview = shown && mode === 'reps' ? previewLine(st, cfg, work, unit) : null
+  const assistance = shown && mode === 'reps' ? assistanceWeights(st, cfg, adpOpeningLimit(st, cfg)) : null
+  const previewWork = work > 0 && assistance != null ? ownedCeil(assistance, work) : work
+  const preview = shown && mode === 'reps' ? previewLine(st, cfg, previewWork, unit, assistance) : null
   // The lightest a rung can be: the bar on a barbell lift, the body alone on a bodyweight one.
   const lowest = floor > 0 || bw ? 0 : 5
   return <div className="warmup-cfg" style={{ marginBottom: 18 }}>
@@ -82,7 +86,7 @@ export default function WarmupConfig({ st, ex, c, setC }) {
     {choice === 'own' && <OwnWarmupRows rows={rows} setRows={setRows} lowest={lowest} bar={floor > 0} />}
     <div className="small dim" style={{ marginTop: 6 }}>
       {/* Settings > Units can count warm-ups in volume (#719); records and progression never do. */}
-      {preview ? t('With {0} {1} today: {2}', fmtNum(work), unit, preview)
+      {preview ? t('With {0} {1} today: {2}', fmtNum(previewWork), unit, preview)
         : choice === 'count'
           ? st.volumeWarmups === true
             ? isAssisted(cfg)

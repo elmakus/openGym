@@ -377,3 +377,44 @@ describe('timed holds on the finish summary', () => {
     expect(Object.keys(row).sort()).toEqual(['id', 'last', 'next', 'today', 'trend'])
   })
 })
+
+it('shows a positive assistance floor rep/set increase in Finish exactly as Start opens', () => {
+  const cfg = { id: '0017', mode: 'reps', prog: 'adp', sets: 2, reps: 7, repsMin: 6, weight: 5 }
+  const S = { unit: 'kg', lastFrom: 'compatible', routines: [{ id: 'A', ex: [cfg] }], workouts: [],
+    stackWeights: { '0017': { unit: 'kg', weights: [5, 10, 20, 80], _ts: 1 } } }
+  for (const [i, expected] of [[0, {w:5,r:7,sets:2,kind:'up'}],[1,{w:5,r:6,sets:3,kind:'up',showSets:true}]]) {
+    const { entries, routineIds } = buildCombinedEntries(S, ['A'])
+    entries[0].sets.forEach(r => {r.done = true})
+    const w = buildCompletedWorkout({ id:'floor'+i, d:'2026-12-0'+(i+1), start:1+i*10, adpBw:80, entries, routineIds }, {end:2+i*10})
+    S.workouts.push(w)
+    expect(finishCompare(S,w)[0].next).toMatchObject(expected)
+    expect(buildCombinedEntries(S,['A']).entries[0].target).toMatchObject({ weight:expected.w,reps:expected.r,sets:expected.sets })
+  }
+})
+
+it('uses the native least positive assistance as the Finish reference', () => {
+  const c={id:'0017',mode:'reps',prog:'linear',sets:2,reps:10,weight:5,inc:5}
+  const r={id:'assist',ex:[c]}
+  const w={id:'last',d:'2026-12-01',start:1,end:2,routineId:r.id,entries:[{id:c.id,rid:r.id,target:c,sets:[set(15,10),set(5,10)]}]}
+  const S={unit:'kg',routines:[r],workouts:[w],stackWeights:{[c.id]:{unit:'kg',weights:[5,10,15],_ts:1}}}
+  expect(finishCompare(S,w)[0].next).toMatchObject({w:5,kind:'hold'})
+})
+it('Finish shows the actual Start row in the native off policy with last-session reps', () => {
+  const c={id:'0017',mode:'reps',prog:'off',sets:2,reps:10,weight:5,inc:5}
+  const r={id:'assist',ex:[c]}
+  const w={id:'last',d:'2026-12-01',start:1,end:2,routineId:r.id,entries:[{id:c.id,rid:r.id,target:c,sets:[set(5,8),set(5,7)]}]}
+  const S={unit:'kg',startFrom:'last',routines:[r],workouts:[w],stackWeights:{[c.id]:{unit:'kg',weights:[5,10,15],_ts:1}}}
+  const actual=buildCombinedEntries(S,[r.id]).entries[0].sets[0]
+  expect(actual.r).toBe(8)
+  expect(finishCompare(S,w)[0].next).toMatchObject({w:actual.w,r:actual.r})
+})
+
+it('retains a valid pinned-lb opening and does not label equivalent displayed weights a raise', () => {
+  const c={id:'0017',mode:'reps',prog:'linear',sets:1,reps:10,weight:4.5359237,inc:2.5}
+  const r={id:'assist',ex:[c]}
+  const w={id:'last',d:'2026-12-09',start:1,end:2,routineId:r.id,entries:[{id:c.id,rid:r.id,target:c,sets:[set(c.weight,10)]}]}
+  const S={unit:'kg',routines:[r],workouts:[w],exUnit:{[c.id]:{unit:'lb'}},stackWeights:{[c.id]:{unit:'lb',weights:[10,15,20],_ts:1}}}
+  const opening=buildCombinedEntries(S,[r.id]).entries[0].sets[0]
+  expect(opening.w).toBeCloseTo(4.5359,4)
+  expect(finishCompare(S,w)[0].next).toMatchObject({w:opening.w,kind:'hold'})
+})

@@ -569,6 +569,16 @@ describe('freestyleConfig', () => {
     expect(insertWarmupRow(one, 'reps', { id: '0017' }, 5)[1].w).toBe(35)
   })
 
+  it('rounds assistance warmups upwards on the configured irregular stack and respects the maximum', () => {
+    const cfg = { id: '0017' }
+    const rows = [{ w: 25, r: 10, done: false }]
+    const one = insertWarmupRow(rows, 'reps', cfg, [5, 25, 35, 45])
+    expect(one[0].w).toBe(45)
+    expect(insertWarmupRow(one, 'reps', cfg, [5, 25, 35, 45])[1].w).toBe(35)
+    expect(insertWarmupRow(rows, 'reps', cfg, [5, 25, 35])[0].w).toBe(35)
+    expect(insertWarmupRow(rows, 'reps', cfg, [5, 25])[0].w).toBe(25)
+  })
+
   it('caps the planned warm-ups and ignores nonsense values', () => {
     const S = { exWeights: {}, workouts: [] }
     const base = { id: '0025', mode: 'reps', sets: 1, reps: 5, weight: 100 }

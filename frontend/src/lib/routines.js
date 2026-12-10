@@ -213,7 +213,7 @@ export function routineSlotIndex(routine, entries, idx) {
 // A rest reads as one number: its own seconds, 0 for the default, and -1 for "No timer" (restOff).
 const restOf = x => { const own = ownExerciseRest(x); return own === 0 ? -1 : own || 0 }
 
-function setupOf(entry, slot, floor) {
+function setupOf(entry, slot, floor, assistance) {
   const target = entry.target || {}
   const out = {
     restSec: restOf(target),
@@ -222,7 +222,7 @@ function setupOf(entry, slot, floor) {
   if (modeOf({ ...target, id: entry.id }) !== 'cardio' && target.intensifier?.type !== 'restpause') {
     // A slot that chose its warm-ups, or a session whose warm-ups were generated (lib/warmup-ramp.js),
     // keeps them as a block of rows; only the older ramp-set slots count them.
-    const rows = ownWarmupsChange(slot, entry, floor)
+    const rows = ownWarmupsChange(slot, entry, floor, { assistance })
     if (rows !== undefined) { if (rows) out.warmupRows = rows }
     else out.warmupSets = Math.min(MAX_PLANNED_WARMUPS, (entry.sets || []).filter(isWarmupRow).length)
   }
@@ -235,14 +235,14 @@ function setupOf(entry, slot, floor) {
  * warm-ups you touched count as yours: a generated block left alone is the generator's, and
  * saving it would freeze today's rounding. `force` keeps them anyway ("Keep these warm-ups").
  */
-export function ownWarmupsChange(slot, entry, floor = 0, { force = false } = {}) {
+export function ownWarmupsChange(slot, entry, floor = 0, { force = false, assistance = false } = {}) {
   const warm = (entry?.sets || []).filter(isWarmupRow)
   const chose = warmupModeOf(slot)
   if (!force && !chose && !warm.some(isRungRow)) return undefined
   const saved = chose === 'own' ? ownRowsOf(slot) : []
   const touched = warm.some(r => r.edited === true) || (chose === 'own' && warm.length !== saved.length)
   if (!force && !touched) return null
-  const own = ownRowsFromSession(entry?.sets || [], floor)
+  const own = ownRowsFromSession(entry?.sets || [], floor, assistance)
   if (!own) return null
   if (chose === 'own' && sameOwnRows(saved, own)) return null
   return own
@@ -258,11 +258,11 @@ export function ownWarmupsChange(slot, entry, floor = 0, { force = false } = {})
  * editor does). Sets, reps and weight are not offered: the progression engine moves those every
  * session, and the routine is the plan it reads them against.
  */
-export function routineChangesFromEntry(routine, entries, idx, floor = 0) {
+export function routineChangesFromEntry(routine, entries, idx, floor = 0, assistance = false) {
   const at = routineSlotIndex(routine, entries, idx)
   if (at < 0) return null
   const slot = routine.ex[at]
-  const now = setupOf(entries[idx], slot, floor)
+  const now = setupOf(entries[idx], slot, floor, assistance)
   const changes = []
   if (now.warmupRows) changes.push({ key: 'warmupRows', from: warmupModeOf(slot) === 'own' ? ownRowsOf(slot) : null, to: now.warmupRows })
   for (const key of ['warmupSets', 'restSec', 'note']) {
@@ -278,8 +278,8 @@ export function routineChangesFromEntry(routine, entries, idx, floor = 0) {
  * does: a key is only stored when it has a value, so "no warm-ups" removes it instead of leaving
  * a 0 that no plan file ever had. Returns the changes it applied, or null.
  */
-export function updateRoutineFromEntry(routine, entries, idx, floor = 0) {
-  const found = routineChangesFromEntry(routine, entries, idx, floor)
+export function updateRoutineFromEntry(routine, entries, idx, floor = 0, assistance = false) {
+  const found = routineChangesFromEntry(routine, entries, idx, floor, assistance)
   if (!found) return null
   const slot = routine.ex[found.at]
   for (const { key, to } of found.changes) {

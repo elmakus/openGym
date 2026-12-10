@@ -38,11 +38,12 @@ export const numWidthCh = s => Math.max(1, [...s].reduce((n, c) => n + (c === '.
 // logged 0 is a set taken to failure). Those clear back to null instead of snapping to 0.
 // `fit` sizes the field to the digits on screen instead of filling its cell — for the big
 // weight read-out, where the unit sits right beside the number.
-export function NumberField({ value, onChange, reportInput = false, commitSame = false, decimal = true, nullable = false, fit = false, step, className = '', onPaste, onKeyDown, ...rest }) {
+export function NumberField({ value, onChange, reportInput = false, commitSame = false, commitOnBlur = false, decimal = true, nullable = false, fit = false, step, className = '', onPaste, onKeyDown, ...rest }) {
   // Re-render on a language switch even under a memoised parent: the separator shown is the language's.
   useLang()
   const [draft, setDraft] = useState(null)
   const committed = useRef(null)
+  const pending = useRef(null)
   // Focus selects the number so typing replaces it. In WebKit (Safari, the iOS app) the release
   // of the tap that focused the field then moves the caret to the finger and drops that
   // selection: 65 typed over 62.5 read 6265.5. The first mouseup after focus keeps its default
@@ -74,9 +75,9 @@ export function NumberField({ value, onChange, reportInput = false, commitSame =
     if (c && document.activeElement === c.el) { try { c.el.setSelectionRange(c.at, c.at) } catch { /* not selectable */ } }
   })
   // null and undefined are the same "empty" here — a nullable field's key is dropped once cleared.
-  if (draft !== null && (committed.current ?? null) !== (value ?? null)) { setDraft(null); committed.current = null }
+  if (draft !== null && (committed.current ?? null) !== (value ?? null)) { setDraft(null); committed.current = null; pending.current = null }
   // Shown clean (lib/format.js cleanNum), so a stored 20.4117 never fills the field; typing replaces it.
-  const shown = localiseNumber(draft ?? (typeof value === 'number' ? cleanNum(value, step) : (value ?? '')))
+  const shown = localiseNumber(draft ?? (typeof value === 'number' && !commitOnBlur ? cleanNum(value, step) : (value ?? '')))
   const commit = e => {
     const raw = e.target.value
     const kind = e.nativeEvent?.inputType || ''
@@ -84,18 +85,19 @@ export function NumberField({ value, onChange, reportInput = false, commitSame =
     // (autofill, dictation). Those are read as a written-out number, grouping signs and all.
     const bulk = pasted.current || kind === 'insertFromPaste' || kind === 'insertFromDrop' || raw.length - String(shown).length > 1
     pasted.current = false
-    const s = canonicalNumber(raw, { bulk })
+    const s = (commitOnBlur && /^\s*[-−]/.test(raw) ? '-' : '') + canonicalNumber(raw, { bulk })
     const i = s.indexOf('.')
     // A whole-number field keeps what was typed after a separator on screen until blur and
     // counts only the part before it: cutting the separator off at each keystroke read 8.5 as 85.
     const whole = !decimal && i !== -1 ? s.slice(0, i) : s
     const blank = whole === '' || whole === '.'
-    const n = numberInputValue(whole, nullable)
+    const n = commitOnBlur && whole.startsWith('-') ? NaN : numberInputValue(whole, nullable)
     const next = localiseNumber(s)
     if (next !== raw && next.length === raw.length && typeof e.target.selectionStart === 'number') caret.current = { el: e.target, at: e.target.selectionStart }
-    committed.current = n
+    committed.current = commitOnBlur ? value ?? null : n
     setDraft(s)
-    if (reportInput) onChange(n, { blank })
+    if (commitOnBlur) pending.current = { n, blank }
+    else if (reportInput) onChange(n, { blank })
     else onChange(n)
   }
   return (
@@ -114,11 +116,23 @@ export function NumberField({ value, onChange, reportInput = false, commitSame =
       // A paste that changed nothing (the same number again, an empty clipboard) fires no change, so
       // its mark would wait for the next keystroke and read that one as a paste. A key press clears it;
       // the key of a real paste comes before the paste itself.
-      onKeyDown={e => { pasted.current = false; onKeyDown?.(e) }}
+      onKeyDown={e => {
+        pasted.current = false
+        onKeyDown?.(e)
+        if (commitOnBlur && e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() }
+      }}
       // React's change handler skips a replacement that leaves the displayed string unchanged.
       onInput={commitSame ? e => { if (e.target.value === shown) commit(e) } : undefined}
       onChange={commit}
-      onBlur={() => { setDraft(null); committed.current = null; justFocused.current = false; pasted.current = false }}
+      onBlur={() => {
+        const change = pending.current
+        pending.current = null
+        setDraft(null); committed.current = null; justFocused.current = false; pasted.current = false
+        if (commitOnBlur && change && !rest.disabled) {
+          if (reportInput) onChange(change.n, { blank: change.blank })
+          else onChange(change.n)
+        }
+      }}
       {...rest}
     />
   )

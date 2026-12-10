@@ -3,7 +3,7 @@
 // + and − buttons land on them, the same way the dumbbell inventory (#376) works for dumbbells.
 import { describe, expect, it } from 'vitest'
 import {
-  stackOf, withStack, canHaveStack, ownedWeightsFor, ownedKindFor, stackFromStep, stackCountTo, cleanWeights,
+  stackOf, withStack, canHaveStack, ownedWeightsFor, ownedKindFor, stackFromStep, stackCountTo, cleanWeights, assistanceWeights, assistanceInputAllowed, stepAssistance, rowsOnOwned,
 } from './dumbbells.js'
 import { nextPrescription } from './progression.js'
 import { buildPlannedEntry } from './session-start.js'
@@ -39,7 +39,7 @@ describe('the stack', () => {
     expect(EXIDX[CURL].eq).toBe('dumbbell')
   })
 
-  it('is offered on machines, cables and your own exercises, not on bars, bells or assistance', () => {
+  it('is offered on machines, cables and your own exercises, not on assistance, bars or bells in the native reference', () => {
     expect(canHaveStack(FLY)).toBe(true)
     expect(canHaveStack(PUSHDOWN)).toBe(true)
     expect(canHaveStack({ id: 'c1', n: 'My hip thrust machine', custom: true, eq: 'custom' })).toBe(true)
@@ -86,9 +86,10 @@ describe('the stack', () => {
     expect(ownedKindFor(S, cfg(FLY))).toBe('stack')
     expect(ownedWeightsFor(S, cfg(PUSHDOWN))).toBe(null)
     expect(ownedKindFor(S, cfg(PUSHDOWN))).toBe(null)
-    // A stray list on an assistance machine is never used: there the stack is help, not load.
+    // An assistance machine uses its own configured stack.
     const dip = state([], { stackWeights: { [DIP]: { unit: 'kg', weights: STACK, _ts: 1 } } })
-    expect(ownedWeightsFor(dip, cfg(DIP))).toBe(null)
+    expect(ownedWeightsFor(dip, cfg(DIP))).toBeNull()
+    expect(assistanceWeights(dip, cfg(DIP))).toEqual(STACK)
   })
 
   it('wins over the dumbbell rack on the exercise it was set on', () => {
@@ -161,4 +162,66 @@ describe('sync and backups', () => {
     expect(stackOf({ unit: 'kg', stackWeights: { [FLY]: { weights: 'x' } } }, FLY)).toEqual([])
     expect(ownedWeightsFor({ unit: 'kg', stackWeights: null }, cfg(FLY))).toBe(null)
   })
+})
+
+describe('assistance inventory', () => {
+  it('preserves explicit zero only for assistance and never creates it from missing values', () => {
+    const S = state()
+    S.stackWeights = withStack(S, DIP, [null, '', false, 5, 10, 0], 2)
+    expect(stackOf(S, DIP)).toEqual([0, 5, 10])
+    expect(withStack(S, FLY, [0, 5], 2)[FLY].weights).toEqual([5])
+    expect(stackFromStep(0.0004, 5, 2)).toEqual([5])
+    expect(stackFromStep(0.0004, 5, 2, true)).toEqual([5])
+    expect(stackFromStep(false, 5, 2, true)).toEqual([5, 10])
+    expect(stackFromStep('invalid', 5, 2, true)).toEqual([5, 10])
+    expect(stackFromStep(0, 5, 3, true)).toEqual([0, 5, 10])
+    expect(stackFromStep(null, 5, 3, true)).toEqual([5, 10, 15])
+  })
+})
+
+describe('assistance input and stepper', () => {
+  it('uses available neighbors and the bodyweight limit without a fallback to off-list loads', () => {
+    const S = state([], { stackWeights: withStack(state(), DIP, [5, 10, 15, 25, 100], 2) })
+    const list = assistanceWeights(S, cfg(DIP), 80)
+    expect(list).toEqual([5, 10, 15, 25])
+    expect(stepAssistance(list, 15, -1)).toBe(10)
+    expect(stepAssistance(list, 15, 1)).toBe(25)
+    expect(stepAssistance(list, 5, -1)).toBeNull()
+    expect(stepAssistance(list, 25, 1)).toBeNull()
+    expect(stepAssistance(list, 100, 1)).toBeNull()
+    expect(stepAssistance([], 10, -1)).toBeNull()
+    expect(assistanceInputAllowed(list, 12.5)).toBe(false)
+    expect(assistanceInputAllowed(list, 0)).toBe(false)
+    expect(assistanceInputAllowed(list, 15)).toBe(true)
+    expect(assistanceInputAllowed([0, 5], 0, true)).toBe(false)
+    expect(assistanceInputAllowed([0, 5], 0, false)).toBe(true)
+    expect(assistanceInputAllowed(null, 12.5)).toBe(true)
+  })
+})
+
+describe('native assisted stack prescriptions', () => {
+  const weights = [5, 10, 15, 25, 30, 40, 100]
+  const configured = workouts => state(workouts, { stackWeights: withStack(state(), DIP, weights, 2) })
+  const c = cfg(DIP, { prog: 'linear', weight: 0 })
+  it('moves by an actual lower assistance neighbor, then holds at the physical minimum', () => {
+    expect(nextPrescription(configured([session('2026-12-01', DIP, 30, [8, 8])]), c)).toMatchObject({ weight: 25, kind: 'up' })
+    expect(nextPrescription(configured([session('2026-12-01', DIP, 5, [8, 8])]), c)).toMatchObject({ weight: 5, kind: 'hold' })
+  })
+  it('uses a non-harder legal seed and leaves missing or unavailable loads unconfirmed', () => {
+    const rows = [{ w: 12.5, done: false }, { w: 80, done: false }, { w: 0, done: false }, { w: 12.5, done: true }]
+    const output = rowsOnOwned(rows, [5, 10, 15, 25, 30, 40], true)
+    expect(output.map(r => r.w)).toEqual([15, 0, 0, 12.5])
+    expect(output[1].adpZero).toBeUndefined()
+    expect(rows[0].w).toBe(12.5)
+    expect(rowsOnOwned([{ w: 0, adpZero: true, done: false }], [0, 5], true)[0]).toMatchObject({ w: 0, adpZero: true })
+    expect(rowsOnOwned([{ w: 0, done: false }], [0, 5], true)[0]).not.toHaveProperty('adpZero')
+  })
+})
+
+it('does not manufacture zero assistance when a positive value rounds to zero', () => {
+  expect(cleanWeights([0.00001, 5], true)).toEqual([5])
+  const S = { unit: 'kg', stackWeights: { [DIP]: { unit: 'lb', weights: [0.05, 10], _ts: 1 } } }
+  expect(stackOf(S, DIP)).toEqual([4.5])
+  S.stackWeights[DIP].weights.unshift(0)
+  expect(stackOf(S, DIP)).toEqual([0, 4.5])
 })

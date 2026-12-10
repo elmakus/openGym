@@ -206,3 +206,44 @@ describe('number field across languages', () => {
     expect(numWidthCh('82,5')).toBe(numWidthCh('82.5'))
   })
 })
+
+describe('deferred numeric commit', () => {
+  it('keeps partial digits local and commits the complete value on blur', () => {
+    const input = mount(<Field start={20} commitOnBlur />)
+    clear(input); typeKeys(input, '15')
+    expect(input.value).toBe('15')
+    expect(changes).toEqual([])
+    blur(input)
+    expect(changes).toEqual([15])
+    expect(input.value).toBe('15')
+  })
+  it('restores the last valid value when the caller rejects the draft', () => {
+    function Validated() {
+      const [v, setV] = useState(20)
+      return <NumberField value={v} commitOnBlur reportInput onChange={(n, meta) => {
+        changes.push([n, meta.blank])
+        if (!meta.blank && [0, 5, 10, 15, 20].includes(n)) setV(n)
+      }} />
+    }
+    const input = mount(<Validated />)
+    clear(input); typeKeys(input, '12.5')
+    expect(changes).toEqual([])
+    blur(input)
+    expect(changes).toEqual([[12.5, false]])
+    expect(input.value).toBe('20')
+    clear(input); blur(input)
+    expect(changes.at(-1)).toEqual([0, true])
+    expect(input.value).toBe('20')
+    clear(input); typeKeys(input, '0'); blur(input)
+    expect(changes.at(-1)).toEqual([0, false])
+    expect(input.value).toBe('0')
+  })
+})
+
+it('does not round a discrete display or turn a negative pasted value into positive assistance', () => {
+  const input = mount(<Field start={11.125} commitOnBlur />)
+  expect(input.value).toBe('11.125')
+  paste(input, '-15')
+  blur(input)
+  expect(changes).toEqual([NaN])
+})

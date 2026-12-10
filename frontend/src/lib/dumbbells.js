@@ -30,10 +30,11 @@
 // LifeFitness fly really has (5, 11.3, 18.1 …), as S.stackWeights[exId] = { unit, weights, _ts }.
 // It wins over the rack on that one exercise, since it is what that machine really has.
 //
-// Only lib/exercises.js is imported, so history.js, progression.js and plates.js can all use
-// this file without a cycle.
+// Only exercise metadata and the fixed fork identity are imported; history.js,
+// progression.js and plates.js can all use this file without a cycle.
 
 import { exerciseOf as exOf, isBodyweightEq, isAssisted } from './exercises.js'
+import { PERSONAL_BUILD } from './personal-build.ts'
 
 const unitOf = S => (S?.unit === 'lb' ? 'lb' : 'kg')
 const isMap = v => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -185,8 +186,9 @@ export const presetWeights = unit => {
   return out
 }
 /** Sorted, de-duplicated, positive weights out of anything list-shaped. */
-export const cleanWeights = list => [...new Set((Array.isArray(list) ? list : [])
-  .map(Number).filter(w => Number.isFinite(w) && w > 0 && w < 10000).map(tidy))].sort((a, b) => a - b)
+export const cleanWeights = (list, allowZero = false) => [...new Set((Array.isArray(list) ? list : [])
+  .filter(v => !allowZero || typeof v === 'number' || (typeof v === 'string' && v.trim() !== ''))
+  .map(Number).filter(w => Number.isFinite(w) && ((w > 0 && (!allowZero || tidy(w) > 0)) || (allowZero && w === 0)) && w < 10000).map(tidy))].sort((a, b) => a - b)
 
 /** The dumbbells this profile owns for its unit, lightest first; [] when it has not said. */
 export const dumbbellsOf = S => cleanWeights(S?.dumbbells?.[unitOf(S)]?.weights)
@@ -242,10 +244,10 @@ export function ownedKindFor(S, cfg) {
 
 /** Equipment with a pin-selected stack of its own. Your own exercises can have one too. */
 export const STACK_EQ = new Set(['leverage machine', 'cable', 'sled machine'])
-/** Whether the exercise (object or id) gets the stack editor: a machine or cable, not assistance. */
+/** Whether the exercise (object or id) gets the stack editor: a machine or cable. */
 export function canHaveStack(exOrId) {
   const ex = typeof exOrId === 'string' ? exOf(exOrId) : exOrId
-  if (!ex || isAssisted(ex)) return false
+  if (!ex || (!PERSONAL_BUILD && isAssisted(ex))) return false
   return STACK_EQ.has(ex.eq) || ex.custom === true
 }
 
@@ -257,10 +259,14 @@ export function canHaveStack(exOrId) {
 export function stackOf(S, exId) {
   const e = isMap(S?.stackWeights) ? S.stackWeights[exId] : null
   if (!isMap(e)) return []
-  const ws = cleanWeights(e.weights)
+  const allowZero = isAssisted(exId)
+  const ws = cleanWeights(e.weights, allowZero)
   const from = e.unit === 'lb' ? 'lb' : 'kg', to = unitOf(S)
   if (from === to) return ws
-  return cleanWeights(ws.map(w => Math.round((to === 'lb' ? w / LB_KG : w * LB_KG) * 10) / 10))
+  return cleanWeights(ws.map(w => {
+    const converted = Math.round((to === 'lb' ? w / LB_KG : w * LB_KG) * 10) / 10
+    return allowZero && w > 0 && converted === 0 ? NaN : converted
+  }), allowZero)
 }
 const LB_KG = 0.45359237
 
@@ -269,17 +275,18 @@ const LB_KG = 0.45359237
  * empty list is "no stack" again, kept as a stamped entry so the clear wins a sync too.
  */
 export function withStack(S, exId, weights, now = Date.now()) {
-  const ws = cleanWeights(weights)
+  const ws = cleanWeights(weights, isAssisted(exId))
   return { ...(isMap(S?.stackWeights) ? S.stackWeights : {}), [exId]: ws.length ? { unit: unitOf(S), weights: ws, _ts: now } : { _ts: now } }
 }
 
 /** An even stack for the quick fill: `count` weights from `first` (or `step` when 0) up by `step`. */
-export function stackFromStep(first, step, count) {
+export function stackFromStep(first, step, count, allowZero = false) {
   const a = Number(first) || 0, d = Number(step) || 0, n = Math.min(100, Math.max(0, Math.floor(Number(count) || 0)))
   if (!(d > 0)) return []
   const out = []
-  for (let i = 0; i < n; i++) out.push(tidy((a > 0 ? a : d) + d * i))
-  return cleanWeights(out)
+  const start = a > 0 || (allowZero && cleanWeights([first], true)[0] === 0) ? a : d
+  for (let i = 0; i < n; i++) out.push(allowZero ? start + d * i : tidy(start + d * i))
+  return cleanWeights(out, allowZero)
 }
 
 /**
@@ -287,9 +294,9 @@ export function stackFromStep(first, step, count) {
  * reading a stack's lightest plate, its heaviest and the gap is easier than counting its plates.
  * 0 when the numbers cannot make a run; a top that falls between two plates stops below it.
  */
-export function stackCountTo(first, step, top) {
+export function stackCountTo(first, step, top, allowZero = false) {
   const a = Number(first) || 0, d = Number(step) || 0, z = Number(top) || 0
-  const start = a > 0 ? a : d
+  const start = a > 0 || (allowZero && cleanWeights([first], true)[0] === 0) ? a : d
   if (!(d > 0) || !(z >= start)) return 0
   return Math.min(100, Math.floor((z - start) / d + 1e-6) + 1)
 }
@@ -301,13 +308,13 @@ export function stackCountTo(first, step, top) {
  * and only a comma with a space after it, a line break, a semicolon or a space separates. Units
  * typed along ("20 kg") are ignored. Returns the clean list: sorted, no duplicates, nothing <= 0.
  */
-export function parseWeightList(text, decimalComma = false) {
+export function parseWeightList(text, decimalComma = false, allowZero = false) {
   let s = String(text || '').replace(/(kg|lbs?)\b/gi, ' ').replace(/[،，、；]/g, ' ')
   s = decimalComma ? s.replace(/,(?=\s|$)/g, ' ') : s.replace(/,/g, ' ')
   return cleanWeights(s.split(/[\s;]+/).filter(Boolean).map(tok => {
     const n = tok.replace(',', '.')
     return /^\d*\.?\d+$/.test(n) ? Number(n) : NaN
-  }))
+  }), allowZero)
 }
 
 const EPS = 1e-6
@@ -318,15 +325,35 @@ export function ownedUp(ws, w, n = 1) {
   return above[Math.min(n, above.length) - 1]
 }
 /** The nearest owned weight below `w`; null under the lightest. */
-export function ownedDown(ws, w) {
+export function ownedDown(ws, w, n = 1) {
   const below = (ws || []).filter(x => x < (Number(w) || 0) - EPS)
-  return below.length ? below[below.length - 1] : null
+  return below.length ? below[Math.max(0, below.length - n)] : null
 }
 /** The heaviest owned weight at or under `x`, else the lightest you have. */
 export function ownedFloor(ws, x) {
   const list = ws || []
   const under = list.filter(v => v <= x + EPS)
   return under.length ? under[under.length - 1] : (list[0] ?? 0)
+}
+/** The lightest owned weight at or above x; null when none is available. */
+export function ownedCeil(ws, x) {
+  return (ws || []).find(v => v >= x - EPS) ?? null
+}
+/** A configured assistance stack is independent of a routine's increment. */
+export function assistanceWeights(S, cfg, max = Infinity) {
+  if (!isAssisted(cfg)) return null
+  const list = stackOf(S, cfg.id)
+  return list.length ? list.filter(w => w < max) : null
+}
+// A blank input is not a confirmed zero. A configured list, even when no load is
+// currently eligible, is authoritative; never substitute the ordinary step grid.
+export function assistanceInputAllowed(ws, v, blank = false) {
+  return ws == null || (!blank && Number.isFinite(v) && ws.some(w => Math.abs(w - v) <= EPS))
+}
+export function stepAssistance(ws, v, dir) {
+  if (v == null) return dir > 0 ? ws[0] ?? null : null
+  const next = dir > 0 ? ownedUp(ws, v) : ownedDown(ws, v)
+  return next ?? null
 }
 /** One tap of a stepper over owned weights: the neighbour in that direction, or where it is at either end. */
 export function stepOwned(ws, v, dir) {
@@ -364,15 +391,32 @@ export function ownedAround(ideal, ws, max, strict) {
  * `owned` is ownedWeightsFor's list; null leaves the rows as they are. Warm-ups, done rows and
  * rows without a load stay untouched; a per-side row moves both sides.
  */
-export function rowsOnOwned(rows, owned) {
-  if (!Array.isArray(owned) || !owned.length || !Array.isArray(rows)) return rows
+export function rowsOnOwned(rows, owned, assisted = false) {
+  if (!Array.isArray(owned) || (!assisted && !owned.length) || !Array.isArray(rows)) return rows
   const snap = w => (Number(w) > 0 ? ownedFloor(owned, Number(w)) : w)
+  // Only a confirmed zero is a factual seed. Keep the native unconfirmed-zero
+  // draft when there is no legal non-harder assistance; do not invent a load.
+  const snapRow = row => {
+    if (!assisted) return { ...row, w: snap(row.w) }
+    if (row.done) return row
+    const legal = Number.isFinite(row.w) && (row.w > 0 || (row.w === 0 && row.adpZero === true))
+      ? ownedCeil(owned, row.w) : null
+    const next = { ...row, w: legal ?? 0 }
+    if (legal !== 0) delete next.adpZero
+    return next
+  }
   const warm = s => s?.phase === 'warmup' || (s?.phase == null && s?.warmup === true)
   return rows.map(s => {
     if (!s || typeof s !== 'object' || s.done || warm(s)) return s
     const sides = s.sides && typeof s.sides === 'object' && s.sides.L && s.sides.R
-      ? { ...s.sides, L: { ...s.sides.L, w: snap(s.sides.L.w) }, R: { ...s.sides.R, w: snap(s.sides.R.w) } }
+      ? { ...s.sides, L: snapRow(s.sides.L), R: snapRow(s.sides.R) }
       : null
-    return { ...s, w: snap(s.w), ...(sides ? { sides } : {}) }
+    const next = { ...snapRow(s), ...(sides ? { sides } : {}) }
+    if (assisted && sides) {
+      next.w = Math.max(sides.L.w, sides.R.w)
+      if (sides.L.adpZero === true && sides.R.adpZero === true) next.adpZero = true
+      else delete next.adpZero
+    }
+    return next
   })
 }

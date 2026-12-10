@@ -46,3 +46,13 @@ describe('a shared routine carries its warm-ups', () => {
     expect(back.routines[0].ex[0].warmupRows).toEqual([{ wb: true, r: 10 }, { wp: 95, r: 3 }])
   })
 })
+
+it('keeps native percentages without a configured assisted stack and uses inverse percentages with one', () => {
+  const slot = { id:'0017', warmup:'own', warmupRows:[{wp:75,r:8}] }
+  const entry = {id:'0017', rid:'r', target:{weight:30}, sets:[warm(45,8,{edited:true}),work(30,8)]}
+  expect(ownWarmupsChange(slot,entry,0,{force:true})).toEqual([{wp:95,r:8}])
+  expect(ownWarmupsChange(slot,entry,0,{force:true,assistance:true})).toEqual([{wp:50,r:8}])
+  const routine = {id:'r',ex:[slot]}
+  updateRoutineFromEntry(routine,[entry],0,0,true)
+  expect(slot.warmupRows).toEqual([{wp:50,r:8}])
+})
